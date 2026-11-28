@@ -51,6 +51,7 @@ import {
   type EntityExportQuery,
 } from "./entity-export.js";
 import { entityFieldValidator } from "./entity-field-validator.js";
+import { deriveCheckExistsGroups, validateCheckExistsFilters } from "./check-exists.js";
 import {
   makeRpcRouter,
   toValidationError,
@@ -85,6 +86,11 @@ export interface EntityServiceLike<TEntity = unknown> {
    *  `public.user_profiles`. Optional: `GET /audit-actors` registers only
    *  when the service implements it (dal-pg `makeEntityService` does). */
   auditActors?(): Promise<{ value: string; label: string }[]>;
+  /** Wire-shaped unique probe backing the derived `GET check-exists`
+   *  route — dal-pg `makeEntityService` implements it (list-filter
+   *  conditions in, `SELECT EXISTS` out). Optional: the route registers
+   *  only when this is a function AND served meta carries `uniques`. */
+  checkExists?(conditions: Array<{ field: string; op: string; value: unknown }>): Promise<boolean>;
   /** Row stream for `export` — the SAME query/filter contract as `list`. */
   stream(query: Record<string, unknown>): AsyncIterable<Record<string, unknown>>;
   /** The entity's `dict` facet — populated by dal-pg `DomainService` when
@@ -798,6 +804,35 @@ export function makeEntityRouter<TEntity = unknown>(
       permissions: config.permissions.list,
       auth: "user",
       handler: async () => ({ items: (await service.auditActors?.()) ?? [] }),
+    });
+  }
+
+  // check-exists — the derived unique-probe route: answers `{ available }`
+  // for a prospective row's unique-group values. Derivation (never
+  // declaration): registers iff the service implements `checkExists` AND
+  // served meta carries at least one `uniques` group (dal-pg projection).
+  // Gated on the `list` permission — the probe is a filtered read over the
+  // same surface. Validation is exact-match against one group's field set
+  // (fail closed); the only extra filter allowed is the uid `!=`
+  // self-exclusion of update surfaces.
+  // MUST precede `/:uuid` — literal segments before param captures.
+  if (
+    config.permissions.list &&
+    config.meta &&
+    typeof service.checkExists === "function" &&
+    deriveCheckExistsGroups(config.meta).size > 0
+  ) {
+    routes.push({
+      method: "GET",
+      path: `${base}/check-exists`,
+      permissions: config.permissions.list,
+      auth: "user",
+      handler: async (ctx) => {
+        const parsed = parseBracketQuery(ctx.query);
+        const filters = validateCheckExistsFilters(config.meta!, parsed.filters);
+        const exists = await service.checkExists!(filters);
+        return { available: !exists };
+      },
     });
   }
 

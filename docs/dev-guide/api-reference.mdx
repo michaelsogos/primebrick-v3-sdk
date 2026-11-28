@@ -7492,10 +7492,6 @@ Throws if the port is not initialized or the DB is unreachable.
 
 ### `loadDocsCompilers(service_root, svelte_root): Promise<DocsCompilers>`
 
-Resolve `typescript` + `pg` from the service's own node_modules and the
-svelte compiler from `svelte_root` (defaults to the service root — the BE
-passes the sanctioned fe-v3 root so the host-page AST dialect matches).
-
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | service_root | `string` |  |
