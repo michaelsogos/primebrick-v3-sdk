@@ -3544,6 +3544,8 @@ declarations carrying `payload_schema` — the schema IS the listing opt-in
 (a callable without a contract is not mappable). The service declares its
 own domain subject only — nothing in this axis knows scheduling exists.
 
+### `CheckExistsFilter`
+
 ### `CleanupFn`
 
 **Type:** `() => Promise<void>`
@@ -6413,6 +6415,16 @@ Keys visible by default — from column flags.
 |-----------|------|-------------|
 | columns | `MetaColumn[]` |  |
 
+### `deriveCheckExistsGroups(meta): Map<string, Set<string>>`
+
+Group name → participant column keys (members + equality-predicate
+ columns — both carry the group key in served meta). Empty when the
+ meta projects no `uniques`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| meta | `Pick<EntityMeta, "columns">` |  |
+
 ### `deriveEntityNav(decls, nav, opts): ModuleNavDeclaration \| undefined`
 
 | Parameter | Type | Description |
@@ -8840,6 +8852,17 @@ at `service.register` enrollment).
 |-----------|------|-------------|
 | code | `string` |  |
 | decl | `unknown` |  |
+
+### `validateCheckExistsFilters(meta, filters): CheckExistsFilter[]`
+
+Validate the wire filters against the meta's unique groups — returns
+ the normalized filter list for `service.exists({ filters })`, or
+ throws `ValidationError` (400) on any contract violation.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| meta | `Pick<EntityMeta, "columns" \| "uid">` |  |
+| filters | `unknown` |  |
 
 ### `validateConfigValue(type, type_config, value, config_key): void`
 

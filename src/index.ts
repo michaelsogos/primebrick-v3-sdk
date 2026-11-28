@@ -293,6 +293,11 @@ export {
   type EntityActionMeta,
 } from "./http/entity-router.js";
 export {
+  deriveCheckExistsGroups,
+  validateCheckExistsFilters,
+  type CheckExistsFilter,
+} from "./http/check-exists.js";
+export {
   entityFieldValidator,
   type EntityFieldValidatorOptions,
 } from "./http/entity-field-validator.js";
