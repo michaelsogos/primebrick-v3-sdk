@@ -49,7 +49,7 @@ function messageOf(err: unknown, fallback: string): string {
 }
 
 /** Shared `extra` assembly for bulk-raise details ({entity, table, rows}). */
-function bulkExtra(info: Record<string, unknown>, countKey: "conflicts" | "stale" | "missing"): Record<string, unknown> {
+function bulkExtra(info: Record<string, unknown>, countKey: "conflicts" | "stale" | "missing" | "frozen"): Record<string, unknown> {
   return {
     ...(typeof info[countKey] === "number" ? { [countKey]: info[countKey] } : {}),
     ...(Array.isArray(info.rows) ? { issues: info.rows } : {}),
@@ -221,6 +221,26 @@ export function mapDalError(err: unknown, instance?: string): MappedDalError | n
           ...(info.match && typeof info.match === "object" ? { match: info.match } : {}),
           ...(typeof info.table === "string" ? { table: info.table } : {}),
         },
+      );
+    }
+    // Write-once freeze violation in a bulk write — 400 (same validation
+    // semantics as the single-row freeze). PG-originated pg_raise BEFORE
+    // any write: the batch is all-or-nothing — `extra.issues` carries the
+    // offending rows (≤10) with match identity + frozen columns, so the
+    // user sees exactly WHY their intent cannot be satisfied.
+    case "ERR12": {
+      const info = parseDetail(err);
+      return body(
+        "ERR12",
+        400,
+        "Write-once fields cannot be changed",
+        messageOf(
+          err,
+          "One or more rows already hold a value in a write-once field — the bulk update was rejected entirely.",
+        ),
+        "MEDIUM",
+        instance,
+        bulkExtra(info, "frozen"),
       );
     }
     // Out-of-range list page — 400. TS-originated (PageOutOfRangeError):
