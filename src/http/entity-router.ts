@@ -50,7 +50,7 @@ import {
   type EntityExportConfig,
   type EntityExportQuery,
 } from "./entity-export.js";
-import { entityFieldValidator } from "./entity-field-validator.js";
+import { entityFieldValidator, assertDerivedEntityFields } from "./entity-field-validator.js";
 import { deriveCheckExistsGroups, validateCheckExistsFilters } from "./check-exists.js";
 import {
   makeRpcRouter,
@@ -417,6 +417,7 @@ function parseBulkItems(body: unknown): Array<{ uuid: string; version: number }>
 function parseBulkUpdate(
   body: unknown,
   allowlist: ReadonlySet<string> | null,
+  meta: EntityMeta | undefined,
 ): { items: Array<{ uuid: string; version: number }>; set: Record<string, unknown> } {
   const items = parseBulkItems(body);
   const set = (body as { set?: unknown })?.set;
@@ -431,6 +432,13 @@ function parseBulkUpdate(
         );
       }
     }
+  }
+  // The uniform `set` IS one logical changeset applied to every row — the
+  // meta-derived invariants hold on the payload itself: the datetime/IANA
+  // pair can never ride half-written, value types follow the same update
+  // contract as the single-row write path.
+  if (meta) {
+    assertDerivedEntityFields(meta, set as Record<string, unknown>, { partial: true });
   }
   return { items, set: set as Record<string, unknown> };
 }
@@ -716,13 +724,21 @@ export function makeEntityRouter<TEntity = unknown>(
     path: base,
     body: (raw) => {
       // Meta-declared field rules are the DEFAULT contract (same core
-      // predicates the FE binds into zod) — an explicit schema wins.
+      // predicates the FE binds into zod). A hand schema wins shape and
+      // coercion, but NEVER bypasses the meta-derived invariants — when
+      // both exist the derived rules compose on the raw wire entity.
       const validate =
         config.schemas?.createBody ??
         (config.meta ? entityFieldValidator(config.meta) : undefined);
       const validated = validate ? validate(raw) : (raw as { entity: Record<string, unknown> });
       if (!validated || typeof validated !== "object" || !("entity" in validated)) {
         throw new ValidationError("Body must be the { entity } envelope");
+      }
+      if (config.schemas?.createBody && config.meta) {
+        const rawEntity = (raw as Record<string, unknown> | null)?.entity;
+        if (rawEntity && typeof rawEntity === "object" && !Array.isArray(rawEntity)) {
+          assertDerivedEntityFields(config.meta, rawEntity as Record<string, unknown>);
+        }
       }
       return validated;
     },
@@ -781,7 +797,7 @@ export function makeEntityRouter<TEntity = unknown>(
   push("bulkUpdate", {
     method: "POST",
     path: `${base}/bulk-update`,
-    body: (raw) => parseBulkUpdate(raw, bulkSetAllowlist),
+    body: (raw) => parseBulkUpdate(raw, bulkSetAllowlist, config.meta),
     handler: async (ctx) => {
       await runGuard("bulkUpdate", ctx);
       const { items, set } = ctx.body as { items: Array<{ uuid: string; version: number }>; set: Record<string, unknown> };
@@ -852,6 +868,12 @@ export function makeEntityRouter<TEntity = unknown>(
       const validated = validate ? validate(raw) : (raw as { entity: Record<string, unknown> });
       if (!validated || typeof validated !== "object" || !("entity" in validated)) {
         throw new ValidationError("Body must be the { entity } envelope");
+      }
+      if (config.schemas?.updateBody && config.meta) {
+        const rawEntity = (raw as Record<string, unknown> | null)?.entity;
+        if (rawEntity && typeof rawEntity === "object" && !Array.isArray(rawEntity)) {
+          assertDerivedEntityFields(config.meta, rawEntity as Record<string, unknown>, { partial: true });
+        }
       }
       return validated;
     },
