@@ -340,9 +340,17 @@ const GATED_RULE_IDS = new Set<RuleId>([
   "field-stock-chrome", "display-coerce",
   "i18n-entity-fallback", "page-scaffold-ownership", "icon-no-fallback",
   "e2e-wait-budget", "event-bus-ownership", "no-fnf-nats-publish",
+  "findall-exposure",
 ]);
 const GATED_LINE_RULES: Rule[] = [
   { id: "dal-access", pattern: /\b(?:initDal|getDal|resetDal)\s*\(|\bimport\s+(?:type\s+)?\{[^}]*\b(?:initDal|getDal|resetDal)\b/, hint: "data access via this.dal/this.svc (DomainService) — getDal()/initDal()/resetDal() only inside the declared allowlist" },
+  // findall-exposure — a bare full-table read must NEVER chain onto an
+  // HTTP route: route → service → dal.findAll is the legalized data breach
+  // (RBAC is not enough — the response leaves the building). Legitimate
+  // uses (boot config, infrastructure vocabularies, internal cascade /
+  // NATS closed-circuit) are explicit allowPaths entries — adding one is a
+  // deliberate, reviewable act. Export is the ONLY governed bulk channel.
+  { id: "findall-exposure", pattern: /\.findAll\s*(?:<[^>\n]*>)?\s*\(/, hint: "full-table reads never chain to HTTP — whitelist only boot-config / infrastructure vocabularies / internal closed-circuit uses in allowPaths" },
   // Entity-domain events (`events.<svc>.<entity>.<uuid>`) are consumed
   // ONLY by job-handler via the durable ENTITY_EVENTS binding — a
   // service subscribing to another module's event subject IS knowing
