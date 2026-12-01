@@ -90,7 +90,7 @@ export interface EntityServiceLike<TEntity = unknown> {
     page_size?: number;
     search?: string;
   }): Promise<{
-    items: { value: string; label: string }[];
+    items: { value: string; label: string; group: number }[];
     page: number;
     page_size: number;
     total: bigint;
