@@ -85,7 +85,16 @@ export interface EntityServiceLike<TEntity = unknown> {
    *  audit actor columns distinct, label-resolved through
    *  `public.user_profiles`. Optional: `GET /audit-actors` registers only
    *  when the service implements it (dal-pg `makeEntityService` does). */
-  auditActors?(): Promise<{ value: string; label: string }[]>;
+  auditActors?(q?: {
+    page?: number;
+    page_size?: number;
+    search?: string;
+  }): Promise<{
+    items: { value: string; label: string }[];
+    page: number;
+    page_size: number;
+    total: bigint;
+  }>;
   /** Wire-shaped unique probe backing the derived `GET check-exists`
    *  route — dal-pg `makeEntityService` implements it (list-filter
    *  conditions in, `SELECT EXISTS` out). Optional: the route registers
@@ -819,7 +828,16 @@ export function makeEntityRouter<TEntity = unknown>(
       path: `${base}/audit-actors`,
       permissions: config.permissions.list,
       auth: "user",
-      handler: async () => ({ items: (await service.auditActors?.()) ?? [] }),
+      handler: async (ctx) => {
+        const parsed = parseBracketQuery(ctx.query);
+        return (
+          (await service.auditActors?.({
+            page: Math.max(1, Number(parsed.page) || 1),
+            page_size: Math.min(500, Math.max(1, Number(parsed.page_size) || 100)),
+            search: typeof parsed.search === "string" ? parsed.search : undefined,
+          })) ?? { items: [], page: 1, page_size: 100, total: 0n }
+        );
+      },
     });
   }
 
