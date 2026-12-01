@@ -243,6 +243,19 @@ export function mapDalError(err: unknown, instance?: string): MappedDalError | n
         bulkExtra(info, "frozen"),
       );
     }
+    // Page-size ceiling exceeded — 422. TS-originated (PageSizeExceededError):
+    // any paged read asked beyond PAGE_SIZE_MAX (250) — syntactically valid,
+    // semantically a resource-attack shape; fail-closed, never clamped.
+    // Same family as ERR09: contract violation that never reaches SQL.
+    case "ERR13":
+      return body(
+        "ERR13",
+        422,
+        "Page size exceeds maximum",
+        messageOf(err, "The requested page size exceeds the maximum of 250."),
+        "MEDIUM",
+        instance,
+      );
     // Out-of-range list page — 400. TS-originated (PageOutOfRangeError):
     // `page` exceeds `last_page` while matching rows exist. `extra`
     // carries `{page, last_page, total}` so a legitimately-stale client

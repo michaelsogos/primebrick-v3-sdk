@@ -833,7 +833,7 @@ export function makeEntityRouter<TEntity = unknown>(
         return (
           (await service.auditActors?.({
             page: Math.max(1, Number(parsed.page) || 1),
-            page_size: Math.min(500, Math.max(1, Number(parsed.page_size) || 100)),
+            page_size: Number(parsed.page_size) || undefined,
             search: typeof parsed.search === "string" ? parsed.search : undefined,
           })) ?? { items: [], page: 1, page_size: 100, total: 0n }
         );

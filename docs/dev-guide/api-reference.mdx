@@ -2562,6 +2562,28 @@ sent as the initial SSE `snapshot` event on connect.
 | allowed | `boolean` |  |
 | missing | `string[]` | Missing permissions (only populated when not allowed) |
 
+### `ReasonCondition`
+
+One condition leaf on a graph row — field + operator (+ value unless a null test).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| field | `string` |  |
+| op | `FilterOperator` |  |
+| value | `unknown` |  |
+
+### `ReasonGraphRow`
+
+The engine-facing shape of a graph row — a superset of the dict-row wire shape.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| uuid | `string` |  |
+| sort | `number` |  |
+| condition | `ReasonCondition \| null` | Null condition = the catch-all default case; at most one per graph. |
+| value | `ReasonValue` |  |
+| deleted_at | `string \| null` |  |
+
 ### `RegistryRow`
 
 | Field | Type | Description |
@@ -3711,7 +3733,7 @@ One WHERE condition of a filter preset — serialized verbatim as a
 
 Filter operators available for advanced filters.
 
-**Type:** `"=" \| "!=" \| ">" \| "<" \| ">=" \| "<=" \| "contains" \| "startsWith" \| "endsWith" \| "BETWEEN"`
+**Type:** `"=" \| "!=" \| ">" \| "<" \| ">=" \| "<=" \| "contains" \| "startsWith" \| "endsWith" \| "BETWEEN" \| "IS NULL" \| "IS NOT NULL"`
 
 ### `FilterPreset`
 
@@ -4253,6 +4275,25 @@ Persistent status derived from the latest non-heartbeat signal.
 ### `Queryable`
 
 Queryable — same type the DAL Repository uses (Pick&#60;Pool, "query"&#62;).
+
+### `ReasonValue`
+
+The polymorphic value of a graph row — what happens when the row matches:
+- `none`   — no reason is asked nor written (the null path)
+- `fixed`  — the reason is written point-blank, no dialog
+- `subset` — the dialog offers exactly these vocabulary rows (intersected
+             with the active ones at evaluation time)
+- `all`    — the dialog offers the whole ACTIVE vocabulary dynamically:
+             rows added later enter automatically, soft-deleted rows exit
+             automatically — never a materialized array, never an update
+
+**Type:** `{ kind: "none" } \| { kind: "fixed"; reason: string } \| { kind: "subset"; reasons: string[] } \| { kind: "all" }`
+
+### `ReasonVerdict`
+
+The verdict — what the write path must do about the reason.
+
+**Type:** `{ kind: "none" } \| { kind: "fixed"; reason: string } \| { kind: "ask"; options: string[] }`
 
 ### `RedisInfo`
 
@@ -4943,6 +4984,16 @@ Mirrors the numeric checks in `config-validator.ts`.
 ### `PAGE_ROUTE_KINDS`
 
 **Type:** `Set<string>`
+
+### `PAGE_SIZE_MAX`
+
+Hard ceiling on EVERY paged API, by construction — one page of thousands
+of rows is a resource attack, not a list request. The wire tolerates up
+to 250 and REJECTS beyond (fail-closed, ERR13/422) — never silently
+clamps. The FE never asks above 100. Uniform across CRUD and RPC routes:
+import the constant, never restate the number.
+
+**Type:** `250`
 
 ### `PAYLOAD_INJECT_MARK`
 
@@ -6726,6 +6777,17 @@ a strong ETag with the same hash (per RFC 7232 weak comparison).
 | requestETag | `string \| null` |  |
 | cachedETag | `string` |  |
 
+### `evaluateCondition(cond, record): boolean`
+
+The per-operator predicate. SQL-honest null semantics: a nullish field
+value only matches the null-test operators — every comparison against
+null is unknown, hence false. `IS NULL`/`IS NOT NULL` take no value.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| cond | `ReasonCondition` |  |
+| record | `Record<string, unknown>` |  |
+
 ### `expandPermissions(roles, getRoleMappingFn): Promise<{ patterns: string[]; isAdmin: boolean }>`
 
 Expand a list of role names into patterns and admin status.
@@ -7060,7 +7122,7 @@ have a type string; surfaces with the column contract use THIS.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| col | `Pick<MetaColumn, "type"> & Partial<Pick<MetaColumn, "options_source">>` |  |
+| col | `Pick<MetaColumn, "type"> & Partial<Pick<MetaColumn, "options_source" \| "nullable">>` |  |
 
 ### `getOperatorsForColumnType(columnType): FilterOperator[]`
 
@@ -7674,6 +7736,18 @@ Check if a permission string matches a pattern (supports * wildcard).
 | pattern | `string` | Pattern with optional * wildcard (e.g., "customer.read.*") |
 | permission | `string` | Permission string to match (e.g., "customer.read.single") |
 
+### `matchReasonGraphRow(rows, record): ReasonGraphRow \| null`
+
+First-match row selection: active rows only (soft-deleted rows are inert —
+they never protect nor match), walked in `sort` order, short-circuit at
+the first whose condition matches — a null condition matches everything
+(the catch-all). Returns null when nothing matches (the implicit default).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| rows | `typeOperator` |  |
+| record | `Record<string, unknown>` |  |
+
 ### `max(a, b): Decimal`
 
 | Parameter | Type | Description |
@@ -8227,6 +8301,20 @@ invariant rather than failing closed).
 |-----------|------|-------------|
 | preset | `FilterPreset` |  |
 | selected | `string \| undefined` |  |
+
+### `resolveReasonVerdict(matched, activeReasonUuids): ReasonVerdict`
+
+The verdict for a matched row given the ACTIVE vocabulary uuids.
+Anti-deadlock fallback: an ask whose effective option set is empty
+degrades to `none` — unreachable through validated writes (orphan
+protection keeps every wired path fed), but a path restored after its
+reasons were deleted can land here, and the protected operation must
+never deadlock because of it.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| matched | `ReasonGraphRow \| null` |  |
+| activeReasonUuids | `typeOperator` |  |
 
 ### `resolveServiceCode(identity, configuredCode): string`
 

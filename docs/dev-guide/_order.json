@@ -23,6 +23,7 @@
     "ext-json",
     "cache-layer",
     "telemetry-logging",
+    "error-mapping",
     "api-reference"
   ]
 }
