@@ -71,12 +71,12 @@ export interface EntityServiceLike<TEntity = unknown> {
   get(uuid: string): Promise<TEntity>;
   create(body: Record<string, unknown>): Promise<TEntity>;
   update(uuid: string, body: Record<string, unknown>): Promise<TEntity>;
-  delete(uuid: string, version: number): Promise<TEntity>;
-  restore(uuid: string, version: number): Promise<TEntity>;
+  delete(uuid: string, version: number, reasons?: Record<string, string>): Promise<TEntity>;
+  restore(uuid: string, version: number, reasons?: Record<string, string>): Promise<TEntity>;
   purge(uuid: string, version: number): Promise<TEntity>;
   duplicate(uuids: string[]): Promise<unknown>;
-  bulkDelete(items: Array<{ uuid: string; version: number }>): Promise<unknown>;
-  bulkRestore(items: Array<{ uuid: string; version: number }>): Promise<unknown>;
+  bulkDelete(items: Array<{ uuid: string; version: number }>, reasons?: Record<string, string>): Promise<unknown>;
+  bulkRestore(items: Array<{ uuid: string; version: number }>, reasons?: Record<string, string>): Promise<unknown>;
   /** Uniform apply-to-all patch — every item carries the same `set` keys
    *  (per-row CAS on `version`, like every bulk). dal-pg `updateMany`. */
   bulkUpdate(items: Array<{ uuid: string; version: number } & Record<string, unknown>>): Promise<unknown>;
@@ -360,6 +360,33 @@ function requireVersion(query: URLSearchParams): number {
     );
   }
   return n;
+}
+
+/**
+ * parseReasons — the first-class `@ReasonOf` write-envelope extraction.
+ * Wire shape: bracket notation `reasons[deleted_at]=<label_key>` — keyed
+ * by the SOURCE FIELD, the value is the reason row's label_key verbatim.
+ * Structural validation only (the dal resolves bindings fail-closed):
+ * every entry must be a non-empty string; anything else is a coded 400,
+ * never a silent drop.
+ */
+function parseReasons(query: URLSearchParams): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  let seen = false;
+  for (const key of query.keys()) {
+    const m = /^reasons\[([^\]]+)\]$/.exec(key);
+    if (!m) continue;
+    seen = true;
+    const value = query.get(key);
+    if (typeof value !== "string" || value.length === 0) {
+      throw new ValidationError(
+        `Query param '${key}' must be a non-empty string — the reason label_key verbatim`,
+        "REASON_MALFORMED",
+      );
+    }
+    out[m[1]!] = value;
+  }
+  return seen ? out : undefined;
 }
 
 const UUID_PARAM_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -778,7 +805,7 @@ export function makeEntityRouter<TEntity = unknown>(
     body: (raw) => parseBulkItems(raw),
     handler: async (ctx) => {
       await runGuard("bulkDelete", ctx);
-      return service.bulkDelete(ctx.body as Array<{ uuid: string; version: number }>);
+      return service.bulkDelete(ctx.body as Array<{ uuid: string; version: number }>, parseReasons(ctx.query));
     },
   });
 
@@ -788,7 +815,7 @@ export function makeEntityRouter<TEntity = unknown>(
     body: (raw) => parseBulkItems(raw),
     handler: async (ctx) => {
       await runGuard("bulkRestore", ctx);
-      return service.bulkRestore(ctx.body as Array<{ uuid: string; version: number }>);
+      return service.bulkRestore(ctx.body as Array<{ uuid: string; version: number }>, parseReasons(ctx.query));
     },
   });
 
@@ -918,7 +945,7 @@ export function makeEntityRouter<TEntity = unknown>(
     handler: async (ctx) => {
       const uuid = requireUuidParam(ctx);
       await runGuard("delete", ctx);
-      return service.delete(uuid, requireVersion(ctx.query));
+      return service.delete(uuid, requireVersion(ctx.query), parseReasons(ctx.query));
     },
   });
 
@@ -928,7 +955,7 @@ export function makeEntityRouter<TEntity = unknown>(
     handler: async (ctx) => {
       const uuid = requireUuidParam(ctx);
       await runGuard("restore", ctx);
-      return service.restore(uuid, requireVersion(ctx.query));
+      return service.restore(uuid, requireVersion(ctx.query), parseReasons(ctx.query));
     },
   });
 
