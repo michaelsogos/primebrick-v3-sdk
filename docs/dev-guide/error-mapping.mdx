@@ -52,7 +52,7 @@ never on the human-readable `title`/`detail`.
 | `ERR08` | 409 | PG | Undeclared unique violation | Raw PG `23505` that bypassed the conflict CTEs — signals a missing `@Unique` declaration in entity metadata. Its appearance is a bug report against the meta layer. |
 | `ERR09` | 422 | TS | Illegal match selector | `matchBy` prop not `@Unique`/`@Key`, incomplete composite group, or no identity field in payload. Semantic contract violation — never reaches SQL. |
 | `ERR10` | 412 | PG | Identity incoherence | `id`+`uuid` pointing at different rows, or identity resolved to >1 row. |
-| `ERR11` | ⚠️ **unmapped** | PG | Reversed-pair circular reference | Raised by the `@Relation` pair index when the reversed direction conflicts. **Known gap: no mapper case — falls to `default` (generic 500).** See below. |
+| `ERR11` | 409 | PG | Circular reference conflict | The `@Relation` pair index caught the reversed direction of an existing pair (A→B vs stored B→A). Same conflict family as ERR04/ERR05 — never a generic 500. |
 | `ERR12` | 400 | PG | Write-once freeze violation | A frozen (write-once) column was rewritten in a bulk write. `extra.issues` carries the offending rows with match identity + frozen columns. |
 | `ERR13` | 422 | TS | Page size exceeds maximum | Any paged read asked beyond `PAGE_SIZE_MAX` (250). Fail-closed — never silently clamped. See below. |
 | `PAGE_OUT_OF_RANGE` | 400 | TS | Page out of range | `page` exceeds `last_page` while matching rows exist. |
@@ -92,14 +92,6 @@ precision.
 The rationale for the ceiling itself: one page of thousands of rows is a
 resource attack, not a list request. Combined with RBAC-protected export
 routes, this makes whole-table exfiltration impossible by construction.
-
-## Known gaps
-
-- **`ERR11` (reversed-pair circular reference)** is raised by PG on `@Relation`
-  entities but has no mapper case — it falls to `default` and surfaces as a
-  generic 500 instead of the semantically correct 409-conflict. Tracked in the
-  combo-api-pagination plan ledger; the fix is a dedicated mapper case sharing
-  the ERR04/ERR05 shape.
 
 ## Adding a new code
 

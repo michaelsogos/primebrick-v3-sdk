@@ -130,6 +130,18 @@ describe("mapDalError", () => {
     expect(mapped!.body.extra).toEqual({ page: 99, last_page: 1, total: 2 });
   });
 
+  it("maps ERR11 → 409 reversed-pair circular reference — never an unmapped 500", () => {
+    const err = Object.assign(new Error("reversed pair conflict"), {
+      code: "ERR11",
+      detail: extJsonStringify({ uuid: "u9", constraint: "job_trigger_pair_uq_reversed" }),
+    });
+    const mapped = mapDalError(err);
+    expect(mapped, "ERR11 must not fall to the default/500 branch").not.toBeNull();
+    expect(mapped!.status).toBe(409);
+    expect(mapped!.body.internal_code).toBe("ERR11");
+    expect(mapped!.body.extra?.uuid).toBe("u9");
+  });
+
   it("returns null for non-DAL errors", () => {
     expect(mapDalError(new Error("boom"))).toBeNull();
     expect(mapDalError(null)).toBeNull();

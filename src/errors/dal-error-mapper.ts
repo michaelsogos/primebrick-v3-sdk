@@ -223,6 +223,31 @@ export function mapDalError(err: unknown, instance?: string): MappedDalError | n
         },
       );
     }
+    // Reversed-pair circular reference — 409. PG-originated: the @Relation
+    // pair index caught the reversed direction of an already-existing pair
+    // (A→B conflicts with stored B→A). Same conflict family as ERR04/ERR05 —
+    // the write cannot succeed because the relationship already exists
+    // mirrored; never a generic 500.
+    case "ERR11": {
+      const info = parseDetail(err);
+      return body(
+        "ERR11",
+        409,
+        "Circular reference conflict",
+        messageOf(
+          err,
+          "This relationship already exists in the reverse direction — the pair cannot be duplicated mirrored.",
+        ),
+        "MEDIUM",
+        instance,
+        {
+          ...(typeof info.uuid === "string" ? { uuid: info.uuid } : {}),
+          ...(typeof info.constraint === "string" ? { constraint: info.constraint } : {}),
+          ...(info.keys && typeof info.keys === "object" ? { keys: info.keys } : {}),
+          ...bulkExtra(info, "conflicts"),
+        },
+      );
+    }
     // Write-once freeze violation in a bulk write — 400 (same validation
     // semantics as the single-row freeze). PG-originated pg_raise BEFORE
     // any write: the batch is all-or-nothing — `extra.issues` carries the
