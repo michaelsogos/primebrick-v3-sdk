@@ -96,6 +96,7 @@ export function deriveEntityNav(
       relationFacet?: unknown;
       dictFacet?: unknown;
       tableName?: string;
+      reasonCompanionFacet?: { ownerTable: string; parentField: string; kind: "vocab" | "graph" };
     };
     if (svc.relationFacet !== undefined) continue;
     if (!svc.tableName) {
@@ -122,7 +123,17 @@ export function deriveEntityNav(
         };
         siblings.push(sib);
       }
-      const href = `${settingsPrefix}/${table}`;
+      // `@ReasonOf` companions get the VERTICAL path by construction
+      // (TIC-26, user-ratified): the flat table slug would condense the
+      // meaning into one monster segment (`/settings/customers_deleted_at_reasons`);
+      // the vertical path narrates it per segment — owner → field → kind —
+      // and the plural kind leaf satisfies the R1 registration check.
+      // `/crm/settings/customers/deleted_at/reasons` — predictable, uniform
+      // for every present and future binding, enforced here: companions
+      // never get a flat slug, non-companions never get a vertical one.
+      const href = svc.reasonCompanionFacet
+        ? `${settingsPrefix}/${svc.reasonCompanionFacet.ownerTable}/${svc.reasonCompanionFacet.parentField}/${svc.reasonCompanionFacet.kind === "vocab" ? "reasons" : "reason_graphs"}`
+        : `${settingsPrefix}/${table}`;
       // the label belongs to the ENTITY, never to its placement — one
       // canonical key shape (`<module>.<table>.nav`) everywhere, so the
       // seeds that already exist for every entity resolve with zero

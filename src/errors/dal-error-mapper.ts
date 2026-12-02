@@ -281,6 +281,21 @@ export function mapDalError(err: unknown, instance?: string): MappedDalError | n
         "MEDIUM",
         instance,
       );
+    // Reason-vocabulary orphaning refused — 400. TS-originated
+    // (ReasonOrphaningError): the delete/purge batch on a `@ReasonOf`
+    // vocabulary would leave an active reason-graph path with zero active
+    // reasons. The type stays the stable `urn:primebrick:err14` — the FE
+    // branches on it to explain that the path must be removed first (or
+    // one active reason kept): never a generic validation failure.
+    case "ERR14":
+      return body(
+        "ERR14",
+        400,
+        "Reason deletion would orphan a graph path",
+        messageOf(err, "The deletion would orphan an active reason-graph path — remove the path first, or keep one active reason."),
+        "MEDIUM",
+        instance,
+      );
     // Out-of-range list page — 400. TS-originated (PageOutOfRangeError):
     // `page` exceeds `last_page` while matching rows exist. `extra`
     // carries `{page, last_page, total}` so a legitimately-stale client
