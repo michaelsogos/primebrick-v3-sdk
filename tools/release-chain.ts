@@ -67,12 +67,12 @@ const ARTIFACT_PATHS = [
 ];
 
 function sh(cmd: string, args: string[], cwd: string): { code: number; out: string } {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
 
 function shell(cmdline: string, cwd: string): { code: number; out: string } {
-  const r = spawnSync(cmdline, { cwd, encoding: "utf8", shell: true });
+  const r = spawnSync(cmdline, { cwd, encoding: "utf8", shell: true, maxBuffer: 64 * 1024 * 1024 });
   return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
 
