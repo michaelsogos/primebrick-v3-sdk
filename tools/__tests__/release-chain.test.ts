@@ -52,7 +52,7 @@ interface FixtureRepo {
  *  release them; clean repos must be skipped. buildFails makes the build
  *  script exit 1 (the dead-stop probe). */
 function makeWorkspace(
-  repos: { name: string; dirty: boolean; buildFails?: boolean; openFeature?: boolean }[],
+  repos: { name: string; dirty: boolean; buildFails?: boolean; openFeature?: boolean; artifactDirty?: boolean; realDirty?: boolean }[],
 ): { root: string; configPath: string; byName: Map<string, FixtureRepo> } {
   const root = mkdtempSync(join(tmpdir(), "chain-e2e-"));
   const byName = new Map<string, FixtureRepo>();
@@ -103,6 +103,24 @@ function makeWorkspace(
       git(["commit", "--no-verify", "-m", "feature work since tag"]);
       git(["push", "--no-verify", "origin", "develop"]);
       git(["checkout", "main"]);
+    }
+    if (spec.artifactDirty) {
+      git(["checkout", "develop"]);
+      mkdirSync(join(dir, "docs", "user-guide", "generated"), { recursive: true });
+      writeFileSync(join(dir, "docs", "user-guide", "generated", "noise.mdx"), "regenerated noise\n");
+      // a TRACKED modified artifact too — the production case: porcelain
+      // modified lines carry a leading space that naive output trimming eats
+      mkdirSync(join(dir, "docs", "dev-guide", "_extracted"), { recursive: true });
+      writeFileSync(join(dir, "docs", "dev-guide", "_extracted", "api.json"), "{}\n");
+      git(["add", "-A"]);
+      git(["commit", "--no-verify", "-m", "baseline artifacts"]);
+      git(["push", "--no-verify", "origin", "develop"]);
+      writeFileSync(join(dir, "docs", "dev-guide", "_extracted", "api.json"), "{\"regenerated\":true}\n");
+      // both intentionally uncommitted — the artifact class the preflight must tolerate
+    }
+    if (spec.realDirty) {
+      git(["checkout", "develop"]);
+      writeFileSync(join(dir, "src-real-dirty.txt"), "real uncommitted source\n");
     }
     if (spec.openFeature) {
       git(["checkout", "-b", "feature/unfinished", "develop"]);
@@ -225,6 +243,34 @@ describe("release-chain — operator results", () => {
       const second = runChain(ws.configPath);
       expect(second.code).toBe(0);
       expect(tagOnRemote(byNameMust(ws, "alpha"), "1.0.2")).toBe(false);
+    } finally {
+      rmSync(ws.root, { recursive: true, force: true });
+    }
+  });
+
+  it("tolerates uncommitted regenerable artifacts but still stops on real source dirt", { timeout: 90_000 }, () => {
+    const ws = makeWorkspace([
+      { name: "alpha", dirty: true, artifactDirty: true },
+      { name: "beta", dirty: true, realDirty: true },
+    ]);
+    try {
+      // beta's real dirt must stop the chain before anything is touched
+      const blocked = runChain(ws.configPath);
+      expect(blocked.code).not.toBe(0);
+      expect(blocked.out).toContain("beta");
+      expect(tagOnRemote(byNameMust(ws, "alpha"), "1.0.1")).toBe(false);
+
+      // with beta's real dirt cleaned, the chain releases BOTH repos —
+      // alpha's uncommitted artifact noise is tolerated: the release build
+      // regenerates artifacts by construction, protecting them protects nothing
+      const beta = byNameMust(ws, "beta");
+      beta.git(["checkout", "--", "."]);
+      beta.git(["clean", "-fdq"]);
+      const ok = runChain(ws.configPath);
+      if (ok.code !== 0) console.log("CHAIN-OUT:", ok.out.slice(-900));
+      expect(ok.code).toBe(0);
+      expect(tagOnRemote(byNameMust(ws, "alpha"), "1.0.1")).toBe(true);
+      expect(tagOnRemote(beta, "1.0.1")).toBe(true);
     } finally {
       rmSync(ws.root, { recursive: true, force: true });
     }
