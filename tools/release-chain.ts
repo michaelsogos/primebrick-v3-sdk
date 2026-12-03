@@ -218,13 +218,15 @@ async function main(): Promise<number> {
     // Three chain runs died on this noise class before the exclusion existed —
     // the protection is for REAL source changes, which still stop everything.
     // -uall: untracked files listed individually — without it git collapses
-    // untracked directories to `docs/` and artifact paths can never match
+    // untracked directories to `docs/` and artifact paths can never match.
+    // NEVER .trim() the raw output: it eats the leading space of the first
+    // porcelain line (` M path`), and slice(3) then drops the first path
+    // character — a bug that bites ONLY the first status line.
     const dirty = git(repo.path, ["status", "--porcelain", "--untracked-files=all"])
-      .out.trim()
-      .split("\n")
+      .out.split("\n")
       .filter((l) => l.trim().length > 0)
       .filter((l) => {
-        const path = l.slice(3).trim().replace(/^"|"$/g, "");
+        const path = l.slice(3).replace(/\r$/, "").trim().replace(/^"|"$/g, "");
         return !ARTIFACT_PATHS.some((re) => re.test(path));
       });
     if (dirty.length > 0)
