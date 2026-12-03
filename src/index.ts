@@ -293,6 +293,11 @@ export {
   type EntityActionMeta,
 } from "./http/entity-router.js";
 export {
+  deriveCheckExistsGroups,
+  validateCheckExistsFilters,
+  type CheckExistsFilter,
+} from "./http/check-exists.js";
+export {
   entityFieldValidator,
   type EntityFieldValidatorOptions,
 } from "./http/entity-field-validator.js";
@@ -341,6 +346,10 @@ export {
   type ServiceRoutesHandler,
   type ServiceRoutesInput,
 } from "./http/service-routes.js";
+export {
+  deriveEntityNav,
+  type DeriveEntityNavOpts,
+} from "./http/derive-entity-nav.js";
 
 // Lifecycle — startup logging
 export { logModuleStartup, logServiceStartup, pgServerBanner, type SqlVersionProbe } from "./lifecycle/startup-logger.js";

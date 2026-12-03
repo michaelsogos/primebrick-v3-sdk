@@ -1,0 +1,106 @@
+---
+title: Error Mapping Census
+description: Complete census of internal error codes → HTTP status — the wire contract every paged/CRUD/RPC route shares, enforced by mapDalError.
+---
+
+# Error Mapping Census
+
+Every entity route and RPC route in the platform surfaces errors through ONE
+shared facade: `mapDalError()` (`src/errors/dal-error-mapper.ts`). It is a pure,
+runtime-agnostic function consumed by both the BE (Express errorHandler) and
+every US microservice (`createHttpServer` catch path). Because there is exactly
+one mapper, the internal-code → HTTP-status contract is uniform **by
+construction** — this page is its census.
+
+Errors are serialized as **RFC 7807 Problem Details** JSON (Ext-JSON encoded,
+BigInt-safe):
+
+```json
+{
+  "type": "urn:primebrick:err13",
+  "title": "Page size exceeds maximum",
+  "status": 422,
+  "detail": "Invalid page_size \"251\" — maximum is 250",
+  "instance": "/api/v1/entities/job_trigger/audit-actors",
+  "internal_code": "ERR13",
+  "severity": "MEDIUM"
+}
+```
+
+`internal_code` is the stable machine token — the FE error dialog keys on it,
+never on the human-readable `title`/`detail`.
+
+## Origin classes
+
+- **PG-originated**: raised inside PostgreSQL by the DAL's conflict/guard CTEs
+  via `pg_raise` — the error reaches the wire with PG's `detail` jsonb payload.
+  Bulk operations raise BEFORE any write: the batch is all-or-nothing.
+- **TS-originated**: thrown by the DAL/entity-service layer as typed `DalError`
+  subclasses — the violation never reaches SQL.
+
+## The census
+
+| Internal code | HTTP | Origin | Title | Meaning |
+|---|---|---|---|---|
+| `ERR01` | 409 | PG | Optimistic concurrency conflict | The `version` you sent is stale — someone else wrote the row first. Bulk raises carry `{stale, rows[≤10]}`. |
+| `ERR02` | 400 | TS | Missing version | An auditable-entity write without `version` in the payload. |
+| `ERR03` | 404 | PG | Record vanished | The row matched at read time no longer exists at write time. |
+| `ERR04` | 409 | PG | Record already exists | Unique-constraint collision against a live row. |
+| `ERR05` | 409 | PG | Record already exists (deleted) | Unique collision where every conflicting row is soft-deleted — the caller can offer a direct restore (`extra.deleted: true`). |
+| `ERR06` | 408 | PG | Bulk operation timeout | The bulk transaction exceeded its wall-clock budget and rolled back entirely. |
+| `ERR07` | 500 | PG | Statement timeout | PG `57014 query_canceled` — the logical code is assigned at the boundary; PG never emits `ERR07` itself. |
+| `ERR08` | 409 | PG | Undeclared unique violation | Raw PG `23505` that bypassed the conflict CTEs — signals a missing `@Unique` declaration in entity metadata. Its appearance is a bug report against the meta layer. |
+| `ERR09` | 422 | TS | Illegal match selector | `matchBy` prop not `@Unique`/`@Key`, incomplete composite group, or no identity field in payload. Semantic contract violation — never reaches SQL. |
+| `ERR10` | 412 | PG | Identity incoherence | `id`+`uuid` pointing at different rows, or identity resolved to >1 row. |
+| `ERR11` | 409 | PG | Circular reference conflict | The `@Relation` pair index caught the reversed direction of an existing pair (A→B vs stored B→A). Same conflict family as ERR04/ERR05 — never a generic 500. |
+| `ERR12` | 400 | PG | Write-once freeze violation | A frozen (write-once) column was rewritten in a bulk write. `extra.issues` carries the offending rows with match identity + frozen columns. |
+| `ERR13` | 422 | TS | Page size exceeds maximum | Any paged read asked beyond `PAGE_SIZE_MAX` (250). Fail-closed — never silently clamped. See below. |
+| `PAGE_OUT_OF_RANGE` | 400 | TS | Page out of range | `page` exceeds `last_page` while matching rows exist. |
+| `NOT_FOUND` | 404 | TS | Not found | Finder returned zero rows with `throwIfNotFound`. |
+| `VALIDATION` | 400 | TS | Validation error | Generic validation failure (empty updates, missing actor, …). |
+| `UNKNOWN_COLUMN` | 400 | TS | Validation error | Payload carries a column the entity does not declare. |
+| `MULTIPLE_ROWS` | 400 | TS | Validation error | A single-row finder matched more than one row. |
+
+Codes not in this table fall to the mapper's `default` branch → `null` → the
+caller surfaces a generic 500. **A code reaching `default` is a census
+violation** — every raised code must be mapped here.
+
+## ERR13 — the page-size ceiling (422)
+
+**By construction, every paged API — CRUD or RPC — caps `page_size` at 250.**
+The constant `PAGE_SIZE_MAX` lives in `@primebrick/core` (the env-neutral wire
+contract) and is imported, never restated, by every consumer:
+
+- **dal** — `coercePageSize()` inside the entity-service closure is the single
+  coercion point for all paged reads (list + audit-actors census). Over 250 it
+  throws `PageSizeExceededError` (ERR13) — **fail-closed, never a silent
+  clamp**. A clamp would hide client bugs; a rejection makes them loud.
+- **sdk** — the entity router parses `page_size` raw and delegates enforcement
+  to the service layer. No transport-level clamping.
+- **FE** — never asks above 100; the wire tolerates up to 250 for legitimate
+  export-ish use and rejects beyond.
+
+Why 422 and not 413/416/449: 413 measures the request *body* size — wrong
+axis; 449 is a proprietary Microsoft extension; 416 is `Range`-header-specific
+(and inconsistent with `PAGE_OUT_OF_RANGE` at 400). 422 (RFC 9110: syntactically
+valid, semantically erroneous) is the exact semantic — and the platform already
+uses it for the same family (ERR09). `PageSizeExceededError extends
+ValidationError`: a page-size overflow IS a validation failure, so class-based
+consumers catching `ValidationError` stay correct while the wire gains 422
+precision.
+
+The rationale for the ceiling itself: one page of thousands of rows is a
+resource attack, not a list request. Combined with RBAC-protected export
+routes, this makes whole-table exfiltration impossible by construction.
+
+## Adding a new code
+
+1. Register the constant in dal `src/errors/error-codes.ts` with its doctrine
+   comment (origin, HTTP status, semantics).
+2. If TS-originated: create the `DalError` subclass in dal `src/errors/errors.ts`.
+   If it is a validation specialization, extend `ValidationError` so class-based
+   consumers stay correct.
+3. Add the mapper case here in `mapDalError()` — pick the HTTP status by
+   semantic fit with the families above; reuse an existing status before
+   inventing a new one.
+4. Update this census in the same commit — the table is the contract.

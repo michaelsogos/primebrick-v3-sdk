@@ -1102,6 +1102,13 @@ undeclarable (enforcement over verification; no lint needed).
 |-------|------|-------------|
 | partial | `boolean` | `partial: true` — update semantics: only present keys validated,
  absent required fields skipped. Default false (create semantics). |
+| existing | `Record<string, unknown>` | `existing` — the pre-write row state (merged-record pattern, the
+ `assertTriggerShape` precedent: the predicate stays stateless, the
+ write caller supplies row state). Required to evaluate the
+ `write_once` lifecycle: a write-once column is writable while the
+ row holds no value, frozen forever once set — same-value rewrite
+ and clearing included (no correction path). Absent on create →
+ freeze vacuous (create IS the first write). |
 
 ### `CollaborationMeta`
 
@@ -1238,6 +1245,14 @@ Structural port satisfied by `@primebrick/dal-pg` migrations exports
 Params are `any` at the boundary: strictFunctionTypes contravariance would
 otherwise reject the dal signatures, and the concrete types cannot be
 named here anyway (SDK must not import dal-pg).
+
+### `DeriveEntityNavOpts`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| module_code | `string` | Module code ("crm") — seeds the i18n label keys. |
+| suppress_entities | `ReadonlySet<string>` | Entities whose leaves are already contributed elsewhere (builtins)
+ — derivation never touches them. |
 
 ### `DictFacet`
 
@@ -1635,6 +1650,10 @@ Throw `ValidationError` (or anything — it is wrapped) on failure. |
  `RpcRoute.entity_op` bindings (never authored by hand). |
 | guards | `Partial<Record<EntityAction, (ctx: RpcRouteContext) => void \| Promise<void>>>` | Async per-action guards invoked before the service call — the US
  replacement for Express action middlewares (MFA step-up, B9). |
+| nav | `false` | Nav derivation opt-out — the ONLY escape hatch: the entity keeps
+ its routes but contributes no leaf (`derive-entity-nav`). Absence
+ from the navigation must be a deliberate choice; bridge/edge
+ entities never need this (`@Relation` suppresses by construction). |
 | spec | `{ tag: string; label: string; listResponse: JsonSchema }` |  |
 
 ### `EntityRouterConfig`
@@ -1666,6 +1685,10 @@ Throw `ValidationError` (or anything — it is wrapped) on failure. |
  `RpcRoute.entity_op` bindings (never authored by hand). |
 | guards | `Partial<Record<EntityAction, (ctx: RpcRouteContext) => void \| Promise<void>>>` | Async per-action guards invoked before the service call — the US
  replacement for Express action middlewares (MFA step-up, B9). |
+| nav | `false` | Nav derivation opt-out — the ONLY escape hatch: the entity keeps
+ its routes but contributes no leaf (`derive-entity-nav`). Absence
+ from the navigation must be a deliberate choice; bridge/edge
+ entities never need this (`@Relation` suppresses by construction). |
 
 ### `EntityServiceLike`
 
@@ -1679,6 +1702,9 @@ Throw `ValidationError` (or anything — it is wrapped) on failure. |
  `collaboration.enabled` in served meta. Derived, never declared. |
 | clonable | `boolean` | `Clonable` mixin on the entity class — populated by dal-pg. Gates
  `/duplicate` registration. Derived, never declared. |
+| tableName | `string` | The entity's persistence table name (plural snake_case) — populated
+ by dal-pg `DomainService`. The nav derivation builds leaf paths/ids
+ from it. Derived, never declared. |
 
 ### `EnvSchema`
 
@@ -1788,7 +1814,7 @@ A single validation finding. `path` is the entity field key (or a
 | Field | Type | Description |
 |-------|------|-------------|
 | path | `string` |  |
-| code | `"required" \| "invalid_type" \| "too_small" \| "too_big" \| "invalid_string" \| "invalid_json" \| "schema_mismatch" \| "not_in_vocab" \| "immutable"` |  |
+| code | `"required" \| "invalid_type" \| "too_small" \| "too_big" \| "invalid_string" \| "invalid_json" \| "schema_mismatch" \| "not_in_vocab" \| "immutable" \| "write_once" \| "incomplete_pair"` |  |
 | message | `string` |  |
 
 ### `GatewayConfig`
@@ -2535,6 +2561,28 @@ sent as the initial SSE `snapshot` event on connect.
 |-------|------|-------------|
 | allowed | `boolean` |  |
 | missing | `string[]` | Missing permissions (only populated when not allowed) |
+
+### `ReasonCondition`
+
+One condition leaf on a graph row — field + operator (+ value unless a null test).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| field | `string` |  |
+| op | `FilterOperator` |  |
+| value | `unknown` |  |
+
+### `ReasonGraphRow`
+
+The engine-facing shape of a graph row — a superset of the dict-row wire shape.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| uuid | `string` |  |
+| sort | `number` |  |
+| condition | `ReasonCondition \| null` | Null condition = the catch-all default case; at most one per graph. |
+| value | `ReasonValue` |  |
+| deleted_at | `string \| null` |  |
 
 ### `RegistryRow`
 
@@ -3409,16 +3457,26 @@ is `new MessageKeyProvider(() => reader.readGenerations(ref))`.
 
 ### `VisibleKeyPrefs`
 
-Persisted column-visibility intent (storage schema v2): the user's
+Persisted column-visibility intent (storage schema v3): the user's
 deltas from `default_visible` — never the resolved set. Storing intent
 instead of the resolved array is what lets meta evolution (a column
 added later, a flipped `default_visible`) reach profiles that already
 persisted preferences: a key in neither list simply follows its own
 `default_visible`.
 
+v2 → v3: the v2 derivation wrote EVERY non-visible column into `hidden`
+— including default-hidden columns the user never chose to hide — and
+the persist effect fires at bootstrap, so merely visiting a list stored
+fake intent. When a decl later flipped `default_visible` false→true the
+polluted entries actively defeated the new default. v2 `hidden` arrays
+are irretrievably indistinguishable from genuine intent → the migration
+(`migrateVisibleKeyPrefs`) drops them wholesale; `shown` is genuine in
+every version (a default-hidden column can only enter the visible set
+through an explicit user toggle).
+
 | Field | Type | Description |
 |-------|------|-------------|
-| v | `2` |  |
+| v | `3` |  |
 | shown | `string[]` | Served keys the user shows despite `default_visible:false`. |
 | hidden | `string[]` | Served keys the user hides despite `default_visible:true`. |
 
@@ -3515,6 +3573,8 @@ declarations carrying `payload_schema` — the schema IS the listing opt-in
 (a callable without a contract is not mappable). The service declares its
 own domain subject only — nothing in this axis knows scheduling exists.
 
+### `CheckExistsFilter`
+
 ### `CleanupFn`
 
 **Type:** `() => Promise<void>`
@@ -3588,16 +3648,27 @@ bare lines in service output. Every library MUST route diagnostics through
 Design:
 - **Environment-neutral** — no Node APIs, no DOM, no OTel. `console` exists
   in every runtime; the default transport writes formatted lines there.
-- **Never bare** — even with zero wiring, output carries timestamp + level,
-  so an unconfigured library can never print a naked message again.
 - **Transport hook** — the runtime owner (the SDK in `createMicroservice`,
   or the BE at its own boot) installs ONE transport via
   setCoreLogTransport; entries then flow into the host pipeline
   (trace correlation, batching, OTel) and become indistinguishable from
   host logs. Libraries never know nor care.
-- **Zero state beyond the transport** — no level filtering here: when a
-  transport is wired the host pipeline already gates levels; the default
-  path emits everything (libraries log sparingly by contract).
+- **Buffer-and-replay** — library diagnostics often fire at import time
+  (module-level composition, e.g. entity meta), BEFORE the host has booted
+  far enough to wire the transport. Colors, service identity and tags are
+  runtime-context properties that cannot exist yet — so pre-wiring
+  emissions are NOT written bare: they are held in a bounded buffer and
+  replayed through the host pipeline at the first wiring, in order. The
+  lines then carry the correct `[service#version]` formatting because the
+  context they were missing at emission time finally exists.
+- **Buffer semantics** — cap 100, oldest dropped. Wiring `null` drops the
+  backlog without replay (test isolation). Environments that never wire
+  (vitest by design, thin CLI consumers) never surface the backlog —
+  library diagnostics are noise there by contract. If a host was wired
+  once and is later removed, emissions fall back to the default console
+  writer: buffering is a boot-time courtesy, not a permanent black hole.
+- **No level filtering here** — when a transport is wired the host
+  pipeline already gates levels; libraries log sparingly by contract.
 
 **Type:** `"debug" \| "info" \| "warn" \| "error"`
 
@@ -3662,7 +3733,7 @@ One WHERE condition of a filter preset — serialized verbatim as a
 
 Filter operators available for advanced filters.
 
-**Type:** `"=" \| "!=" \| ">" \| "<" \| ">=" \| "<=" \| "contains" \| "startsWith" \| "endsWith" \| "BETWEEN"`
+**Type:** `"=" \| "!=" \| ">" \| "<" \| ">=" \| "<=" \| "contains" \| "startsWith" \| "endsWith" \| "BETWEEN" \| "IS NULL" \| "IS NOT NULL"`
 
 ### `FilterPreset`
 
@@ -4205,6 +4276,25 @@ Persistent status derived from the latest non-heartbeat signal.
 
 Queryable — same type the DAL Repository uses (Pick&#60;Pool, "query"&#62;).
 
+### `ReasonValue`
+
+The polymorphic value of a graph row — what happens when the row matches:
+- `none`   — no reason is asked nor written (the null path)
+- `fixed`  — the reason is written point-blank, no dialog
+- `subset` — the dialog offers exactly these vocabulary rows (intersected
+             with the active ones at evaluation time)
+- `all`    — the dialog offers the whole ACTIVE vocabulary dynamically:
+             rows added later enter automatically, soft-deleted rows exit
+             automatically — never a materialized array, never an update
+
+**Type:** `{ kind: "none" } \| { kind: "fixed"; reason: string } \| { kind: "subset"; reasons: string[] } \| { kind: "all" }`
+
+### `ReasonVerdict`
+
+The verdict — what the write path must do about the reason.
+
+**Type:** `{ kind: "none" } \| { kind: "fixed"; reason: string } \| { kind: "ask"; options: string[] }`
+
 ### `RedisInfo`
 
 ### `RemoteDepsManifest`
@@ -4406,6 +4496,10 @@ Host `vendor-manifest.json` — specifier → published vendor asset.
 ### `VendorSpecifier`
 
 **Type:** `typeof VENDOR_SPECIFIERS[number]`
+
+### `VersionDrift`
+
+**Type:** `"none" \| "patch" \| "minor" \| "major"`
 
 ### `ViewName`
 
@@ -4803,6 +4897,17 @@ Control-plane route for system-trigger materialization (primebrick-job).
 | warn | "" |
 | error | "" |
 
+### `MACHINE_SYNTAX_TEXT_FORMATS`
+
+Machine-syntax varchar formats — columns whose wire strings are canonical
+ encodings parsed by a dedicated codec/widget, NOT prose (`every 1 year`
+ is a reviver payload, not searchable text). Excluded from the `search_in`
+ scope even though their declared type is `text` — user-ratified 2026-11-26:
+ `sequence`/`actor_token` STAY searchable (ref display names/ref_keys are
+ human-meaningful text).
+
+**Type:** `ReadonlySet<string>`
+
 ### `MESSAGE_KEY_MATERIAL_POLICY`
 
 Ratified policy: hourly rotation, 7-day key window (the retention cap).
@@ -4879,6 +4984,16 @@ Mirrors the numeric checks in `config-validator.ts`.
 ### `PAGE_ROUTE_KINDS`
 
 **Type:** `Set<string>`
+
+### `PAGE_SIZE_MAX`
+
+Hard ceiling on EVERY paged API, by construction — one page of thousands
+of rows is a resource attack, not a list request. The wire tolerates up
+to 250 and REJECTS beyond (fail-closed, ERR13/422) — never silently
+clamps. The FE never asks above 100. Uniform across CRUD and RPC routes:
+import the constant, never restate the number.
+
+**Type:** `250`
 
 ### `PAYLOAD_INJECT_MARK`
 
@@ -6358,6 +6473,24 @@ Keys visible by default — from column flags.
 |-----------|------|-------------|
 | columns | `MetaColumn[]` |  |
 
+### `deriveCheckExistsGroups(meta): Map<string, Set<string>>`
+
+Group name → participant column keys (members + equality-predicate
+ columns — both carry the group key in served meta). Empty when the
+ meta projects no `uniques`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| meta | `Pick<EntityMeta, "columns">` |  |
+
+### `deriveEntityNav(decls, nav, opts): ModuleNavDeclaration \| undefined`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| decls | `typeOperator` |  |
+| nav | `ModuleNavDeclaration \| undefined` |  |
+| opts | `DeriveEntityNavOpts` |  |
+
 ### `deriveMessageKey(partA, partB, generation): Buffer`
 
 | Parameter | Type | Description |
@@ -6405,9 +6538,12 @@ built with an un-incrementable slot.
 
 Derive the persistable intent from the resolved set + served columns:
  `shown` = visible keys that are not default-visible;
- `hidden` = served columns absent from the visible set. A legacy v1
- array migrates losslessly through the same derivation — identical
- render, unlocked evolution.
+ `hidden` = DEFAULT-VISIBLE columns absent from the visible set — the
+ user's explicit hides, never the default-hidden columns (recording
+ those as intent would pin them against any future `default_visible`
+ flip — the v2 pollution bug). A legacy v1 array migrates through the
+ same derivation: columns hidden because the old decl default-hid them
+ are correctly NOT captured as intent.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -6433,11 +6569,11 @@ transport edge before this chain runs — there is no secret to verify.
 
 ### `diffVendorRequirements(requires, manifest): VendorMismatch[]`
 
-Vendor compatibility check — exact-match policy. A remote chunk compiled
-against a different version of a vendored package is incompatible:
-`svelte/internal/*` is not a stable API and each union bundle's export set
-may change between versions. The remedy is rebuilding the remote chunk —
-a semver-tolerant handshake would only defer an opaque import failure.
+Vendor compatibility diff — exact-match detection. The diff itself stays
+exact (every difference is reported); what a mismatch MEANS is the
+caller's policy, informed by versionDrift severity — see the
+proportional drift policy (2026-11-27): enforcement lives at lint time,
+runtime blocks are reserved for genuinely incompatible shapes.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -6640,6 +6776,17 @@ a strong ETag with the same hash (per RFC 7232 weak comparison).
 |-----------|------|-------------|
 | requestETag | `string \| null` |  |
 | cachedETag | `string` |  |
+
+### `evaluateCondition(cond, record): boolean`
+
+The per-operator predicate. SQL-honest null semantics: a nullish field
+value only matches the null-test operators — every comparison against
+null is unknown, hence false. `IS NULL`/`IS NOT NULL` take no value.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| cond | `ReasonCondition` |  |
+| record | `Record<string, unknown>` |  |
 
 ### `expandPermissions(roles, getRoleMappingFn): Promise<{ patterns: string[]; isAdmin: boolean }>`
 
@@ -6962,6 +7109,21 @@ Returns `undefined` for entities not marked with `@Cached()`.
 
 ### `getMessageKeyProvider(): MessageKeyProvider \| null`
 
+### `getOperatorsForColumn(col): FilterOperator[]`
+
+Column-aware operator set — the SEMANTIC derivation every filter surface
+must use. A governed-vocabulary column (`options_source` — timezones,
+currencies, census subjects…) or an entity `ref` renders a combobox
+value picker: the user picks whole values, never free text, so textual
+operators (contains/startsWith/endsWith) are unfillable nonsense and
+ordering comparisons on uuid refs are meaningless — equality only. The
+bare-type `getOperatorsForColumnType` remains for callers that only
+have a type string; surfaces with the column contract use THIS.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| col | `Pick<MetaColumn, "type"> & Partial<Pick<MetaColumn, "options_source" \| "nullable">>` |  |
+
 ### `getOperatorsForColumnType(columnType): FilterOperator[]`
 
 Operators available for a given column UI type.
@@ -7269,6 +7431,16 @@ role expansion.
 |-----------|------|-------------|
 | p | `string` |  |
 
+### `isPrimebrickVendorSpecifier(specifier): boolean`
+
+`@primebrick/*` specifiers are OUR libs (core/ui/sdk/dal surface) — the
+runtime leniency policy applies to them unconditionally: first-party
+drift is enforced at lint time, never in the user's face.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| specifier | `string` |  |
+
 ### `isSensitiveInternalHeader(name): boolean`
 
 Sensitive-internal-header classification — ONE definition shared by the
@@ -7400,10 +7572,6 @@ Called once at startup (and on invalidation).
 Throws if the port is not initialized or the DB is unreachable.
 
 ### `loadDocsCompilers(service_root, svelte_root): Promise<DocsCompilers>`
-
-Resolve `typescript` + `pg` from the service's own node_modules and the
-svelte compiler from `svelte_root` (defaults to the service root — the BE
-passes the sanctioned fe-v3 root so the host-page AST dialect matches).
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -7568,6 +7736,18 @@ Check if a permission string matches a pattern (supports * wildcard).
 | pattern | `string` | Pattern with optional * wildcard (e.g., "customer.read.*") |
 | permission | `string` | Permission string to match (e.g., "customer.read.single") |
 
+### `matchReasonGraphRow(rows, record): ReasonGraphRow \| null`
+
+First-match row selection: active rows only (soft-deleted rows are inert —
+they never protect nor match), walked in `sort` order, short-circuit at
+the first whose condition matches — a null condition matches everything
+(the catch-all). Returns null when nothing matches (the implicit default).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| rows | `typeOperator` |  |
+| record | `Record<string, unknown>` |  |
+
 ### `max(a, b): Decimal`
 
 | Parameter | Type | Description |
@@ -7584,6 +7764,16 @@ census-wide lexicon of all service schemas for option labels).
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | dicts | `Record<string, string>[]` |  |
+
+### `migrateVisibleKeyPrefs(stored): VisibleKeyPrefs`
+
+Migrate a stored prefs blob of any version to the current schema.
+ v3 passes through; v2 (or unversioned) keeps `shown` and drops
+ `hidden` — see the schema note for the pollution contract.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| stored | `{ v: number; shown: string[]; hidden: string[] }` |  |
 
 ### `min(a, b): Decimal`
 
@@ -8112,6 +8302,20 @@ invariant rather than failing closed).
 | preset | `FilterPreset` |  |
 | selected | `string \| undefined` |  |
 
+### `resolveReasonVerdict(matched, activeReasonUuids): ReasonVerdict`
+
+The verdict for a matched row given the ACTIVE vocabulary uuids.
+Anti-deadlock fallback: an ask whose effective option set is empty
+degrades to `none` — unreachable through validated writes (orphan
+protection keeps every wired path fed), but a path restored after its
+reasons were deleted can land here, and the protected operation must
+never deadlock because of it.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| matched | `ReasonGraphRow \| null` |  |
+| activeReasonUuids | `typeOperator` |  |
+
 ### `resolveServiceCode(identity, configuredCode): string`
 
 Canonical service code — STATIC identity resolved once at boot from the
@@ -8373,8 +8577,9 @@ Text-searchable columns — the scope selector + default "all fields"
  projections whose served `pg_type` is ILIKE-safe. The UI type is
  presentation, never a statement about the rendered expression's
  searchability — a calc `type:"ref"` identity column displays the
- very name the search matches. Mirrors the wire `search_in`
- allowlist derivation in dal-pg (`deriveListWireSets`).
+ very name the search matches. Machine-syntax formats are not prose —
+ they are excluded regardless of the declared text type. Mirrors the
+ wire `search_in` allowlist derivation in dal-pg (`deriveListWireSets`).
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -8488,9 +8693,12 @@ meta (e.g. sparkline `endpoint: "/actions/job-run-stats"`) resolve to
 
 ### `setCoreLogTransport(t): void`
 
-Install the host transport. Idempotent-by-replacement: the last install
-wins (test harnesses may re-wire; production installs exactly once at
-boot). Pass `null` to restore the default console transport.
+Install the host transport. The first non-null install replays the
+pre-wiring backlog through the host pipeline (in emission order) and then
+switches to passthrough. Idempotent-by-replacement: the last install wins
+(test harnesses may re-wire; production installs exactly once at boot).
+Pass `null` to detach — the backlog is dropped without replay, and later
+emissions fall back to the default console writer once a host was seen.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -8740,6 +8948,17 @@ at `service.register` enrollment).
 | code | `string` |  |
 | decl | `unknown` |  |
 
+### `validateCheckExistsFilters(meta, filters): CheckExistsFilter[]`
+
+Validate the wire filters against the meta's unique groups — returns
+ the normalized filter list for `service.exists({ filters })`, or
+ throws `ValidationError` (400) on any contract violation.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| meta | `Pick<EntityMeta, "columns" \| "uid">` |  |
+| filters | `unknown` |  |
+
 ### `validateConfigValue(type, type_config, value, config_key): void`
 
 Validate a config value against its type and type_config.validation rules.
@@ -8901,6 +9120,20 @@ GATEWAY-RESOLVED mode — no ports needed.
 |-----------|------|-------------|
 | msg | `Msg` |  |
 | config | `AuthConfig` |  |
+
+### `versionDrift(a, b): VersionDrift`
+
+Semver severity of the distance between two `x.y.z` versions — direction-
+agnostic (a chunk ahead of the host drifts exactly like a host ahead of
+the chunk). The proportional drift policy keys on this: `patch` is noise
+a runtime must tolerate, `minor`/`major` is where internal API shapes
+genuinely change. An unparseable version is conservatively `major` —
+unknown shape, never assumed safe.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| a | `string` |  |
+| b | `string` |  |
 
 ### `walkHostPages(routesDir): string[]`
 

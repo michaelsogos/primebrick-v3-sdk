@@ -190,3 +190,147 @@ describe("makeEntityRouter meta-derived default", () => {
     expect(ok.status).toBe(200);
   });
 });
+
+// ─── pair atomicity + hand-schema composition + bulk set ────────────────────
+// plan arch-ianaof-write-once-datetime-widget task 9: the datetime/IANA pair
+// is ONE logical field — atomicity is meta-derived and can never be bypassed
+// by declaring an explicit write schema; the uniform bulk `set` carries the
+// same invariants.
+
+const PAIR_META = {
+  entity: "customer",
+  translation_key: "customer",
+  display_field: "display_name",
+  columns: [
+    col({ key: "display_name", nullable: true }),
+    col({ key: "onboarding_at", nullable: true, type: "datetime", datetime_iana_toggle: { record_iana_field: "onboarding_time_zone" } }),
+    col({ key: "onboarding_time_zone", nullable: true }),
+  ],
+  table: { entity: "customer", columns: [] },
+} as unknown as EntityMeta;
+
+describe("makeEntityRouter — pair atomicity, hand-schema composition, bulk set", () => {
+  let server: Server;
+  let base: string;
+  let lastBulkSet: Record<string, unknown> | null = null;
+
+  const service = {
+    list: async () => [],
+    get: async () => ({}),
+    create: async (e: Record<string, unknown>) => ({ uuid: "u-1", ...e }),
+    update: async (_u: string, e: Record<string, unknown>) => ({ ...e }),
+    delete: async () => ({}),
+    restore: async () => ({}),
+    purge: async () => ({}),
+    duplicate: async () => ({}),
+    bulkDelete: async () => ({}),
+    bulkRestore: async () => ({}),
+    bulkUpdate: async (rows: Array<Record<string, unknown>>) => {
+      const { uuid: _u, version: _v, ...set } = rows[0] ?? {};
+      lastBulkSet = set;
+      return { received: rows.length, affected: rows.length };
+    },
+    audit: async () => ({}),
+    stream: (async function* () {}) as never,
+  };
+
+  // A permissive hand schema — wins shape/coercion, must NOT bypass the
+  // meta-derived invariants.
+  const handSchema = (raw: unknown) => raw as { entity: Record<string, unknown> };
+
+  const router = makeEntityRouter({
+    entityName: "customer",
+    service,
+    meta: PAIR_META,
+    schemas: { createBody: handSchema, updateBody: handSchema },
+    permissions: {
+      create: ["_authenticated_user"],
+      update: ["_authenticated_user"],
+      bulkUpdate: ["_authenticated_user"],
+    },
+    duplicate: false,
+  });
+
+  const user: AuthUser = {
+    id: "u-1", idp_code: "casdoor/alice", email: "a@b.c", name: "Alice",
+    roles: [], permissions: new Set(), isAdmin: false, isSystem: false,
+    idp_org: null, idp_username: null,
+  };
+  const headers = () => ({
+    "content-type": "application/json",
+    ...serializeAuthUserToHeaders(user, CFG),
+  });
+
+  beforeAll(async () => {
+    initAuthConfig({ load: async () => CFG });
+    await loadAuthConfig();
+    server = createServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://x");
+      void router(req, res, url).then((handled) => {
+        if (!handled) res.writeHead(404).end();
+      }).catch((e) => res.writeHead(500).end(String(e)));
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(() => server.close());
+
+  const post = (path: string, body: unknown, method = "POST") =>
+    fetch(`${base}/api/v1/entities/customer${path}`, {
+      method,
+      headers: headers(),
+      body: extJsonStringify(body),
+    });
+
+  it("create carrying only ONE pair column is rejected even when a hand schema wins", async () => {
+    for (const entity of [
+      { onboarding_at: "2026-03-15T09:30:00.000Z" },
+      { onboarding_time_zone: "Europe/Rome" },
+    ]) {
+      const res = await post("", { entity });
+      expect(res.status).toBe(400);
+      const body = extJsonParse<any>(await res.text());
+      expect(extJsonStringify(body)).toMatch(/incomplete_pair/);
+    }
+  });
+
+  it("create carrying BOTH columns or NEITHER is legitimate", async () => {
+    const both = await post("", { entity: { onboarding_at: "2026-03-15T09:30:00.000Z", onboarding_time_zone: "Europe/Rome" } });
+    expect(both.status).toBe(201);
+    const neither = await post("", { entity: { display_name: "x" } });
+    expect(neither.status, await neither.text()).toBe(201);
+  });
+
+  it("update carrying only ONE pair column is rejected — the boundary is stateless", async () => {
+    const uuid = "3f4b6b84-2c1d-4c8a-9a5f-9d2c1f7e8a9b";
+    const res = await post(`/${uuid}`, { entity: { onboarding_time_zone: "UTC" } }, "PUT");
+    expect(res.status).toBe(400);
+    const ok = await post(`/${uuid}`, { entity: { display_name: "renamed" } }, "PUT");
+    expect(ok.status, await ok.text()).toBe(200);
+  });
+
+  it("bulk set carrying only ONE pair column is rejected — the uniform changeset is one logical write", async () => {
+    const uuid = "3f4b6b84-2c1d-4c8a-9a5f-9d2c1f7e8a9b";
+    lastBulkSet = null;
+    const bad = await post("/bulk-update", {
+      items: [{ uuid, version: 1 }],
+      set: { onboarding_time_zone: "UTC" },
+    });
+    expect(bad.status).toBe(400);
+    expect(lastBulkSet).toBeNull();
+
+    const good = await post("/bulk-update", {
+      items: [{ uuid, version: 1 }],
+      set: { onboarding_at: "2026-03-15T09:30:00.000Z", onboarding_time_zone: "UTC" },
+    });
+    expect(good.status, await good.text()).toBe(200);
+    expect(lastBulkSet).toEqual({ onboarding_at: "2026-03-15T09:30:00.000Z", onboarding_time_zone: "UTC" });
+
+    const noPair = await post("/bulk-update", {
+      items: [{ uuid, version: 1 }],
+      set: { display_name: "bulk-renamed" },
+    });
+    expect(noPair.status, await noPair.text()).toBe(200);
+  });
+});
