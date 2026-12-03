@@ -162,35 +162,86 @@ function finish(name?: string): number {
   if (!br) die(`ambiguous: open branches are ${open.join(", ")} — pass the name explicitly`);
   const kind = br.split("/")[0];
   const base = BASE[kind];
-  const cur = current();
 
-  if (cur !== base && git(["checkout", base]).code !== 0) die(`cannot checkout ${base}`);
-  if (git(["status", "--porcelain"]).out.trim()) die("uncommitted changes — commit or stash first");
-
-  // --no-ff merge; conflicts abort the close and surface to the user
-  const m = git(["merge", "--no-ff", br, "-m", `Merge branch '${br}'`]);
-  if (m.code !== 0) {
-    git(["merge", "--abort"]);
-    die(`merge of ${br} into ${base} conflicts — resolve manually, closing aborted:\n${m.out.trim().slice(0, 400)}`);
-  }
-
-  // release/hotfix also tag main and back-merge into develop
+  // ── version enforcement for release/hotfix — BEFORE anything irreversible.
+  // docs/gitflow.md: the source at a tag MUST carry the matching package.json
+  // version (CI reads the committed file, never the tag). A finish that would
+  // tag drifted content is refused before the first checkout — enforcement at
+  // construction time, not a check that can be skipped.
+  let version: string | undefined;
   if (kind === "release" || kind === "hotfix") {
-    const version = br.split("/")[1];
-    if (!version) die(`${br}: cannot derive tag from branch name`);
-    if (git(["tag", version]).code !== 0) die(`tag ${version} failed`);
-    if (git(["push", "origin", base, "--tags"]).code !== 0) die("push main --tags failed");
-    if (git(["checkout", "develop"]).code !== 0) die("checkout develop for back-merge failed");
-    if (git(["merge", "--no-ff", "main", "-m", `Merge branch 'main' into develop`]).code !== 0)
-      die("back-merge main→develop conflicts — resolve manually");
+    version = br.split("/")[1];
+    if (!version || !/^\d+\.\d+\.\d+$/.test(version))
+      die(`${br}: branch name must carry an unprefixed semver — release/X.Y.Z (docs/gitflow.md)`);
+    const versionFile = git(["config", "primebrick.versionfile"]).out.trim() || "package.json";
+    const raw = git(["show", `${br}:${versionFile}`]);
+    if (raw.code !== 0) die(`${br}: cannot read ${versionFile} at branch tip`);
+    let pkgVersion: string | undefined;
+    try {
+      pkgVersion = JSON.parse(raw.out).version;
+    } catch {
+      /* malformed json — treated as missing below */
+    }
+    if (!pkgVersion) die(`${br}: ${versionFile} has no version field — the invariant cannot be verified, failing closed`);
+    if (pkgVersion !== version)
+      die(
+        `${versionFile} is ${pkgVersion} but the branch declares ${version} — ` +
+          `run version:auto on the branch, commit the bump, retry`,
+      );
   }
-  // feature: push develop (main untouched). release/hotfix: main already
-  // pushed with --tags; push develop carrying the back-merge.
+
+  // ── idempotent sequence: every step detects whether it already ran, so a
+  // finish that died mid-way (dirty tree, network, …) is simply re-run to
+  // completion — never repaired by manual raw operations.
+  const isAncestor = (a: string, b: string) => git(["merge-base", "--is-ancestor", a, b]).code === 0;
+  const cleanOrDie = () => {
+    if (git(["status", "--porcelain"]).out.trim()) die("uncommitted changes — commit or stash first");
+  };
+
+  // step 1 — merge into base (skipped when a previous run already completed it)
+  if (!isAncestor(br, base)) {
+    const cur = current();
+    if (cur !== base && git(["checkout", base]).code !== 0) die(`cannot checkout ${base}`);
+    cleanOrDie();
+    const m = git(["merge", "--no-ff", br, "-m", `Merge branch '${br}'`]);
+    if (m.code !== 0) {
+      git(["merge", "--abort"]);
+      die(`merge of ${br} into ${base} conflicts — resolve manually, closing aborted:\n${m.out.trim().slice(0, 400)}`);
+    }
+  }
+
+  // step 2 — release/hotfix: tag the base tip (verified, never silently moved),
+  // push base with tags, back-merge into develop. feature/arch: push develop.
+  if (kind === "release" || kind === "hotfix") {
+    const baseTip = git(["rev-parse", base]).out.trim();
+    if (exists(version!)) {
+      const peeled = git(["rev-parse", `${version}^{}`]).out.trim();
+      if (peeled !== baseTip)
+        die(
+          `tag ${version} exists but points at ${peeled.slice(0, 8)} instead of the ${base} tip ${baseTip.slice(0, 8)} — ` +
+            `tags are never moved silently; resolve manually`,
+        );
+    } else if (git(["tag", version!, base]).code !== 0) die(`tag ${version} failed`);
+    if (git(["push", "origin", base, "--tags"]).code !== 0) die("push main --tags failed");
+
+    if (!isAncestor("main", "develop")) {
+      const cur = current();
+      if (cur !== "develop" && git(["checkout", "develop"]).code !== 0)
+        die("checkout develop for back-merge failed — resolve the tree state and simply re-run finish: it resumes");
+      cleanOrDie();
+      if (git(["merge", "--no-ff", "main", "-m", `Merge branch 'main' into develop`]).code !== 0)
+        die("back-merge main→develop conflicts — resolve manually, then re-run finish: it resumes");
+    }
+  }
   if (git(["push", "origin", "develop"]).code !== 0) die("push develop failed");
 
-  // branch disappears — local AND remote (never leave closed pointers)
-  const d = git(["branch", "-d", br]);
-  if (d.code !== 0) git(["branch", "-D", br]);
+  // step 3 — branch disappears, local AND remote (both no-ops when already gone).
+  // a resumed run may never have left the work branch — move off it first.
+  if (localBranches().includes(br)) {
+    if (current() === br && git(["checkout", base]).code !== 0) die(`cannot leave ${br} for deletion`);
+    const d = git(["branch", "-d", br]);
+    if (d.code !== 0) git(["branch", "-D", br]);
+  }
   if (remoteBranches().includes(br)) git(["push", "origin", "--delete", br]);
 
   console.log(`gitflow: closed ${br} → merged into ${base}, pushed, deleted local+remote`);
