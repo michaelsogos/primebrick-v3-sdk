@@ -52,7 +52,7 @@ interface FixtureRepo {
  *  release them; clean repos must be skipped. buildFails makes the build
  *  script exit 1 (the dead-stop probe). */
 function makeWorkspace(
-  repos: { name: string; dirty: boolean; buildFails?: boolean; openFeature?: boolean; artifactDirty?: boolean; realDirty?: boolean }[],
+  repos: { name: string; dirty: boolean; buildFails?: boolean; openFeature?: boolean; artifactDirty?: boolean; realDirty?: boolean; hugeOutput?: boolean }[],
 ): { root: string; configPath: string; byName: Map<string, FixtureRepo> } {
   const root = mkdtempSync(join(tmpdir(), "chain-e2e-"));
   const byName = new Map<string, FixtureRepo>();
@@ -74,7 +74,15 @@ function makeWorkspace(
 
     mkdirSync(join(dir, "scripts"), { recursive: true });
     writeFileSync(join(dir, "scripts", "version-sync.mjs"), VERSION_SYNC_SRC);
-    writeFileSync(join(dir, "build.mjs"), spec.buildFails ? 'process.exit(1)\n' : BUILD_MJS);
+    writeFileSync(
+      join(dir, "build.mjs"),
+      spec.buildFails
+        ? 'process.exit(1)\n'
+        : spec.hugeOutput
+          ? BUILD_MJS +
+            '\n// verbose-build probe: >1MB of output — the spawn maxBuffer trap that killed fe\nfor (let i = 0; i < 60000; i++) console.log("verbose build line padding padding padding " + i);\n'
+          : BUILD_MJS,
+    );
     writeFileSync(
       join(dir, "package.json"),
       JSON.stringify(
@@ -271,6 +279,18 @@ describe("release-chain — operator results", () => {
       expect(ok.code).toBe(0);
       expect(tagOnRemote(byNameMust(ws, "alpha"), "1.0.1")).toBe(true);
       expect(tagOnRemote(beta, "1.0.1")).toBe(true);
+    } finally {
+      rmSync(ws.root, { recursive: true, force: true });
+    }
+  });
+
+  it("survives builds emitting megabytes of output — the spawn maxBuffer trap", { timeout: 90_000 }, () => {
+    const ws = makeWorkspace([{ name: "alpha", dirty: true, hugeOutput: true }]);
+    try {
+      const r = runChain(ws.configPath);
+      if (r.code !== 0) console.log("CHAIN-OUT:", r.out.slice(-400));
+      expect(r.code).toBe(0);
+      expect(tagOnRemote(byNameMust(ws, "alpha"), "1.0.1")).toBe(true);
     } finally {
       rmSync(ws.root, { recursive: true, force: true });
     }
