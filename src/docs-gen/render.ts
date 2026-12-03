@@ -248,9 +248,11 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
       if (typeof col?.max_length === "number") constraints.push(`max(${col.max_length})`);
       if (typeof col?.min_length === "number" && col.min_length > 0) constraints.push(`min(${col.min_length})`);
       if (typeof col?.format === "string") constraints.push(`format(${col.format})`);
-      const required = typeof pl.required === "boolean"
-        ? pl.required
-        : col ? col.nullable === false : true;
+      const required = col?.system_generated === true
+        ? false
+        : typeof pl.required === "boolean"
+          ? pl.required
+          : col ? col.nullable === false : true;
       out.push([key, {
         type: String(col?.pg_type ?? col?.type ?? "unknown"),
         required,
@@ -278,6 +280,7 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
   // ── field notes — semantic glue derived from page signals ──
   function fieldNotes(name: string, f: FormFieldFacts, facts: SveltePageFacts, isCreate: boolean): string {
     const notes: string[] = [];
+    if (f.col?.system_generated === true) notes.push("generated automatically when you save");
     const paths = facts.endpoints.map((e) => e.path);
     switch (name) {
       case "idpUsername": case "username":

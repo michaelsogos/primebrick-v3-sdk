@@ -50,7 +50,8 @@ import {
   type EntityExportConfig,
   type EntityExportQuery,
 } from "./entity-export.js";
-import { entityFieldValidator } from "./entity-field-validator.js";
+import { entityFieldValidator, assertDerivedEntityFields } from "./entity-field-validator.js";
+import { deriveCheckExistsGroups, validateCheckExistsFilters } from "./check-exists.js";
 import {
   makeRpcRouter,
   toValidationError,
@@ -70,12 +71,12 @@ export interface EntityServiceLike<TEntity = unknown> {
   get(uuid: string): Promise<TEntity>;
   create(body: Record<string, unknown>): Promise<TEntity>;
   update(uuid: string, body: Record<string, unknown>): Promise<TEntity>;
-  delete(uuid: string, version: number): Promise<TEntity>;
-  restore(uuid: string, version: number): Promise<TEntity>;
+  delete(uuid: string, version: number, reasons?: Record<string, string>): Promise<TEntity>;
+  restore(uuid: string, version: number, reasons?: Record<string, string>): Promise<TEntity>;
   purge(uuid: string, version: number): Promise<TEntity>;
   duplicate(uuids: string[]): Promise<unknown>;
-  bulkDelete(items: Array<{ uuid: string; version: number }>): Promise<unknown>;
-  bulkRestore(items: Array<{ uuid: string; version: number }>): Promise<unknown>;
+  bulkDelete(items: Array<{ uuid: string; version: number }>, reasons?: Record<string, string>): Promise<unknown>;
+  bulkRestore(items: Array<{ uuid: string; version: number }>, reasons?: Record<string, string>): Promise<unknown>;
   /** Uniform apply-to-all patch — every item carries the same `set` keys
    *  (per-row CAS on `version`, like every bulk). dal-pg `updateMany`. */
   bulkUpdate(items: Array<{ uuid: string; version: number } & Record<string, unknown>>): Promise<unknown>;
@@ -84,7 +85,21 @@ export interface EntityServiceLike<TEntity = unknown> {
    *  audit actor columns distinct, label-resolved through
    *  `public.user_profiles`. Optional: `GET /audit-actors` registers only
    *  when the service implements it (dal-pg `makeEntityService` does). */
-  auditActors?(): Promise<{ value: string; label: string }[]>;
+  auditActors?(q?: {
+    page?: number;
+    page_size?: number;
+    search?: string;
+  }): Promise<{
+    items: { value: string; label: string; group: number }[];
+    page: number;
+    page_size: number;
+    total: bigint;
+  }>;
+  /** Wire-shaped unique probe backing the derived `GET check-exists`
+   *  route — dal-pg `makeEntityService` implements it (list-filter
+   *  conditions in, `SELECT EXISTS` out). Optional: the route registers
+   *  only when this is a function AND served meta carries `uniques`. */
+  checkExists?(conditions: Array<{ field: string; op: string; value: unknown }>): Promise<boolean>;
   /** Row stream for `export` — the SAME query/filter contract as `list`. */
   stream(query: Record<string, unknown>): AsyncIterable<Record<string, unknown>>;
   /** The entity's `dict` facet — populated by dal-pg `DomainService` when
@@ -99,6 +114,10 @@ export interface EntityServiceLike<TEntity = unknown> {
   /** `Clonable` mixin on the entity class — populated by dal-pg. Gates
    *  `/duplicate` registration. Derived, never declared. */
   clonable?: boolean;
+  /** The entity's persistence table name (plural snake_case) — populated
+   *  by dal-pg `DomainService`. The nav derivation builds leaf paths/ids
+   *  from it. Derived, never declared. */
+  tableName?: string;
 }
 
 export type EntityAction =
@@ -225,6 +244,11 @@ export interface EntityRouterConfig<TEntity = unknown> {
   /** Async per-action guards invoked before the service call — the US
    *  replacement for Express action middlewares (MFA step-up, B9). */
   guards?: Partial<Record<EntityAction, (ctx: RpcRouteContext) => void | Promise<void>>>;
+  /** Nav derivation opt-out — the ONLY escape hatch: the entity keeps
+   *  its routes but contributes no leaf (`derive-entity-nav`). Absence
+   *  from the navigation must be a deliberate choice; bridge/edge
+   *  entities never need this (`@Relation` suppresses by construction). */
+  nav?: false;
 }
 
 // ─── Bracket-notation query parser ──────────────────────────────────────────
@@ -338,6 +362,33 @@ function requireVersion(query: URLSearchParams): number {
   return n;
 }
 
+/**
+ * parseReasons — the first-class `@ReasonOf` write-envelope extraction.
+ * Wire shape: bracket notation `reasons[deleted_at]=<label_key>` — keyed
+ * by the SOURCE FIELD, the value is the reason row's label_key verbatim.
+ * Structural validation only (the dal resolves bindings fail-closed):
+ * every entry must be a non-empty string; anything else is a coded 400,
+ * never a silent drop.
+ */
+function parseReasons(query: URLSearchParams): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  let seen = false;
+  for (const key of query.keys()) {
+    const m = /^reasons\[([^\]]+)\]$/.exec(key);
+    if (!m) continue;
+    seen = true;
+    const value = query.get(key);
+    if (typeof value !== "string" || value.length === 0) {
+      throw new ValidationError(
+        `Query param '${key}' must be a non-empty string — the reason label_key verbatim`,
+        "REASON_MALFORMED",
+      );
+    }
+    out[m[1]!] = value;
+  }
+  return seen ? out : undefined;
+}
+
 const UUID_PARAM_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function requireUuidParam(ctx: RpcRouteContext): string {
@@ -402,6 +453,7 @@ function parseBulkItems(body: unknown): Array<{ uuid: string; version: number }>
 function parseBulkUpdate(
   body: unknown,
   allowlist: ReadonlySet<string> | null,
+  meta: EntityMeta | undefined,
 ): { items: Array<{ uuid: string; version: number }>; set: Record<string, unknown> } {
   const items = parseBulkItems(body);
   const set = (body as { set?: unknown })?.set;
@@ -416,6 +468,13 @@ function parseBulkUpdate(
         );
       }
     }
+  }
+  // The uniform `set` IS one logical changeset applied to every row — the
+  // meta-derived invariants hold on the payload itself: the datetime/IANA
+  // pair can never ride half-written, value types follow the same update
+  // contract as the single-row write path.
+  if (meta) {
+    assertDerivedEntityFields(meta, set as Record<string, unknown>, { partial: true });
   }
   return { items, set: set as Record<string, unknown> };
 }
@@ -701,13 +760,21 @@ export function makeEntityRouter<TEntity = unknown>(
     path: base,
     body: (raw) => {
       // Meta-declared field rules are the DEFAULT contract (same core
-      // predicates the FE binds into zod) — an explicit schema wins.
+      // predicates the FE binds into zod). A hand schema wins shape and
+      // coercion, but NEVER bypasses the meta-derived invariants — when
+      // both exist the derived rules compose on the raw wire entity.
       const validate =
         config.schemas?.createBody ??
         (config.meta ? entityFieldValidator(config.meta) : undefined);
       const validated = validate ? validate(raw) : (raw as { entity: Record<string, unknown> });
       if (!validated || typeof validated !== "object" || !("entity" in validated)) {
         throw new ValidationError("Body must be the { entity } envelope");
+      }
+      if (config.schemas?.createBody && config.meta) {
+        const rawEntity = (raw as Record<string, unknown> | null)?.entity;
+        if (rawEntity && typeof rawEntity === "object" && !Array.isArray(rawEntity)) {
+          assertDerivedEntityFields(config.meta, rawEntity as Record<string, unknown>);
+        }
       }
       return validated;
     },
@@ -738,7 +805,7 @@ export function makeEntityRouter<TEntity = unknown>(
     body: (raw) => parseBulkItems(raw),
     handler: async (ctx) => {
       await runGuard("bulkDelete", ctx);
-      return service.bulkDelete(ctx.body as Array<{ uuid: string; version: number }>);
+      return service.bulkDelete(ctx.body as Array<{ uuid: string; version: number }>, parseReasons(ctx.query));
     },
   });
 
@@ -748,7 +815,7 @@ export function makeEntityRouter<TEntity = unknown>(
     body: (raw) => parseBulkItems(raw),
     handler: async (ctx) => {
       await runGuard("bulkRestore", ctx);
-      return service.bulkRestore(ctx.body as Array<{ uuid: string; version: number }>);
+      return service.bulkRestore(ctx.body as Array<{ uuid: string; version: number }>, parseReasons(ctx.query));
     },
   });
 
@@ -766,7 +833,7 @@ export function makeEntityRouter<TEntity = unknown>(
   push("bulkUpdate", {
     method: "POST",
     path: `${base}/bulk-update`,
-    body: (raw) => parseBulkUpdate(raw, bulkSetAllowlist),
+    body: (raw) => parseBulkUpdate(raw, bulkSetAllowlist, config.meta),
     handler: async (ctx) => {
       await runGuard("bulkUpdate", ctx);
       const { items, set } = ctx.body as { items: Array<{ uuid: string; version: number }>; set: Record<string, unknown> };
@@ -788,7 +855,45 @@ export function makeEntityRouter<TEntity = unknown>(
       path: `${base}/audit-actors`,
       permissions: config.permissions.list,
       auth: "user",
-      handler: async () => ({ items: (await service.auditActors?.()) ?? [] }),
+      handler: async (ctx) => {
+        const parsed = parseBracketQuery(ctx.query);
+        return (
+          (await service.auditActors?.({
+            page: Math.max(1, Number(parsed.page) || 1),
+            page_size: Number(parsed.page_size) || undefined,
+            search: typeof parsed.search === "string" ? parsed.search : undefined,
+          })) ?? { items: [], page: 1, page_size: 100, total: 0n }
+        );
+      },
+    });
+  }
+
+  // check-exists — the derived unique-probe route: answers `{ available }`
+  // for a prospective row's unique-group values. Derivation (never
+  // declaration): registers iff the service implements `checkExists` AND
+  // served meta carries at least one `uniques` group (dal-pg projection).
+  // Gated on the `list` permission — the probe is a filtered read over the
+  // same surface. Validation is exact-match against one group's field set
+  // (fail closed); the only extra filter allowed is the uid `!=`
+  // self-exclusion of update surfaces.
+  // MUST precede `/:uuid` — literal segments before param captures.
+  if (
+    config.permissions.list &&
+    config.meta &&
+    typeof service.checkExists === "function" &&
+    deriveCheckExistsGroups(config.meta).size > 0
+  ) {
+    routes.push({
+      method: "GET",
+      path: `${base}/check-exists`,
+      permissions: config.permissions.list,
+      auth: "user",
+      handler: async (ctx) => {
+        const parsed = parseBracketQuery(ctx.query);
+        const filters = validateCheckExistsFilters(config.meta!, parsed.filters);
+        const exists = await service.checkExists!(filters);
+        return { available: !exists };
+      },
     });
   }
 
@@ -808,6 +913,12 @@ export function makeEntityRouter<TEntity = unknown>(
       const validated = validate ? validate(raw) : (raw as { entity: Record<string, unknown> });
       if (!validated || typeof validated !== "object" || !("entity" in validated)) {
         throw new ValidationError("Body must be the { entity } envelope");
+      }
+      if (config.schemas?.updateBody && config.meta) {
+        const rawEntity = (raw as Record<string, unknown> | null)?.entity;
+        if (rawEntity && typeof rawEntity === "object" && !Array.isArray(rawEntity)) {
+          assertDerivedEntityFields(config.meta, rawEntity as Record<string, unknown>, { partial: true });
+        }
       }
       return validated;
     },
@@ -834,7 +945,7 @@ export function makeEntityRouter<TEntity = unknown>(
     handler: async (ctx) => {
       const uuid = requireUuidParam(ctx);
       await runGuard("delete", ctx);
-      return service.delete(uuid, requireVersion(ctx.query));
+      return service.delete(uuid, requireVersion(ctx.query), parseReasons(ctx.query));
     },
   });
 
@@ -844,7 +955,7 @@ export function makeEntityRouter<TEntity = unknown>(
     handler: async (ctx) => {
       const uuid = requireUuidParam(ctx);
       await runGuard("restore", ctx);
-      return service.restore(uuid, requireVersion(ctx.query));
+      return service.restore(uuid, requireVersion(ctx.query), parseReasons(ctx.query));
     },
   });
 

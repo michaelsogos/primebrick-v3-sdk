@@ -42,6 +42,7 @@ import {
   applyRemoteFacts,
   loadDocsCompilers,
   loadDocsDbContext,
+  loadDocsDbDrivers,
   printDocsReport,
 } from "./service-docs.js";
 
@@ -158,7 +159,8 @@ export async function emitServiceDocs(input: EmitServiceDocsInput): Promise<Emit
   const packDir = input.pack_dir ?? join(service_root, "dist", "docs-pack");
   const feSrc = join(service_root, "fe", "src");
   const hasFe = existsSync(feSrc);
-  const wantPages = emit_pages ?? (nav !== undefined && hasFe);
+  const hasSrc = existsSync(join(service_root, "src"));
+  const wantPages = emit_pages ?? (nav !== undefined && hasSrc);
 
   const result: EmitServiceDocsResult = { pages_emitted: 0, pages_skipped: [], pack_files: 0, drift: [] };
 
@@ -169,7 +171,9 @@ export async function emitServiceDocs(input: EmitServiceDocsInput): Promise<Emit
 
   if (wantPages && nav) {
     assertWithinRoot(service_root, emitDir, feSrc);
-    const { ts, PgClient, svelte } = await loadDocsCompilers(service_root);
+    const { ts, PgClient, svelte } = hasFe
+      ? await loadDocsCompilers(service_root)
+      : { ...(await loadDocsDbDrivers(service_root)), svelte: undefined };
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) throw new Error("emitServiceDocs: DATABASE_URL is not set");
     const pg = new PgClient({ connectionString: databaseUrl });
@@ -189,7 +193,7 @@ export async function emitServiceDocs(input: EmitServiceDocsInput): Promise<Emit
         sheets,
         // the service's own typescript resolves a different package version
         // than the SDK's type view — same runtime object, documented seam
-        { svelte, ts: ts as unknown as ExtractDeps["ts"] },
+        { svelte: svelte!, ts: ts as unknown as ExtractDeps["ts"] },
       );
     }
     // EvaluatedEntityDecl is the documented minimal shape of

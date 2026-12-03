@@ -61,3 +61,26 @@ export function entityFieldValidator(
     return { entity: entity as Record<string, unknown> };
   };
 }
+
+/**
+ * Derived field rules ONLY — the composable companion of
+ * `entityFieldValidator` for routers whose caller declares BOTH meta and
+ * a hand zod schema. The hand schema still wins shape/coercion, but
+ * meta-derived invariants (the datetime/IANA pair atomicity, type
+ * coherence, every rule `checkEntityFields` derives from class bindings)
+ * are the entity CONTRACT — they can never be bypassed by declaring an
+ * explicit schema. Runs on the RAW wire entity: the predicate reads wire
+ * values, never zod-coerced ones. Throws ValidationError on any issue.
+ */
+export function assertDerivedEntityFields(
+  meta: EntityMeta,
+  entity: Record<string, unknown>,
+  opts: EntityFieldValidatorOptions = {},
+): void {
+  const issues = checkEntityFields(meta, entity, { partial: opts.partial });
+  if (issues.length > 0) {
+    throw new ValidationError(`Entity validation failed: ${summarize(issues)}`, "VALIDATION_ERROR", {
+      issues: issues.map((i) => ({ path: i.path, code: i.code, message: i.message })),
+    });
+  }
+}

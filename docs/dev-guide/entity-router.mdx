@@ -54,6 +54,22 @@ makeEntityRouter({
 })
 ```
 
+### Paged reads — the 250 ceiling, by construction
+
+Every paged endpoint — `list`, `audit-actors`, any future paged RPC — shares
+one fail-closed ceiling: **`page_size` never exceeds 250**
+(`PAGE_SIZE_MAX` in `@primebrick/core` — import the constant, never restate
+the number). One page of thousands of rows is a resource attack, not a list
+request; combined with RBAC-protected export, whole-table exfiltration is
+impossible by construction.
+
+- The router parses `page_size` **raw** and delegates enforcement to the
+  service layer — no transport-level clamping, ever. A silent clamp hides
+  client bugs; a rejection makes them loud.
+- Over 250 → `PageSizeExceededError` (ERR13) → **422** RFC 7807. The full
+  status-code census lives in [Error Mapping](./error-mapping).
+- The FE never asks above 100; the wire tolerates up to 250.
+
 ### `export` — meta-derived, first-class op
 
 `permissions.export` + `meta` register `GET /export?file_type=csv|xlsx|pdf|html`.

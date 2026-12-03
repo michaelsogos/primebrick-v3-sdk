@@ -64,15 +64,22 @@ export interface DocsPgClient {
  * svelte compiler from `svelte_root` (defaults to the service root — the BE
  * passes the sanctioned fe-v3 root so the host-page AST dialect matches).
  */
-export async function loadDocsCompilers(
+export async function loadDocsDbDrivers(
   service_root: string,
-  svelte_root?: string,
-): Promise<DocsCompilers> {
+): Promise<Pick<DocsCompilers, "ts" | "PgClient">> {
   const req = createRequire(join(service_root, "package.json"));
   const ts = req("typescript") as typeof import("typescript");
   const { Client } = req("pg") as {
     Client: new (cfg: { connectionString: string }) => DocsPgClient;
   };
+  return { ts, PgClient: Client };
+}
+
+export async function loadDocsCompilers(
+  service_root: string,
+  svelte_root?: string,
+): Promise<DocsCompilers> {
+  const drivers = await loadDocsDbDrivers(service_root);
   const svelte = (
     await import(
       pathToFileURL(
@@ -80,7 +87,7 @@ export async function loadDocsCompilers(
       ).href
     )
   ).default as SvelteCompilerPort;
-  return { ts, PgClient: Client, svelte };
+  return { ...drivers, svelte };
 }
 
 // ── DB preamble: registry + translations + census + idp ─────────────────

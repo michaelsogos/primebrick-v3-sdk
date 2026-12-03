@@ -49,7 +49,7 @@ function messageOf(err: unknown, fallback: string): string {
 }
 
 /** Shared `extra` assembly for bulk-raise details ({entity, table, rows}). */
-function bulkExtra(info: Record<string, unknown>, countKey: "conflicts" | "stale" | "missing"): Record<string, unknown> {
+function bulkExtra(info: Record<string, unknown>, countKey: "conflicts" | "stale" | "missing" | "frozen"): Record<string, unknown> {
   return {
     ...(typeof info[countKey] === "number" ? { [countKey]: info[countKey] } : {}),
     ...(Array.isArray(info.rows) ? { issues: info.rows } : {}),
@@ -223,6 +223,79 @@ export function mapDalError(err: unknown, instance?: string): MappedDalError | n
         },
       );
     }
+    // Reversed-pair circular reference — 409. PG-originated: the @Relation
+    // pair index caught the reversed direction of an already-existing pair
+    // (A→B conflicts with stored B→A). Same conflict family as ERR04/ERR05 —
+    // the write cannot succeed because the relationship already exists
+    // mirrored; never a generic 500.
+    case "ERR11": {
+      const info = parseDetail(err);
+      return body(
+        "ERR11",
+        409,
+        "Circular reference conflict",
+        messageOf(
+          err,
+          "This relationship already exists in the reverse direction — the pair cannot be duplicated mirrored.",
+        ),
+        "MEDIUM",
+        instance,
+        {
+          ...(typeof info.uuid === "string" ? { uuid: info.uuid } : {}),
+          ...(typeof info.constraint === "string" ? { constraint: info.constraint } : {}),
+          ...(info.keys && typeof info.keys === "object" ? { keys: info.keys } : {}),
+          ...bulkExtra(info, "conflicts"),
+        },
+      );
+    }
+    // Write-once freeze violation in a bulk write — 400 (same validation
+    // semantics as the single-row freeze). PG-originated pg_raise BEFORE
+    // any write: the batch is all-or-nothing — `extra.issues` carries the
+    // offending rows (≤10) with match identity + frozen columns, so the
+    // user sees exactly WHY their intent cannot be satisfied.
+    case "ERR12": {
+      const info = parseDetail(err);
+      return body(
+        "ERR12",
+        400,
+        "Write-once fields cannot be changed",
+        messageOf(
+          err,
+          "One or more rows already hold a value in a write-once field — the bulk update was rejected entirely.",
+        ),
+        "MEDIUM",
+        instance,
+        bulkExtra(info, "frozen"),
+      );
+    }
+    // Page-size ceiling exceeded — 422. TS-originated (PageSizeExceededError):
+    // any paged read asked beyond PAGE_SIZE_MAX (250) — syntactically valid,
+    // semantically a resource-attack shape; fail-closed, never clamped.
+    // Same family as ERR09: contract violation that never reaches SQL.
+    case "ERR13":
+      return body(
+        "ERR13",
+        422,
+        "Page size exceeds maximum",
+        messageOf(err, "The requested page size exceeds the maximum of 250."),
+        "MEDIUM",
+        instance,
+      );
+    // Reason-vocabulary orphaning refused — 400. TS-originated
+    // (ReasonOrphaningError): the delete/purge batch on a `@ReasonOf`
+    // vocabulary would leave an active reason-graph path with zero active
+    // reasons. The type stays the stable `urn:primebrick:err14` — the FE
+    // branches on it to explain that the path must be removed first (or
+    // one active reason kept): never a generic validation failure.
+    case "ERR14":
+      return body(
+        "ERR14",
+        400,
+        "Reason deletion would orphan a graph path",
+        messageOf(err, "The deletion would orphan an active reason-graph path — remove the path first, or keep one active reason."),
+        "MEDIUM",
+        instance,
+      );
     // Out-of-range list page — 400. TS-originated (PageOutOfRangeError):
     // `page` exceeds `last_page` while matching rows exist. `extra`
     // carries `{page, last_page, total}` so a legitimately-stale client
