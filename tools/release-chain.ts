@@ -1,0 +1,316 @@
+#!/usr/bin/env bun
+/**
+ * release-chain — the governed workspace release orchestrator.
+ *
+ * One command releases every repo in fixed dependency order
+ * (core → dal → sdk → ui → us → be → fe), each fully verified before the
+ * next one starts. The invariant it produces at every tag X.Y.Z on main:
+ *
+ *   (a) the sentinel package.json at the tag carries version X.Y.Z
+ *       (physically enforced by githooks/pre-push + gitflow finish — this
+ *       tool never bypasses them, it drives them)
+ *   (b) the docs artifacts are FRESH — produced by a build of the release
+ *       branch itself, committed on it before the close. Never inherited
+ *       from develop hoping it is not stale (user doctrine: the docs-site
+ *       syncs from main, the AI KB consumes them at runtime)
+ *   (c) develop contains main (idempotent governed finish)
+ *
+ * Operator contract:
+ *   - repos with no content change since their latest tag are SKIPPED
+ *     (tree-diff, not commit count — back-merge noise does not count);
+ *     --all forces a uniform bump
+ *   - an open work branch anywhere, a dirty tree, an audit violation:
+ *     dead stop BEFORE anything is touched — the operator resolves and
+ *     reruns; already-released repos are naturally skipped on rerun
+ *   - any failure mid-chain: dead stop with a loud report of what is
+ *     done and what is not — never a silent partial state
+ *
+ * Usage:
+ *   bun ../primebrick-v3-sdk/tools/release-chain.ts [--yes] [--all] [--dry-run]
+ *   bun ../primebrick-v3-sdk/tools/release-chain.ts --repos <json>   (testing)
+ */
+
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createInterface } from "node:readline";
+
+const TOOL_DIR = dirname(fileURLToPath(import.meta.url));
+const GITFLOW = join(TOOL_DIR, "gitflow.ts");
+const WORKSPACE = resolve(TOOL_DIR, "..", "..");
+
+interface ChainRepo {
+  name: string;
+  path: string;
+}
+
+const DEFAULT_REPOS: ChainRepo[] = [
+  { name: "core", path: join(WORKSPACE, "primebrick-v3-core") },
+  { name: "dal", path: join(WORKSPACE, "primebrick-dal-v3") },
+  { name: "sdk", path: join(WORKSPACE, "primebrick-v3-sdk") },
+  { name: "ui", path: join(WORKSPACE, "primebrick-v3-ui") },
+  { name: "us", path: join(WORKSPACE, "primebrick-us-v3") },
+  { name: "be", path: join(WORKSPACE, "primebrick-be-v3") },
+  { name: "fe", path: join(WORKSPACE, "primebrick-fe-v3") },
+];
+
+const WIP = /^(?:feature|release|hotfix|arch)\/.+$/;
+
+function sh(cmd: string, args: string[], cwd: string): { code: number; out: string } {
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+  return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+}
+
+function shell(cmdline: string, cwd: string): { code: number; out: string } {
+  const r = spawnSync(cmdline, { cwd, encoding: "utf8", shell: true });
+  return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+}
+
+const die = (msg: string): never => {
+  console.error(`release-chain: ${msg}`);
+  process.exit(1);
+};
+
+const git = (cwd: string, args: string[]) => sh("git", args, cwd);
+const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
+
+function latestTag(cwd: string): string | null {
+  const tags = lines(git(cwd, ["tag", "-l"]).out).filter((t) => /^\d+\.\d+\.\d+$/.test(t));
+  if (tags.length === 0) return null;
+  return tags.sort((a, b) => {
+    const pa = a.split(".").map(Number);
+    const pb = b.split(".").map(Number);
+    for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pb[i] - pa[i];
+    return 0;
+  })[0];
+}
+
+const bumpPatch = (v: string) => {
+  const [a, b, c] = v.split(".").map(Number);
+  return `${a}.${b}.${c + 1}`;
+};
+
+function versionFile(cwd: string): string {
+  return git(cwd, ["config", "primebrick.versionfile"]).out.trim() || "package.json";
+}
+
+function readVersionAt(cwd: string, ref: string, file: string): string | null {
+  const raw = git(cwd, ["show", `${ref}:${file}`]);
+  if (raw.code !== 0) return null;
+  try {
+    return JSON.parse(raw.out).version ?? null;
+  } catch {
+    return null;
+  }
+}
+
+interface RepoPlan {
+  repo: ChainRepo;
+  tag: string;
+  next: string;
+  dirty: boolean;
+}
+
+async function confirm(question: string): Promise<boolean> {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((res) => {
+    rl.question(question, (answer) => {
+      rl.close();
+      res(answer.trim().toLowerCase() === "y");
+    });
+  });
+}
+
+function buildRepo(cwd: string): { code: number; out: string } {
+  // single-package repo: the root build. monorepo container (no root
+  // package.json): every direct subdirectory carrying one is a service —
+  // same discovery convention as scripts/version-sync.mjs.
+  if (existsSync(join(cwd, "package.json"))) {
+    return shell("pnpm build", cwd);
+  }
+  const services = readdirSync(cwd, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .filter((n) => !n.startsWith(".") && !["node_modules", "scripts", "docs", "temp"].includes(n))
+    .filter((n) => existsSync(join(cwd, n, "package.json")))
+    .sort();
+  const out: string[] = [];
+  for (const svc of services) {
+    const pkgRaw = readFileSync(join(cwd, svc, "package.json"), "utf8");
+    let hasBuild = false;
+    try {
+      hasBuild = Boolean(JSON.parse(pkgRaw).scripts?.build);
+    } catch {
+      continue;
+    }
+    if (!hasBuild) continue;
+    const r = shell("pnpm build", join(cwd, svc));
+    out.push(`--- ${svc}: ${r.code === 0 ? "ok" : "FAILED"}\n${r.out.slice(-600)}`);
+    if (r.code !== 0) return { code: r.code, out: out.join("\n") };
+  }
+  return { code: 0, out: out.join("\n") };
+}
+
+function runVersionSync(cwd: string): { code: number; out: string } {
+  const pkgPath = join(cwd, "package.json");
+  if (existsSync(pkgPath)) {
+    try {
+      if (JSON.parse(readFileSync(pkgPath, "utf8")).scripts?.["version:auto"]) {
+        return shell("pnpm run version:auto", cwd);
+      }
+    } catch {
+      /* fall through to the script path */
+    }
+  }
+  if (existsSync(join(cwd, "scripts", "version-sync.mjs"))) {
+    return shell("node scripts/version-sync.mjs", cwd);
+  }
+  return { code: 1, out: "no version:auto script and no scripts/version-sync.mjs — cannot bump" };
+}
+
+async function main(): Promise<number> {
+  const args = process.argv.slice(2);
+  const yes = args.includes("--yes");
+  const all = args.includes("--all");
+  const dryRun = args.includes("--dry-run");
+  const reposIdx = args.indexOf("--repos");
+
+  let repos = DEFAULT_REPOS;
+  if (reposIdx !== -1) {
+    const cfg = args[reposIdx + 1];
+    if (!cfg || !existsSync(cfg)) die("--repos requires an existing json file");
+    repos = JSON.parse(readFileSync(cfg, "utf8"));
+  }
+
+  // ── preflight: everything is verified BEFORE anything is touched
+  const plans: RepoPlan[] = [];
+  const problems: string[] = [];
+
+  for (const repo of repos) {
+    if (!existsSync(join(repo.path, ".git"))) die(`${repo.name}: ${repo.path} is not a git worktree`);
+    git(repo.path, ["fetch", "origin", "--tags"]);
+
+    const audit = sh("bun", [GITFLOW, "audit"], repo.path);
+    if (audit.code !== 0) problems.push(`${repo.name}: audit violation — resolve first:\n${audit.out.trim()}`);
+
+    const open = lines(git(repo.path, ["branch", "--format=%(refname:short)"]).out).filter((b) => WIP.test(b));
+    if (open.length > 0)
+      problems.push(
+        `${repo.name}: open work branch ${open.join(", ")} — closing a feature is a semantic event, ` +
+          `the chain never decides it. Close it via gitflow finish (or complete the release manually), then rerun`,
+      );
+
+    const dirty = git(repo.path, ["status", "--porcelain"]).out.trim();
+    if (dirty)
+      problems.push(
+        `${repo.name}: uncommitted changes — the chain never sweeps state silently. ` +
+          `Commit or stash first:\n${dirty.split("\n").slice(0, 8).join("\n")}`,
+      );
+
+    const tag = latestTag(repo.path);
+    if (!tag) problems.push(`${repo.name}: no semver tag found — the first release of a repo is manual`);
+
+    if (tag) {
+      const diff = git(repo.path, ["diff", "--quiet", tag, "origin/develop"]).code;
+      plans.push({ repo, tag, next: bumpPatch(tag), dirty: all || diff !== 0 });
+    }
+  }
+
+  if (problems.length > 0) {
+    console.error(`release-chain: STOP — preflight failed, nothing was touched:\n\n${problems.join("\n\n")}`);
+    return 1;
+  }
+
+  // ── the version table — one look, one confirmation
+  console.log("release-chain plan:");
+  for (const p of plans) {
+    console.log(`  ${p.repo.name.padEnd(8)} ${p.tag} → ${p.dirty ? `${p.next}  RELEASE` : "skip (clean)"}`);
+  }
+
+  const todo = plans.filter((p) => p.dirty);
+  if (todo.length === 0) {
+    console.log("release-chain: every repo is clean — nothing to do");
+    return 0;
+  }
+  if (dryRun) {
+    console.log("release-chain: --dry-run, nothing touched");
+    return 0;
+  }
+  if (!yes && !(await confirm("proceed? [y/N] "))) {
+    console.log("release-chain: aborted by operator");
+    return 1;
+  }
+
+  // ── the chain: each repo fully verified before the next starts
+  const done: string[] = [];
+  for (const p of todo) {
+    const { repo, next } = p;
+    const cwd = repo.path;
+    console.log(`release-chain: ── ${repo.name} → ${next}`);
+
+    // updated develop, then the release branch
+    if (git(cwd, ["checkout", "develop"]).code !== 0) die(`${repo.name}: cannot checkout develop`);
+    if (git(cwd, ["pull", "--ff-only", "origin", "develop"]).code !== 0)
+      die(`${repo.name}: develop is not ff-able from origin — merge-only violation? STOP`);
+    if (git(cwd, ["checkout", "-b", `release/${next}`]).code !== 0) die(`${repo.name}: cannot create release/${next}`);
+
+    // version bump — delegated to the repo's own mechanism, then VERIFIED
+    const sync = runVersionSync(cwd);
+    if (sync.code !== 0) die(`${repo.name}: version sync failed:\n${sync.out.slice(-400)}`);
+    const vf = versionFile(cwd);
+    // the file on disk matters, not HEAD — the sync just rewrote it
+    let diskVersion: string | null = null;
+    try {
+      diskVersion = JSON.parse(readFileSync(join(cwd, vf), "utf8")).version ?? null;
+    } catch {
+      diskVersion = null;
+    }
+    if (diskVersion !== next)
+      die(`${repo.name}: ${vf} is ${diskVersion ?? "unreadable"} after version sync, expected ${next} — the repo's mechanism is broken, STOP`);
+
+    git(cwd, ["add", "-A"]);
+    if (git(cwd, ["diff", "--cached", "--quiet"]).code !== 0) {
+      if (git(cwd, ["commit", "-m", `bump version to ${next}`]).code !== 0) die(`${repo.name}: bump commit failed`);
+    }
+
+    // build of the release branch — fresh docs by construction, plus the
+    // compilability gate for free (prebuild chains generate:docs everywhere)
+    const build = buildRepo(cwd);
+    if (build.code !== 0) die(`${repo.name}: build failed — the release does not exist:\n${build.out.slice(-600)}`);
+    git(cwd, ["add", "-A"]);
+    if (git(cwd, ["diff", "--cached", "--quiet"]).code !== 0) {
+      if (git(cwd, ["commit", "-m", `docs: regenerate for release ${next}`]).code !== 0)
+        die(`${repo.name}: docs commit failed`);
+    }
+
+    // governed close — version-enforced, idempotent
+    const fin = sh("bun", [GITFLOW, "finish"], cwd);
+    if (fin.code !== 0)
+      die(
+        `${repo.name}: governed finish failed:\n${fin.out.slice(-500)}\n` +
+          `resolve the cause, re-run 'bun ../primebrick-v3-sdk/tools/gitflow.ts finish' inside ${repo.name} ` +
+          `(it resumes), then re-run the chain — completed repos are skipped`,
+      );
+
+    // postcondition verification — never trust, always verify
+    git(cwd, ["fetch", "origin", "--tags"]);
+    const remoteTags = lines(git(cwd, ["ls-remote", "--tags", "origin"]).out).filter((l) =>
+      l.includes(`refs/tags/${next}`),
+    );
+    if (remoteTags.length === 0) die(`${repo.name}: VERIFICATION FAILED — tag ${next} is not on origin`);
+    const mainVersion = readVersionAt(cwd, "origin/main", vf);
+    if (mainVersion !== next)
+      die(`${repo.name}: VERIFICATION FAILED — origin/main ${vf} is ${mainVersion ?? "unreadable"}, expected ${next}`);
+    if (git(cwd, ["merge-base", "--is-ancestor", "origin/main", "origin/develop"]).code !== 0)
+      die(`${repo.name}: VERIFICATION FAILED — develop does not contain main after the close`);
+
+    done.push(`${repo.name} ${next}`);
+    console.log(`release-chain: ✓ ${repo.name} ${next} verified (tag on origin, main aligned, back-merged)`);
+  }
+
+  console.log(`release-chain: complete — ${done.join(", ")}`);
+  return 0;
+}
+
+process.exit(await main());
