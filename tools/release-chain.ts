@@ -57,6 +57,15 @@ const DEFAULT_REPOS: ChainRepo[] = [
 
 const WIP = /^(?:feature|release|hotfix|arch)\/.+$/;
 
+// machine-produced at every prebuild/dev pass, regenerated+committed by the
+// release build itself — never protected state (see the preflight comment)
+const ARTIFACT_PATHS = [
+  /(^|\/)docs\/user-guide\/generated\//,
+  /(^|\/)docs\/user-guide\/reference\//,
+  /(^|\/)docs\/dev-guide\/_extracted\//,
+  /(^|\/)src\/lib\/i18n\/messages\/.*-fallback\.json$/,
+];
+
 function sh(cmd: string, args: string[], cwd: string): { code: number; out: string } {
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
   return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
@@ -201,11 +210,27 @@ async function main(): Promise<number> {
           `the chain never decides it. Close it via gitflow finish (or complete the release manually), then rerun`,
       );
 
-    const dirty = git(repo.path, ["status", "--porcelain"]).out.trim();
-    if (dirty)
+    // dirty tree — but ONLY real source state counts. Regenerable build/dev
+    // artifacts (docs emit output, extracted api json, i18n fallbacks) are
+    // machine-produced deterministically at every prebuild/dev-server pass:
+    // the release build regenerates and commits them on the release branch
+    // by construction, so their pre-release dirty state is semantically void.
+    // Three chain runs died on this noise class before the exclusion existed —
+    // the protection is for REAL source changes, which still stop everything.
+    // -uall: untracked files listed individually — without it git collapses
+    // untracked directories to `docs/` and artifact paths can never match
+    const dirty = git(repo.path, ["status", "--porcelain", "--untracked-files=all"])
+      .out.trim()
+      .split("\n")
+      .filter((l) => l.trim().length > 0)
+      .filter((l) => {
+        const path = l.slice(3).trim().replace(/^"|"$/g, "");
+        return !ARTIFACT_PATHS.some((re) => re.test(path));
+      });
+    if (dirty.length > 0)
       problems.push(
         `${repo.name}: uncommitted changes — the chain never sweeps state silently. ` +
-          `Commit or stash first:\n${dirty.split("\n").slice(0, 8).join("\n")}`,
+          `Commit or stash first:\n${dirty.slice(0, 8).join("\n")}`,
       );
 
     const tag = latestTag(repo.path);
@@ -277,7 +302,17 @@ async function main(): Promise<number> {
     // build of the release branch — fresh docs by construction, plus the
     // compilability gate for free (prebuild chains generate:docs everywhere)
     const build = buildRepo(cwd);
-    if (build.code !== 0) die(`${repo.name}: build failed — the release does not exist:\n${build.out.slice(-600)}`);
+    if (build.code !== 0) {
+      // the bare tail hides the real error behind trailing warnings (the
+      // vinejs externalization noise cost a full misdiagnosis loop) —
+      // extract error-bearing lines first, fall back to a wider tail
+      const errorLines = build.out
+        .split("\n")
+        .filter((l) => /error|✗|failed|Cannot find/i.test(l) && !/node_modules/.test(l))
+        .slice(-15)
+        .join("\n");
+      die(`${repo.name}: build failed — the release does not exist:\n${errorLines || build.out.slice(-1500)}`);
+    }
     git(cwd, ["add", "-A"]);
     if (git(cwd, ["diff", "--cached", "--quiet"]).code !== 0) {
       if (git(cwd, ["commit", "-m", `docs: regenerate for release ${next}`]).code !== 0)
