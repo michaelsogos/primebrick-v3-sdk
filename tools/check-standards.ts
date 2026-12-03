@@ -311,17 +311,20 @@ const LINE_RULES: Rule[] = [
   },
   // e2e-wait-budget — 5 seconds is the expectation budget for every wait
   // (docs/ai/e2e-browser-session.md "Determinism — evidence, not sleeps"):
-  // a `timeout: N` literal >5s in an e2e spec is an unjustified wait — it
-  // hides problems instead of surfacing them. `describe.configure`/`setTimeout`
-  // lines are suite/test budgets (the total phase envelope, not a poll slot)
-  // and are excluded by construction; `timeout: <variable>` is a named budget
+  // a `timeout: N` numeric literal ≥5s in an e2e spec is a violation — even
+  // at exactly 5s, because copy-pasted literals are the drift vector: bump
+  // one and the budget is silently padded. WAIT_BUDGET_MS makes the correct
+  // value the easy thing to copy. Sub-budget literals (<5s) are stricter
+  // assertions and stay legal. `describe.configure`/`setTimeout` lines are
+  // suite/test budgets (the total phase envelope, not a poll slot) and are
+  // excluded by construction; `timeout: <variable>` is a named budget
   // declaration and slips the literal check by design. Declared long-poll
   // phases (e.g. AI model download/inference) live in
   // .devin/check-standards.json allowPaths — the reviewable declaration.
   {
     id: "e2e-wait-budget",
-    pattern: /^(?![^\n]*\bconfigure\b)[^\n]*\btimeout\s*:\s*(?:\d{5,}|\d{2,}_\d{3}|\d_\d{3}_\d{3}|[6-9]_?\d_?\d_?\d|5_?(?:[1-9]\d{2}|0[1-9]\d|00[1-9]))/,
-    hint: "wait budget is 5s per step (docs/ai/e2e-browser-session.md — 'Determinism: evidence, not sleeps') — a wait needing >5s is a problem to diagnose, not to pad; declared long-poll phases live in .devin/check-standards.json allowPaths",
+    pattern: /^(?![^\n]*\bconfigure\b)[^\n]*\btimeout\s*:\s*(?:\d{5,}|\d{2,}_\d{3}|\d_\d{3}_\d{3}|[5-9]_?\d{3})/,
+    hint: "wait budget is 5s per step (docs/ai/e2e-browser-session.md — 'Determinism: evidence, not sleeps') — never write numeric literals ≥5s: use WAIT_BUDGET_MS from e2e/helpers/wait-budget so copy-paste propagates the right value; a wait needing more is a problem to diagnose, not to pad; declared long-poll phases live in .devin/check-standards.json allowPaths",
     appliesTo: /^e2e\//,
     alsoTests: true,
   },
