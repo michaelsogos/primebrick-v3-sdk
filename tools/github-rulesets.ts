@@ -41,12 +41,12 @@ import { spawnSync } from "node:child_process";
 const OWNER = "michaelsogos";
 const REPOS = [
   "primebrick-v3-core",
-  "primebrick-dal-v3",
+  "primebrick-v3-dal",
   "primebrick-v3-sdk",
   "primebrick-v3-ui",
-  "primebrick-us-v3",
-  "primebrick-be-v3",
-  "primebrick-fe-v3",
+  "primebrick-v3-microservices",
+  "primebrick-v3-backend",
+  "primebrick-v3-frontend",
 ];
 
 function buildDefinitions() {

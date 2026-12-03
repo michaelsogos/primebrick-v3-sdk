@@ -75,10 +75,10 @@ describe("github-rulesets definitions", () => {
     expect(includes.some((i: string) => i.includes("develop"))).toBe(true);
   });
 
-  it("covers exactly the 7 governed repos in dependency order", () => {
+  it("covers exactly the 7 governed repos — GitHub names, NOT local dir names (dal=v3-dal, us=v3-microservices, be=v3-backend, fe=v3-frontend — the mismatch cost a 404 debugging round)", () => {
     const defs = definitions();
     expect(defs.repos).toHaveLength(7);
     expect(defs.repos).toContain("primebrick-v3-core");
-    expect(defs.repos).toContain("primebrick-fe-v3");
+    expect(defs.repos).toContain("primebrick-v3-frontend");
   });
 });
