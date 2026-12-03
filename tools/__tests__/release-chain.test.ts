@@ -108,7 +108,15 @@ function makeWorkspace(
       git(["checkout", "develop"]);
       mkdirSync(join(dir, "docs", "user-guide", "generated"), { recursive: true });
       writeFileSync(join(dir, "docs", "user-guide", "generated", "noise.mdx"), "regenerated noise\n");
-      // intentionally uncommitted — the artifact class the preflight must tolerate
+      // a TRACKED modified artifact too — the production case: porcelain
+      // modified lines carry a leading space that naive output trimming eats
+      mkdirSync(join(dir, "docs", "dev-guide", "_extracted"), { recursive: true });
+      writeFileSync(join(dir, "docs", "dev-guide", "_extracted", "api.json"), "{}\n");
+      git(["add", "-A"]);
+      git(["commit", "--no-verify", "-m", "baseline artifacts"]);
+      git(["push", "--no-verify", "origin", "develop"]);
+      writeFileSync(join(dir, "docs", "dev-guide", "_extracted", "api.json"), "{\"regenerated\":true}\n");
+      // both intentionally uncommitted — the artifact class the preflight must tolerate
     }
     if (spec.realDirty) {
       git(["checkout", "develop"]);
