@@ -1,65 +1,43 @@
 #!/bin/sh
-# Primebrick governed pre-push — hard enforcement of the tag-version invariant.
-# Installed repo-wide via `core.hooksPath` (set by `gitflow install-hooks`).
-#
-# docs/gitflow.md: the source code at a git tag MUST carry package.json whose
-# version IS the tag — CI reads the committed package.json, never the tag.
-# A drifted tag is a broken release ledger by construction: blocked here,
-# physically, no matter which command sequence produced it.
-#
-# stdin lines: <local ref> <local sha> <remote ref> <remote sha>
-
+# Primebrick governed pre-push — tag-version invariant + canonical branch refs.
 zero="0000000000000000000000000000000000000000"
-
 while read local_ref local_sha remote_ref remote_sha; do
+  # ref deletions carry no local object — remediation stays possible
+  if [ "$local_sha" = "$zero" ]; then continue; fi
   case "$remote_ref" in
+    refs/heads/main|refs/heads/develop|refs/heads/feature/*|refs/heads/release/*|refs/heads/hotfix/*)
+      continue ;;
+    refs/heads/*)
+      echo "" >&2
+      echo "gitflow: *** PUSH BLOCKED — illegal branch '${remote_ref#refs/heads/}' ***" >&2
+      echo "gitflow: only feature/*, release/*, hotfix/* are governed work branches." >&2
+      echo "" >&2
+      exit 1
+      ;;
     refs/tags/*) ;;
     *) continue ;;
   esac
-
-  # tag deletions carry no local object — nothing to verify
-  if [ "$local_sha" = "$zero" ]; then
-    continue
-  fi
-
   tag="${remote_ref#refs/tags/}"
-
-  # unprefixed semver shape only — tags are release artifacts derived from
-  # release/X.Y.Z branches; v-prefix is contamination (docs/gitflow.md:129-133)
   if ! echo "$tag" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
     echo "" >&2
     echo "gitflow: *** PUSH BLOCKED — tag '$tag' is not an unprefixed semver X.Y.Z ***" >&2
-    echo "gitflow: tags are release artifacts only — release/X.Y.Z -> tag X.Y.Z," >&2
-    echo "gitflow: never v-prefixed. READ docs/gitflow.md — the governed lifecycle is the law." >&2
     echo "" >&2
     exit 1
   fi
-
   versionfile=$(git config primebrick.versionfile 2>/dev/null)
-  if [ -z "$versionfile" ]; then
-    versionfile="package.json"
-  fi
-
+  if [ -z "$versionfile" ]; then versionfile="package.json"; fi
   pkg_version=$(git show "$local_sha:$versionfile" 2>/dev/null | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
-
   if [ -z "$pkg_version" ]; then
     echo "" >&2
     echo "gitflow: *** PUSH BLOCKED — cannot read version from '$versionfile' at tag '$tag' ***" >&2
-    echo "gitflow: the invariant cannot be verified, so it fails CLOSED — never silently." >&2
-    echo "gitflow: monorepo? set the sentinel: git config primebrick.versionfile <path>" >&2
     echo "" >&2
     exit 1
   fi
-
   if [ "$pkg_version" != "$tag" ]; then
     echo "" >&2
     echo "gitflow: *** PUSH BLOCKED — tag '$tag' but $versionfile is '$pkg_version' ***" >&2
-    echo "gitflow: the source at a tag MUST carry the matching package.json version —" >&2
-    echo "gitflow: CI reads the committed package.json, never the tag." >&2
-    echo "gitflow: run version:auto on the release branch, commit the bump, re-tag." >&2
     echo "" >&2
     exit 1
   fi
 done
-
 exit 0

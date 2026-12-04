@@ -64,8 +64,9 @@ const aheadOf = (base: string, branch: string) =>
   Number(lines(git(["rev-list", "--count", `${base}..${branch}`]).out)[0] ?? "0");
 const exists = (ref: string) => git(["rev-parse", "--verify", "--quiet", ref]).code === 0;
 
-const WIP = /^((?:feature|release|hotfix|arch)\/.+)$/;
-const BASE: Record<string, string> = { feature: "develop", arch: "develop", release: "main", hotfix: "main" };
+const WIP = { test: (b: string) => b.startsWith("feature/") || b.startsWith("release/") || b.startsWith("hotfix/") };
+const BASE: Record<string, string> = { feature: "develop", release: "main", hotfix: "main" };
+const isLegalBranch = (b: string) => b === "main" || b === "develop" || WIP.test(b);
 
 function audit(): number {
   const cur = current();
@@ -78,6 +79,17 @@ function audit(): number {
   console.log(`  current: ${cur || "(detached)"}`);
   console.log(`  local:   ${locals.join(", ") || "-"}`);
   console.log(`  remote:  ${remotes.join(", ") || "-"}`);
+
+  const illegalLocal = locals.filter((b) => !isLegalBranch(b));
+  const illegalRemote = remotes.filter((b) => !isLegalBranch(b));
+  for (const b of illegalLocal) {
+    bad++;
+    console.log(`  ✗ ILLEGAL BRANCH: ${b} — only feature/*, release/*, hotfix/* are governed work branches`);
+  }
+  for (const b of illegalRemote) {
+    bad++;
+    console.log(`  ✗ ILLEGAL REMOTE BRANCH: ${b} — origin must carry only main/develop plus canonical work branches`);
+  }
 
   if (open.length > 1) {
     bad++;
