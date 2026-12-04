@@ -173,6 +173,7 @@ import { SUPPORTED_LANGUAGES } from "../../primebrick-v3-core/src/languages.ts";
 
 type RuleId =
   | "ext-json"
+  | "no-console"
   | "pg-import"
   | "pg-pool"
   | "raw-query"
@@ -334,6 +335,7 @@ const LINE_RULES: Rule[] = [
 // root); absent from the config = rule off entirely. Patterns are fixed;
 // allowPaths/appliesTo come from the per-repo config.
 const GATED_RULE_IDS = new Set<RuleId>([
+  "no-console",
   "dal-access", "layer-repo-import", "raw-switch", "button-variant-toolbar",
   "panel-layout", "panel-content-scroll", "panel-raw-label",
   "panel-control-id", "panel-select-dropdown", "panel-button-testid",
@@ -346,6 +348,11 @@ const GATED_RULE_IDS = new Set<RuleId>([
   "findall-exposure",
 ]);
 const GATED_LINE_RULES: Rule[] = [
+  // no-console — diagnostics MUST flow through the logger (core floor or the
+  // host logger built on it): raw console bypasses levels, formatting, trace
+  // correlation and the host transport. Comment lines are masked by the
+  // checker; the six primary methods cover the realistic surface.
+  { id: "no-console", pattern: /(?<![\w$])console\.(?:log|info|warn|error|debug|trace)\s*\(/, hint: "raw console — route diagnostics through the logger (@primebrick/core floor or the host logger built on it): console bypasses levels, formatting, trace correlation and transport" },
   { id: "dal-access", pattern: /\b(?:initDal|getDal|resetDal)\s*\(|\bimport\s+(?:type\s+)?\{[^}]*\b(?:initDal|getDal|resetDal)\b/, hint: "data access via this.dal/this.svc (DomainService) — getDal()/initDal()/resetDal() only inside the declared allowlist" },
   // findall-exposure — a bare full-table read must NEVER chain onto an
   // HTTP route: route → service → dal.findAll is the legalized data breach
