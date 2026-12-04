@@ -65,6 +65,25 @@ function buildDefinitions() {
         ],
       },
       {
+        name: "governed-work-branch-names",
+        target: "branch",
+        enforcement: "active",
+        bypass_actors: [],
+        conditions: {
+          ref_name: {
+            include: ["~ALL"],
+            exclude: [
+              "refs/heads/main",
+              "refs/heads/develop",
+              "refs/heads/feature/*",
+              "refs/heads/release/*",
+              "refs/heads/hotfix/*",
+            ],
+          },
+        },
+        rules: [{ type: "creation" }],
+      },
+      {
         name: "governed-base-branches",
         target: "branch",
         enforcement: "active",
