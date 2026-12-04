@@ -59,7 +59,7 @@ const localBranches = () =>
 const remoteBranches = () =>
   lines(git(["branch", "-r", "--format=%(refname:short)"]).out)
     .map((b) => b.replace(/^origin\//, ""))
-    .filter((b) => b !== "HEAD" && b !== "HEAD -> main" && !b.startsWith("HEAD"));
+    .filter((b) => b !== "origin" && b !== "HEAD" && b !== "HEAD -> main" && !b.startsWith("HEAD"));
 const aheadOf = (base: string, branch: string) =>
   Number(lines(git(["rev-list", "--count", `${base}..${branch}`]).out)[0] ?? "0");
 const exists = (ref: string) => git(["rev-parse", "--verify", "--quiet", ref]).code === 0;
