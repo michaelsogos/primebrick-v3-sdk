@@ -120,10 +120,14 @@ function audit(): number {
       );
     }
   }
+  // Remote work branches are NOT a violation (user-ratified 2026-12-05):
+  // the one-branch law is LOCAL workspace hygiene — origin legitimately
+  // carries other devs' parallel feature branches. Reported for visibility
+  // only. Your own open branch staying aligned is enforced by the
+  // ahead/behind check below; deletion on close is guaranteed by finish.
   const remoteOpen = remotes.filter((b) => WIP.test(b));
-  if (remoteOpen.length > 1 || (remoteOpen.length === 1 && !open.includes(remoteOpen[0]))) {
-    bad++;
-    console.log(`  ✗ remote work branches: ${remoteOpen.join(", ") || "—"} — remote must carry only main/develop (+ the one open branch)`);
+  if (remoteOpen.length > 0) {
+    console.log(`  · remote work branches (parallel work, not a violation): ${remoteOpen.join(", ")}`);
   }
   for (const b of ["main", "develop", ...open]) {
     if (!exists(b)) continue;

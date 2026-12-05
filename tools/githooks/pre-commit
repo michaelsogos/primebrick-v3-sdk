@@ -13,6 +13,26 @@ case "$branch" in
     exit 1
     ;;
   feature/*|release/*|hotfix/*)
+    # One LOCAL work branch at a time (docs/gitflow.md) — physical enforcement:
+    # a second work branch is useless by construction because no commit lands
+    # on any of them until the extra is closed or deleted. LOCAL hygiene only:
+    # refs/heads/ is enumerated, never refs/remotes/ — origin legitimately
+    # carries other devs' parallel feature branches.
+    # Resolution path can never deadlock: `gitflow finish` commits merges on
+    # the base (MERGE_HEAD exempt above), never on a work branch.
+    others=$(git for-each-ref --format='%(refname:short)' refs/heads/ | grep -E '^(feature|release|hotfix)/' | grep -v -x "$branch")
+    if [ -n "$others" ]; then
+      echo "" >&2
+      echo "gitflow: *** COMMIT BLOCKED — more than one LOCAL work branch ***" >&2
+      echo "gitflow: at most ONE feature/release/hotfix may exist locally (docs/gitflow.md)." >&2
+      echo "gitflow: open alongside '$branch':" >&2
+      echo "$others" | sed 's/^/gitflow:   - /' >&2
+      echo "gitflow: resolve first — close via 'gitflow finish <name>' or delete" >&2
+      echo "gitflow: the accidental one ('git branch -D <name>'). Origin branches" >&2
+      echo "gitflow: of other devs are fine — this rule is local workspace hygiene." >&2
+      echo "" >&2
+      exit 1
+    fi
     exit 0
     ;;
   *)
