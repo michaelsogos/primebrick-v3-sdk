@@ -17,6 +17,14 @@
  *     - explicitly NO linear-history (the flow uses --no-ff merge commits)
  *       and NO pull-request requirement (the governed direct-push flow
  *       would break — TIC evidence: checks attach to commit shas)
+ *
+ *   BRANCH ruleset "governed-work-branch-names" (added bc47276, 2026-12-04):
+ *     - creation of ANY branch outside the canonical vocabulary
+ *       (main, develop, feature/*, release/*, hotfix/*) rejected BY GITHUB —
+ *       illegal branches become impossible server-side, not just
+ *       non-committable client-side. Inverted targeting: the ruleset
+ *       matches ~ALL refs EXCEPT the canonical patterns and blocks
+ *       `creation` on them.
  */
 import { describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
@@ -34,11 +42,32 @@ function definitions() {
 }
 
 describe("github-rulesets definitions", () => {
-  it("produces exactly two rulesets per repo: tag protection and base-branch protection", () => {
+  it("produces exactly three rulesets per repo: tag protection, base-branch protection, work-branch vocabulary", () => {
     const defs = definitions();
-    expect(defs.rulesets).toHaveLength(2);
+    expect(defs.rulesets).toHaveLength(3);
     const targets = defs.rulesets.map((r: { target: string }) => r.target).sort();
-    expect(targets).toEqual(["branch", "tag"]);
+    expect(targets).toEqual(["branch", "branch", "tag"]);
+  });
+
+  it("the vocabulary ruleset blocks CREATION of any branch outside the canonical vocabulary — inverted targeting, zero bypass", () => {
+    const defs = definitions();
+    const vocab = defs.rulesets.find((r: { name: string }) => r.name === "governed-work-branch-names");
+    expect(vocab, "governed-work-branch-names ruleset missing").toBeDefined();
+    expect(vocab.target).toBe("branch");
+    expect(vocab.enforcement).toBe("active");
+    // the ONLY rule is creation-blocking — updates/deletions of existing
+    // branches stay free, the flow is not disturbed
+    expect(vocab.rules).toEqual([{ type: "creation" }]);
+    // inverted targeting: matches every ref (~ALL) EXCEPT the canonical
+    // vocabulary, which must be fully excluded
+    expect(vocab.conditions.ref_name.include).toEqual(["~ALL"]);
+    const excludes = vocab.conditions.ref_name.exclude;
+    for (const canonical of ["refs/heads/main", "refs/heads/develop", "refs/heads/feature/*", "refs/heads/release/*", "refs/heads/hotfix/*"]) {
+      expect(excludes).toContain(canonical);
+    }
+    // no exceptions — not even for admins; remediation is editing the
+    // ruleset, a deliberate visible act
+    expect(vocab.bypass_actors ?? []).toHaveLength(0);
   });
 
   it("the tag ruleset enforces total immutability — the semver-shape rule is Enterprise-gated (probed 422)", () => {
@@ -60,8 +89,8 @@ describe("github-rulesets definitions", () => {
 
   it("the branch ruleset protects main+develop with force-push and deletion blocks — and nothing that breaks the flow", () => {
     const defs = definitions();
-    const branch = defs.rulesets.find((r: { target: string }) => r.target === "branch");
-    expect(branch.name).toBe("governed-base-branches");
+    const branch = defs.rulesets.find((r: { name: string }) => r.name === "governed-base-branches");
+    expect(branch, "governed-base-branches ruleset missing").toBeDefined();
     const types = branch.rules.map((r: { type: string }) => r.type);
     expect(types).toContain("non_fast_forward");
     expect(types).toContain("deletion");
