@@ -404,6 +404,41 @@ describe("nav virtual groups contract — recursive tree, strict roots, no legac
     ).toMatch(/reserved.*system\/settings|system\/settings.*reserved/);
   });
 
+  const settingsShape = () => ({
+    route_prefixes: ["/system/settings"],
+    access: "access.system.settings",
+    nav: [{ id: "users", label_key: "system.settings_users.nav", href: "/system/settings/users", default: true }],
+    routes: [{ route: "/system/settings/users", kind: "list", entity: "user" }],
+  });
+
+  it("accepts the reserved /system/settings namespace under platform_owner — the BE-owned module declares through the same contract", () => {
+    expect(
+      validateNavDeclaration("settings", settingsShape(), "system", { platform_owner: true }),
+    ).toBeNull();
+  });
+
+  it("rejects the identical settings shape without the capability — the reservation is a capability, never a shape property", () => {
+    expect(
+      validateNavDeclaration("settings", settingsShape(), "system"),
+    ).toMatch(/reserved.*system\/settings|system\/settings.*reserved/);
+  });
+
+  it("never relaxes the global_settings structural id — even under platform_owner it exists only in the root projection", () => {
+    expect(
+      validateNavDeclaration("settings", {
+        ...settingsShape(),
+        nav: [
+          {
+            id: "global_settings",
+            label_key: "system.global_settings.nav",
+            kind: "group" as const,
+            children: [{ id: "users", label_key: "system.settings_users.nav", href: "/system/settings/users", default: true }],
+          },
+        ],
+      }, "system", { platform_owner: true }),
+    ).toMatch(/global_settings.*reserved|reserved.*global_settings/);
+  });
+
   it("rejects the reserved structural group id global_settings", () => {
     expect(
       validateNavDeclaration("job", baseDecl({

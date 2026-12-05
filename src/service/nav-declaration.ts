@@ -386,7 +386,12 @@ function collectNavLinks(
  * Single-segment extras and foreign-code segments are rejected.
  * Every nav href / routes entry must live under SOME declared prefix.
  */
-export function validateNavDeclaration(code: string, decl: unknown, partOf: string): string | null {
+export function validateNavDeclaration(
+  code: string,
+  decl: unknown,
+  partOf: string,
+  opts?: { platform_owner?: boolean },
+): string | null {
   if (!decl || typeof decl !== "object" || Array.isArray(decl)) {
     return "endpoints.nav must be an object {route_prefixes, nav, routes?}";
   }
@@ -402,7 +407,15 @@ export function validateNavDeclaration(code: string, decl: unknown, partOf: stri
     return "endpoints.nav.route_prefixes must be a non-empty array of FE path prefixes";
   }
   for (const p of d["route_prefixes"] as unknown[]) {
-    if (typeof p === "string" && (p === "/system/settings" || p.startsWith("/system/settings/"))) {
+    // The reserved /system/settings namespace belongs to the BE-owned
+    // settings module. The capability is a call-site decision: enrollment
+    // validation never passes `platform_owner`, so no service declaration
+    // can claim the namespace regardless of how it is shaped.
+    if (
+      !opts?.platform_owner &&
+      typeof p === "string" &&
+      (p === "/system/settings" || p.startsWith("/system/settings/"))
+    ) {
       return `endpoints.nav.route_prefixes: '${p}' enters the reserved /system/settings namespace — that namespace belongs to the BE-owned reserved settings module, never to service declarations`;
     }
   }

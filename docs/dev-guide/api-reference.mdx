@@ -9256,7 +9256,7 @@ Pure process.env — no DB dependency.
 | code | `string` |  |
 | decl | `unknown` |  |
 
-### `validateNavDeclaration(code, decl, partOf): string \| null`
+### `validateNavDeclaration(code, decl, partOf, opts): string \| null`
 
 Validate a service's self-declared `endpoints.nav` contract — called at
 `service.register` time so a malformed declaration is REJECTED at
@@ -9280,6 +9280,7 @@ Every nav href / routes entry must live under SOME declared prefix.
 | code | `string` |  |
 | decl | `unknown` |  |
 | partOf | `string` |  |
+| opts | `{ platform_owner: boolean }` |  |
 
 ### `validateSequencePartitions(pattern, partitions): SequencePartitions`
 
