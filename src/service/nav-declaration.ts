@@ -281,10 +281,13 @@ function validateNavLink(
   path: string,
 ): string | null {
   if (!link || typeof link !== "object" || Array.isArray(link)) {
-    return `endpoints.nav.nav ${path}: link must be an object`;
+    return `endpoints.nav.nav ${path}: nav node must be an object`;
   }
   const l = link as Record<string, unknown>;
-  if (typeof l["id"] !== "string" || !l["id"]) return `endpoints.nav.nav ${path}: missing link id`;
+  if (typeof l["id"] !== "string" || !l["id"]) return `endpoints.nav.nav ${path}: missing node id`;
+  if (l["id"] === "global_settings") {
+    return `endpoints.nav.nav ${path} ('${l["id"]}'): 'global_settings' is a reserved structural id — it exists only in the root projection of the BE-owned reserved settings module, never inside service declarations`;
+  }
   if (typeof l["label_key"] !== "string" || !l["label_key"]) {
     return `endpoints.nav.nav ${path} ('${l["id"]}'): missing label_key`;
   }
@@ -292,37 +295,45 @@ function validateNavLink(
   if (ns === null || !allowedKeyNamespaces(code).has(ns)) {
     return `endpoints.nav.nav ${path} ('${l["id"]}'): label_key '${l["label_key"]}' is outside the module namespace '${code}.*' and CORE namespaces (app.*, system.*)`;
   }
-  if (typeof l["href"] !== "string" || !(l["href"] as string).startsWith("/")) {
-    return `endpoints.nav.nav ${path} ('${l["id"]}'): href must be an absolute FE path`;
-  }
-  // R4 — applied recursively: children get the same containment check as
-  // top-level links (a nested href outside the prefixes was previously
-  // able to slip through).
-  if (!strictlyUnderAny(l["href"] as string)) {
-    return `endpoints.nav.nav ${path} ('${l["id"]}'): href '${l["href"]}' must live strictly under a declared route_prefix — the bare prefix is the module namespace, never a page`;
-  }
   if (l["icon"] !== undefined && typeof l["icon"] !== "string") {
     return `endpoints.nav.nav ${path} ('${l["id"]}'): icon must be a lucide name string`;
   }
   const itemAccessErr = validateNoItemAccess(l, `endpoints.nav.nav ${path} ('${l["id"]}')`);
   if (itemAccessErr) return itemAccessErr;
-  const hasChildren = Array.isArray(l["children"]) && (l["children"] as unknown[]).length > 0;
-  if (l["default"] !== undefined) {
-    if (l["default"] !== true) {
-      return `endpoints.nav.nav ${path} ('${l["id"]}'): default must be literal true — exactly one leaf item flags the module default`;
+  if (l["children"] !== undefined && !Array.isArray(l["children"])) {
+    return `endpoints.nav.nav ${path} ('${l["id"]}'): children must be an array`;
+  }
+  const isGroup = Array.isArray(l["children"]);
+  if (isGroup) {
+    // GROUP — virtual structure, never a page: href/default/sidebar are
+    // leaf-only semantics. Only groups nest; a group carrying leaf
+    // semantics is a declaration bug, rejected at enrollment.
+    if (l["href"] !== undefined) {
+      return `endpoints.nav.nav ${path} ('${l["id"]}'): groups are hrefless — a group is virtual structure, never a navigable page`;
     }
-    if (hasChildren) {
+    if (l["default"] !== undefined) {
       return `endpoints.nav.nav ${path} ('${l["id"]}'): default can only flag a leaf item — a parent with children is a group, not a page`;
     }
-  }
-  if (l["children"] !== undefined) {
-    if (!Array.isArray(l["children"])) {
-      return `endpoints.nav.nav ${path} ('${l["id"]}'): children must be an array`;
+    if (l["sidebar"] !== undefined) {
+      return `endpoints.nav.nav ${path} ('${l["id"]}'): sidebar visibility is leaf-only — groups surface through their visible descendants`;
     }
     for (let i = 0; i < (l["children"] as unknown[]).length; i++) {
       const err = validateNavLink(code, strictlyUnderAny, (l["children"] as unknown[])[i], `${path}.children[${i}]`);
       if (err) return err;
     }
+    return null;
+  }
+  // LEAF — the only navigable node: href is required.
+  if (typeof l["href"] !== "string" || !(l["href"] as string).startsWith("/")) {
+    return `endpoints.nav.nav ${path} ('${l["id"]}'): a leaf requires href — terminal leaves are navigable pages; href must be an absolute FE path`;
+  }
+  // R4 — applied recursively: leaves at any depth get the same containment
+  // check as top-level ones.
+  if (!strictlyUnderAny(l["href"] as string)) {
+    return `endpoints.nav.nav ${path} ('${l["id"]}'): href '${l["href"]}' must live strictly under a declared route_prefix — the bare prefix is the module namespace, never a page`;
+  }
+  if (l["default"] !== undefined && l["default"] !== true) {
+    return `endpoints.nav.nav ${path} ('${l["id"]}'): default must be literal true — exactly one leaf item flags the module default`;
   }
   return null;
 }
@@ -373,28 +384,25 @@ export function validateNavDeclaration(code: string, decl: unknown, partOf: stri
     return "endpoints.nav must be an object {route_prefixes, nav, routes?}";
   }
   const d = decl as Record<string, unknown>;
+  // part_of grammar — a service declaration can only be self-rooted or
+  // rooted under the system root; every other root membership is fused,
+  // never declared.
+  if (partOf !== code && partOf !== "system") {
+    return `endpoints.nav: part_of '${partOf}' must be the module code ('${code}') or 'system' — no other root grammar exists for service declarations`;
+  }
   const modulePrefix = partOf === code ? `/${code}` : `/${partOf}/${code}`;
   if (!Array.isArray(d["route_prefixes"]) || d["route_prefixes"].length === 0) {
     return "endpoints.nav.route_prefixes must be a non-empty array of FE path prefixes";
   }
-  const prefixes: string[] = [];
   for (const p of d["route_prefixes"] as unknown[]) {
-    if (typeof p !== "string" || !p.startsWith("/")) {
-      return `endpoints.nav.route_prefixes: every prefix must be an absolute FE path (got ${extJsonStringify(p)})`;
+    if (typeof p === "string" && (p === "/system/settings" || p.startsWith("/system/settings/"))) {
+      return `endpoints.nav.route_prefixes: '${p}' enters the reserved /system/settings namespace — that namespace belongs to the BE-owned reserved settings module, never to service declarations`;
     }
-    if (p === modulePrefix) {
-      prefixes.push(p);
-      continue;
-    }
-    const segs = (p as string).split("/").filter(Boolean);
-    if (segs.length !== 2 || segs[1] !== code) {
-      return `endpoints.nav.route_prefixes: extra prefix '${p}' must be '/<root>/${code}' — the module code stays the URL's second segment (primary prefix '${modulePrefix}' is always required)`;
-    }
-    prefixes.push(p);
   }
-  if (!prefixes.includes(modulePrefix)) {
-    return `endpoints.nav.route_prefixes: module '${code}' (part_of='${partOf}') must declare its primary prefix '${modulePrefix}'`;
+  if (d["route_prefixes"].length !== 1 || (d["route_prefixes"] as unknown[])[0] !== modulePrefix) {
+    return `endpoints.nav.route_prefixes: must be exactly ['${modulePrefix}'] — the single root primary prefix; extra root prefix memberships are rejected because roots are fused, never multi-rooted`;
   }
+  const prefixes: string[] = [modulePrefix];
   // R4 — a route/href must live STRICTLY under a declared prefix. The
   // bare prefix is the module's namespace — it must never be a page:
   // `/system/ai` is as illegal as `/other`. GOTO(module) resolves the
@@ -424,86 +432,13 @@ export function validateNavDeclaration(code: string, decl: unknown, partOf: stri
       declaredRoutes.set(rd["route"] as string, rd["kind"] as string);
     }
   }
-  // Siblings — second module nodes lifted next to this module under the
-  // same root (the service's own "Impostazioni" sibling). Each sibling's
-  // prefixes MUST nest strictly under one of the module's own prefixes, so
-  // longest-prefix ownership resolves its pages to the sibling node and
-  // its access namespace stays `<moduleNs>.<id>`. Same nav/route rules,
-  // never a second `access` axis — the namespace is DERIVED, not declared.
+  // siblings — REMOVED from the nav wire contract (2026-12 recursive
+  // contract wave). The recursive owner tree is the only representation:
+  // a declaration still carrying the legacy shape is REJECTED at
+  // enrollment, never normalized — first-party services are migrated in
+  // the same wave, so no compatibility normalizer exists.
   if (d["siblings"] !== undefined) {
-    if (!Array.isArray(d["siblings"])) return "endpoints.nav.siblings must be an array";
-    const seenIds = new Set<string>();
-    for (let i = 0; i < (d["siblings"] as unknown[]).length; i++) {
-      const s = (d["siblings"] as unknown[])[i];
-      const sp = `endpoints.nav.siblings[${i}]`;
-      if (!s || typeof s !== "object" || Array.isArray(s)) {
-        return `${sp}: sibling declaration must be an object`;
-      }
-      const sd = s as Record<string, unknown>;
-      for (const k of Object.keys(sd)) {
-        if (!["id", "label_key", "icon", "route_prefixes", "nav", "routes"].includes(k)) {
-          return `${sp}: unknown key '${k}' — closed contract {id,label_key,icon?,route_prefixes,nav,routes?}`;
-        }
-      }
-      if (typeof sd["id"] !== "string" || !/^[a-z][a-z0-9_]*$/.test(sd["id"])) {
-        return `${sp}: id must be a snake_case slug — the emitted module id is '${code}-<id>'`;
-      }
-      const sibId = sd["id"] as string;
-      if (sibId === code || seenIds.has(sibId)) {
-        return `${sp} ('${sibId}'): sibling id must differ from the module code and be unique`;
-      }
-      seenIds.add(sibId);
-      if (typeof sd["label_key"] !== "string" || !sd["label_key"]) {
-        return `${sp} ('${sibId}'): missing label_key`;
-      }
-      const sibNs = keyNamespaceOf(sd["label_key"] as string);
-      if (sibNs === null || !allowedKeyNamespaces(code).has(sibNs)) {
-        return `${sp} ('${sibId}'): label_key '${sd["label_key"]}' is outside the module namespace '${code}.*' and CORE namespaces`;
-      }
-      if (sd["icon"] !== undefined && typeof sd["icon"] !== "string") {
-        return `${sp} ('${sibId}'): icon must be a lucide name string`;
-      }
-      if (!Array.isArray(sd["route_prefixes"]) || (sd["route_prefixes"] as unknown[]).length === 0) {
-        return `${sp} ('${sibId}'): route_prefixes must be a non-empty array`;
-      }
-      const sibPrefixes: string[] = [];
-      for (const p of sd["route_prefixes"] as unknown[]) {
-        if (typeof p !== "string" || !p.startsWith("/")) {
-          return `${sp} ('${sibId}'): every prefix must be an absolute FE path`;
-        }
-        if (!strictlyUnderAny(p)) {
-          return `${sp} ('${sibId}'): prefix '${p}' must nest strictly under one of the module's route_prefixes — the sibling lives under the same root, never beside it`;
-        }
-        sibPrefixes.push(p);
-      }
-      const sibStrictlyUnderAny = (p: string) => sibPrefixes.some((px) => p.startsWith(px + "/"));
-      if (!Array.isArray(sd["nav"])) {
-        return `${sp} ('${sibId}'): nav must be an array of {id,label_key,href} links`;
-      }
-      let sibDefaults = 0;
-      const sibLinks = sd["nav"] as unknown[];
-      for (let j = 0; j < sibLinks.length; j++) {
-        const err = validateNavLink(code, sibStrictlyUnderAny, sibLinks[j], `${sp}.nav[${j}]`);
-        if (err) return err;
-      }
-      for (const l of collectNavLinks(sibLinks)) if (l["default"] === true) sibDefaults++;
-      if (sibDefaults > 1) {
-        return `${sp} ('${sibId}'): at most one leaf may flag default:true — the sibling's landing leaf`;
-      }
-      if (sd["routes"] !== undefined) {
-        if (!Array.isArray(sd["routes"])) return `${sp} ('${sibId}'): routes must be an array`;
-        for (let j = 0; j < (sd["routes"] as unknown[]).length; j++) {
-          const r = (sd["routes"] as unknown[])[j];
-          if (!r || typeof r !== "object" || Array.isArray(r)) {
-            return `${sp} ('${sibId}').routes[${j}]: route declaration must be an object`;
-          }
-          const rd = r as Record<string, unknown>;
-          const routeErr = validateRouteEntry(rd, `${sp} ('${sibId}').routes[${j}]`, sibStrictlyUnderAny);
-          if (routeErr) return routeErr;
-          declaredRoutes.set(rd["route"] as string, rd["kind"] as string);
-        }
-      }
-    }
+    return "endpoints.nav.siblings: 'siblings' is a legacy shape removed from the nav contract — declare the recursive owner tree (groups/leaves) instead";
   }
   // Sheets — remote `mountSheet` panels owned by this module. The engine is
   // host-side; the declaration only publishes the chunk + chrome hints.
@@ -569,11 +504,6 @@ export function validateNavDeclaration(code: string, decl: unknown, partOf: stri
   // nothing must be plural or explicitly allowlisted — otherwise a
   // singular-looking page can slip in undeclared.
   const allNavTrees: unknown[][] = [d["nav"] as unknown[]];
-  if (Array.isArray(d["siblings"])) {
-    for (const s of d["siblings"] as Record<string, unknown>[]) {
-      if (Array.isArray(s?.["nav"])) allNavTrees.push(s["nav"] as unknown[]);
-    }
-  }
   for (const navTree of allNavTrees) {
     for (const href of collectNavHrefs(navTree)) {
       const kind = declaredRoutes.get(href);
@@ -602,6 +532,30 @@ export function validateNavDeclaration(code: string, decl: unknown, partOf: stri
     const defHref = defaults[0]["href"] as string;
     if (!declaredRoutes.has(defHref)) {
       return `endpoints.nav.nav: the default leaf's href '${defHref}' resolves to no declared route — the module default must be a declared page`;
+    }
+  }
+  // default_operational_group — must reference an authored ROOT-LEVEL
+  // operational group of this same module tree. Never a reserved
+  // structural id (settings/enumerators/operational_area/global_settings)
+  // and never a missing/foreign group: the derivation materializes those,
+  // they are not authored containers.
+  if (d["default_operational_group"] !== undefined) {
+    const dog = d["default_operational_group"];
+    if (typeof dog !== "string" || !/^[a-z][a-z0-9_]*$/.test(dog as string)) {
+      return `endpoints.nav.default_operational_group: must be a snake_case group id`;
+    }
+    const RESERVED = new Set(["settings", "enumerators", "operational_area", "global_settings"]);
+    if (RESERVED.has(dog as string)) {
+      return `endpoints.nav.default_operational_group: '${dog}' is a reserved structural group id — the default operational group must be an authored operational group of this module`;
+    }
+    const rootGroupIds = new Set<string>();
+    for (const node of d["nav"] as Record<string, unknown>[]) {
+      if (node && typeof node === "object" && Array.isArray(node["children"]) && typeof node["id"] === "string") {
+        rootGroupIds.add(node["id"] as string);
+      }
+    }
+    if (!rootGroupIds.has(dog as string)) {
+      return `endpoints.nav.default_operational_group: '${dog}' does not reference an authored root-level group of this module tree`;
     }
   }
   return null;

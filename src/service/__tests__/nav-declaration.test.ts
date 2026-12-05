@@ -108,7 +108,6 @@ describe("R4 — the bare prefix is a namespace, never a page", () => {
           {
             id: "grp",
             label_key: "job.grp.nav",
-            href: "/system/job/job-schedules",
             children: [link("/other/escape", "job.escape.nav")],
           },
         ],
@@ -147,7 +146,6 @@ describe("R5 — exactly one leaf flags default", () => {
         nav: [{
           id: "grp",
           label_key: "job.grp.nav",
-          href: "/system/job/job-schedules",
           default: true,
           children: [link("/system/job/runs", "job.runs.nav")],
         }],
@@ -177,7 +175,6 @@ describe("R5 — exactly one leaf flags default", () => {
           {
             id: "grp",
             label_key: "job.grp.nav",
-            href: "/system/job/job-schedules",
             children: [
               link("/system/job/job-schedules", "job.jobs.nav", { default: true }),
               link("/system/job/runs", "job.runs.nav"),
