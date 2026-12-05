@@ -308,6 +308,13 @@ function validateNavLink(
     // GROUP — virtual structure, never a page: href/default/sidebar are
     // leaf-only semantics. Only groups nest; a group carrying leaf
     // semantics is a declaration bug, rejected at enrollment.
+    // `kind` is the discriminator the core algebra reads — children-presence
+    // alone is not the contract: without the explicit kind a node would
+    // validate here as a group yet be consumed as a leaf downstream,
+    // silently dropping its children from the census.
+    if (l["kind"] !== "group") {
+      return `endpoints.nav.nav ${path} ('${l["id"]}'): a node with children must declare kind: "group" — kind is the discriminator the core algebra reads, children-presence is not the contract`;
+    }
     if (l["href"] !== undefined) {
       return `endpoints.nav.nav ${path} ('${l["id"]}'): groups are hrefless — a group is virtual structure, never a navigable page`;
     }

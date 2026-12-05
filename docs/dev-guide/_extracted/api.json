@@ -128875,9 +128875,9 @@
 			"sources": [
 				{
 					"fileName": "primebrick-v3-sdk/src/service/nav-declaration.ts",
-					"line": 382,
+					"line": 389,
 					"character": 16,
-					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/nav-declaration.ts#L382"
+					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/nav-declaration.ts#L389"
 				}
 			],
 			"signatures": [
@@ -128986,9 +128986,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/service/nav-declaration.ts",
-							"line": 382,
+							"line": 389,
 							"character": 16,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/nav-declaration.ts#L382"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/nav-declaration.ts#L389"
 						}
 					],
 					"parameters": [

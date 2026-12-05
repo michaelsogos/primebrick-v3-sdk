@@ -108,6 +108,7 @@ describe("R4 — the bare prefix is a namespace, never a page", () => {
           {
             id: "grp",
             label_key: "job.grp.nav",
+            kind: "group" as const,
             children: [link("/other/escape", "job.escape.nav")],
           },
         ],
@@ -115,6 +116,21 @@ describe("R4 — the bare prefix is a namespace, never a page", () => {
     ).toMatch(/must live strictly under a declared route_prefix/);
   });
 });
+
+  it('requires kind: "group" on any node carrying children — kind is the discriminator the core algebra reads, children-presence is not the contract', () => {
+    expect(
+      validateNavDeclaration("job", baseDecl({
+        nav: [
+          link("/system/job/job-schedules", "job.jobs.nav", { default: true }),
+          { id: "grp", label_key: "job.grp.nav", children: [link("/system/job/runs", "job.runs.nav")] },
+        ],
+        routes: [
+          { route: "/system/job/job-schedules", kind: "list", entity: "job_schedule" },
+          { route: "/system/job/runs", kind: "list", entity: "job_run" },
+        ],
+      }), "system"),
+    ).toMatch(/kind/);
+  });
 
 describe("R5 — exactly one leaf flags default", () => {
   it("rejects zero defaults", () => {
@@ -147,6 +163,7 @@ describe("R5 — exactly one leaf flags default", () => {
           id: "grp",
           label_key: "job.grp.nav",
           default: true,
+          kind: "group" as const,
           children: [link("/system/job/runs", "job.runs.nav")],
         }],
         routes: [
@@ -175,6 +192,7 @@ describe("R5 — exactly one leaf flags default", () => {
           {
             id: "grp",
             label_key: "job.grp.nav",
+            kind: "group" as const,
             children: [
               link("/system/job/job-schedules", "job.jobs.nav", { default: true }),
               link("/system/job/runs", "job.runs.nav"),
@@ -393,6 +411,7 @@ describe("nav virtual groups contract — recursive tree, strict roots, no legac
           {
             id: "global_settings",
             label_key: "job.global_settings.nav",
+            kind: "group" as const,
             children: [link("/system/job/job-schedules", "job.jobs.nav", { default: true })],
           },
         ],
@@ -424,6 +443,7 @@ describe("nav virtual groups contract — recursive tree, strict roots, no legac
           {
             id: "operations",
             label_key: "job.operations.nav",
+            kind: "group" as const,
             children: [link("/system/job/job-schedules", "job.jobs.nav", { default: true })],
           },
         ],
@@ -439,6 +459,7 @@ describe("nav virtual groups contract — recursive tree, strict roots, no legac
             id: "operations",
             label_key: "job.operations.nav",
             href: "/system/job/job-schedules",
+            kind: "group" as const,
             children: [link("/system/job/job-schedules", "job.jobs.nav", { default: true })],
           },
         ],
@@ -454,6 +475,7 @@ describe("nav virtual groups contract — recursive tree, strict roots, no legac
           {
             id: "operations",
             label_key: "job.operations.nav",
+            kind: "group" as const,
             children: [{ id: "schedules", label_key: "job.jobs.nav", default: true }],
           },
         ],
@@ -479,11 +501,13 @@ describe("nav virtual groups recursive default uniqueness", () => {
           {
             id: "operations",
             label_key: "job.operations.nav",
+            kind: "group" as const,
             children: [link("/system/job/job-schedules", "job.jobs.nav", { default: true })],
           },
           {
             id: "settings",
             label_key: "job.settings.nav",
+            kind: "group" as const,
             children: [link("/system/job/settings/sequences", "job.sequences.nav", { default: true })],
           },
         ],
