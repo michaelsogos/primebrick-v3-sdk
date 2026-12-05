@@ -360,3 +360,141 @@ describe("page_props.form — entity-form archetype declaration", () => {
       .toMatch(/validators: must be an array of non-empty validator keys/);
   });
 });
+
+describe("nav virtual groups contract — recursive tree, strict roots, no legacy siblings", () => {
+  const expectValidationError = (result: string | null, pattern: RegExp) => {
+    expect(result).toEqual(expect.stringMatching(pattern));
+  };
+
+  it("rejects part_of outside the module code or system", () => {
+    expect(
+      validateNavDeclaration("job", baseDecl({}), "crm"),
+    ).toMatch(/part_of.*(code|system)/);
+  });
+
+  it("rejects any extra root prefix — roots are fused, never multi-root memberships", () => {
+    expectValidationError(
+      validateNavDeclaration("job", baseDecl({
+        route_prefixes: ["/system/job", "/ops/job"],
+      }), "system"),
+      /extra root prefix|single root|must not declare additional roots/,
+    );
+  });
+
+  it("rejects service declarations into the reserved /system/settings namespace", () => {
+    expect(
+      validateNavDeclaration("job", baseDecl({
+        route_prefixes: ["/system/job", "/system/settings"],
+      }), "system"),
+    ).toMatch(/reserved.*system\/settings|system\/settings.*reserved/);
+  });
+
+  it("rejects the reserved structural group id global_settings", () => {
+    expect(
+      validateNavDeclaration("job", baseDecl({
+        nav: [
+          {
+            id: "global_settings",
+            label_key: "job.global_settings.nav",
+            children: [link("/system/job/job-schedules", "job.jobs.nav", { default: true })],
+          },
+        ],
+      }), "system"),
+    ).toMatch(/global_settings.*reserved|reserved.*global_settings/);
+  });
+
+  it("rejects legacy siblings declarations instead of normalizing them", () => {
+    expectValidationError(
+      validateNavDeclaration("job", baseDecl({
+        siblings: [
+          {
+            id: "settings",
+            label_key: "job.settings.nav",
+            route_prefixes: ["/system/job/settings"],
+            nav: [link("/system/job/settings/sequences", "job.sequences.nav")],
+            routes: [{ route: "/system/job/settings/sequences", kind: "list", entity: "sequence" }],
+          },
+        ],
+      }), "system"),
+      /siblings.*(legacy|rejected|removed)|legacy.*siblings/,
+    );
+  });
+
+  it("accepts a recursive group without href", () => {
+    expect(
+      validateNavDeclaration("job", baseDecl({
+        nav: [
+          {
+            id: "operations",
+            label_key: "job.operations.nav",
+            children: [link("/system/job/job-schedules", "job.jobs.nav", { default: true })],
+          },
+        ],
+      }), "system"),
+    ).toBeNull();
+  });
+
+  it("rejects a recursive group that carries href", () => {
+    expectValidationError(
+      validateNavDeclaration("job", baseDecl({
+        nav: [
+          {
+            id: "operations",
+            label_key: "job.operations.nav",
+            href: "/system/job/job-schedules",
+            children: [link("/system/job/job-schedules", "job.jobs.nav", { default: true })],
+          },
+        ],
+      }), "system"),
+      /group.*href|hrefless group/,
+    );
+  });
+
+  it("rejects a terminal leaf without href", () => {
+    expect(
+      validateNavDeclaration("job", baseDecl({
+        nav: [
+          {
+            id: "operations",
+            label_key: "job.operations.nav",
+            children: [{ id: "schedules", label_key: "job.jobs.nav", default: true }],
+          },
+        ],
+      }), "system"),
+    ).toMatch(/leaf.*href|href.*leaf/);
+  });
+
+  it("rejects default_operational_group pointing at reserved or missing groups", () => {
+    for (const group of ["settings", "enumerators", "global_settings", "missing_group"]) {
+      expectValidationError(
+        validateNavDeclaration("job", baseDecl({ default_operational_group: group }), "system"),
+        /default_operational_group/,
+      );
+    }
+  });
+});
+
+describe("nav virtual groups recursive default uniqueness", () => {
+  it("rejects defaults on two leaves even when they live in different recursive groups", () => {
+    expect(
+      validateNavDeclaration("job", baseDecl({
+        nav: [
+          {
+            id: "operations",
+            label_key: "job.operations.nav",
+            children: [link("/system/job/job-schedules", "job.jobs.nav", { default: true })],
+          },
+          {
+            id: "settings",
+            label_key: "job.settings.nav",
+            children: [link("/system/job/settings/sequences", "job.sequences.nav", { default: true })],
+          },
+        ],
+        routes: [
+          { route: "/system/job/job-schedules", kind: "list", entity: "job_schedule" },
+          { route: "/system/job/settings/sequences", kind: "list", entity: "sequence" },
+        ],
+      }), "system"),
+    ).toMatch(/exactly one leaf|default/);
+  });
+});
