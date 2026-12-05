@@ -657,7 +657,9 @@ export async function createMicroservice(
     | (RouteHandler & { entityDecls?: EntityRouteDecl[] })
     | undefined;
   const builtinOwned = new Set(
-    builtinNavContributions(schemas).map((c) => c.entity),
+    builtinNavContributions(schemas)
+      .map((c) => c.entity)
+      .filter((e): e is string => e !== undefined),
   );
   const nav = mergeBuiltinNav(
     deriveEntityNav(brandedNav?.entityDecls ?? [], options.nav, {

@@ -21,7 +21,8 @@
  */
 
 import { requireActor } from "../auth/session-context.js";
-import type { ModuleNavDeclaration } from "@primebrick/core";
+import { flattenNavLeaves, upsertNavLeaf, type ModuleNavContribution, type ModuleNavDeclaration, type ModuleNavNode } from "@primebrick/core";
+import { cosmeticNavMerge, derivedNavGroupFactory } from "./derive-entity-nav.js";
 import type { EntityRouteDecl } from "./service-routes.js";
 import type { RpcRoute } from "./rpc-router.js";
 
@@ -43,21 +44,12 @@ interface BuiltinDeclFactory {
   nav?: (ctx: BuiltinDeclCtx) => BuiltinNavContribution;
 }
 
-/** A builtin leaf contributed under a sibling module node — composed
- *  into the module's nav by `mergeBuiltinNav`. The shape is
- *  registry-structural (dal-pg emits it; core types stay on this side). */
-export interface BuiltinNavContribution {
-  sibling_id: string;
-  sibling_label_key: string;
-  sibling_icon: string;
-  leaf_id: string;
-  label_key: string;
-  icon: string;
-  entity: string;
-  /** Explicit pin position (ModuleNavLink.order) — builtins that must
-   *  close the sibling (sequences) carry it by design. */
-  order?: number;
-}
+/** The contribution shape crossing the seam is the CORE-OWNED serializable
+ *  contract (`ModuleNavContribution` — group_path relative inside the owner
+ *  module's recursive tree). The legacy local sibling-shaped interface is
+ *  retired (2026-12 contract wave): convergence, not patching. Re-exported
+ *  under the historical name for the seam's existing readers. */
+export type BuiltinNavContribution = ModuleNavContribution;
 
 const REGISTRY_KEY = Symbol.for("primebrick.builtin-entity-decl-factories");
 
@@ -111,36 +103,29 @@ export function mergeBuiltinNav(nav: ModuleNavDeclaration | undefined, schemas: 
   const contributions = builtinNavContributions(schemas);
   if (!nav || contributions.length === 0) return nav;
   const primary = nav.route_prefixes[0];
-  const siblings = [...(nav.siblings ?? [])];
+  const makeGroup = derivedNavGroupFactory(schemas[0] ?? "");
+  let tree: ModuleNavNode[] = [...nav.nav];
+  const routes = [...(nav.routes ?? [])];
   for (const c of contributions) {
-    let sib = siblings.find((s) => s.id === c.sibling_id);
-    if (!sib) {
-      sib = {
-        id: c.sibling_id,
-        label_key: c.sibling_label_key,
-        icon: c.sibling_icon,
-        route_prefixes: [`${primary}/${c.sibling_id}`],
-        nav: [],
-        routes: [],
-      };
-      siblings.push(sib);
-    }
     const taken =
-      sib.nav.some((l) => l.id === c.leaf_id) ||
-      (sib.routes ?? []).some((r) => r.entity === c.entity) ||
-      nav.nav.some((l) => l.id === c.leaf_id);
+      flattenNavLeaves(tree).some((l) => l.id === c.leaf_id) ||
+      (c.entity !== undefined && routes.some((r) => r.entity === c.entity));
     if (taken) {
       throw new Error(
         `createMicroservice: builtin nav leaf "${c.leaf_id}" collides with a module-authored declaration — ` +
           `builtin entities mount by construction and may never be authored`,
       );
     }
-    const href = `${primary}/${c.sibling_id}/${c.leaf_id}`;
-    sib.nav.push({ id: c.leaf_id, label_key: c.label_key, href, icon: c.icon, ...(c.order != null ? { order: c.order } : {}) });
+    const href = `${primary}/${[...c.group_path, c.leaf_id].join("/")}`;
+    tree = upsertNavLeaf(
+      tree,
+      { id: c.leaf_id, label_key: c.label_key, href, ...(c.icon ? { icon: c.icon } : {}), ...(c.order != null ? { order: c.order } : {}) },
+      { group_path: c.group_path, makeGroup, merge: cosmeticNavMerge },
+    );
     // `list` = the host-rendered EntityTablePage archetype (the standard
     // list surface — row/bulk custom CTAs from entity_op synthesis live
     // there; `dict` is the settings-dictionary anatomy, not a registry).
-    (sib.routes ??= []).push({ route: href, kind: "list", entity: c.entity, label_key: c.label_key });
+    routes.push({ route: href, kind: c.kind, entity: c.entity ?? c.leaf_id, label_key: c.label_key });
   }
-  return { ...nav, siblings };
+  return { ...nav, nav: tree, routes };
 }

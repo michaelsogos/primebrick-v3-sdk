@@ -350,6 +350,11 @@ export {
   deriveEntityNav,
   type DeriveEntityNavOpts,
 } from "./http/derive-entity-nav.js";
+export {
+  mergeBuiltinNav,
+  builtinNavContributions,
+  type BuiltinNavContribution,
+} from "./http/builtin-entities.js";
 
 // Lifecycle — startup logging
 export { logModuleStartup, logServiceStartup, pgServerBanner, type SqlVersionProbe } from "./lifecycle/startup-logger.js";

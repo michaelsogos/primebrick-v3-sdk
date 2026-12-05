@@ -75,9 +75,10 @@ export function collectDocRoutes(nav: ModuleNavDeclaration): DocRoute[] {
     }
   };
   push(nav.routes);
-  // sibling module nodes (e.g. CRM "Impostazioni") own their own route
-  // census — same PageRouteDeclaration shape, document them too
-  for (const sib of nav.siblings ?? []) push(sib.routes);
+  // 2026-12 contract wave: the legacy sibling census is retired — every
+  // derived/builtin route lands in the ROOT route census by construction
+  // (recursive groups carry no routes; the wire census stays flat), so
+  // nothing else needs walking here.
   return out;
 }
 
