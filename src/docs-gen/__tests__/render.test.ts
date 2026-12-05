@@ -160,4 +160,22 @@ describe("generatePageDocs", () => {
     expect(report.skipped).toContainEqual({ route: "/crm/customers", reason: "entity 'customer' owned by another service" });
     expect(report.emitted).not.toContain("customers.mdx");
   });
+
+  it("foreign claims never override local ownership — an entity the service itself serves is always documented", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docsgen-"));
+    const c = ctx(dir);
+    // The multi-module builtin seam (2026-12 contract wave, user-ratified
+    // option A): the dal-injected entities — sequences above all — are
+    // served by EVERY module through the registry seam, so every other
+    // service's census legitimately claims them too. The flat root census
+    // made that visible to foreign detection and the per-module settings
+    // page vanished everywhere. Ownership is per-module: served locally
+    // (present in meta_by_entity — builtin decls merge into entityDecls)
+    // wins over any foreign claim. job_rule plays the sequence role here:
+    // same discriminator, zero fixture duplication.
+    c.foreign_entities = ["job_rule"];
+    const report = generatePageDocs(c);
+    expect(report.emitted).toContain("rules.mdx");
+    expect(report.skipped.some((s) => s.route === "/system/job/rules")).toBe(false);
+  });
 });

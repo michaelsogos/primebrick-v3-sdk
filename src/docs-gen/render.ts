@@ -335,11 +335,20 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
     return /\/create$/.test(route) ? lf + "-create" : /\{[^}]+\}$/.test(route) ? lf + "-edit" : lf;
   };
   const foreignSet = new Set(ctx.foreign_entities ?? []);
+  // Per-module ownership (2026-12 contract wave, user-ratified option A):
+  // the entities this service itself SERVES — present in meta_by_entity,
+  // where builtin decls land through the makeServiceRoutes merge — are
+  // documented here no matter how many other services' censuses also claim
+  // them. Without this discriminator the multi-module builtins (sequences)
+  // were mutually foreign everywhere and their settings pages vanished
+  // from every docs pack the moment the wave flattened the route census.
+  const servedLocally = new Set(Object.keys(ctx.meta_by_entity ?? {}));
   for (const [route, r] of routes) {
     const declEntity = r.entity ?? r.facts?.entityDecl?.entity;
-    // foreign = claimed by ANOTHER service's census — never "missing meta
-    // locally" (a service's own surfaces may legitimately carry no meta)
-    const foreign = !!declEntity && foreignSet.has(declEntity);
+    // foreign = claimed by ANOTHER service's census AND not served here —
+    // never "missing meta locally" (a service's own surfaces may
+    // legitimately carry no meta, but then there is nothing to own)
+    const foreign = !!declEntity && foreignSet.has(declEntity) && !servedLocally.has(declEntity);
     // every DECLARED route is documentable (census is the truth); the only
     // skips are a foreign entity (ownership boundary) or an empty slug
     // (the "/" root is the app shell, never a documented page)
