@@ -78,7 +78,7 @@ export function derivedNavGroupFactory(module_ns: string) {
           : id === "operational_area"
             ? "app.nav.groups.operational_area"
             : `${module_ns}.nav.groups.${id}`,
-    ...(id === "settings" ? { icon: "settings" } : {}),
+    ...(id === "settings" ? { icon: "settings" } : id === "enumerators" ? { icon: "tables-dictionary" } : {}),
     children: [],
   });
 }
