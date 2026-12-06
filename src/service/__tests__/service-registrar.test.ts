@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ServiceRegistrar } from "../service-registrar.js";
+import { logger } from "../../lifecycle/logger.js";
 import { SERVICE_SUBJECTS } from "../service-lifecycle-subjects.js";
 
 import { extJsonStringify, extJsonParse } from '../../json/ext-json.js';
@@ -104,10 +105,18 @@ describe("ServiceRegistrar", () => {
         [{ registered: true }],
       ]);
       registrar = new ServiceRegistrar(nats as any, baseConfig);
+      const warn = vi.spyOn(logger, "warn");
       const p = registrar.register();
       await vi.advanceTimersByTimeAsync(15_000); // 3s callNats timeout + two 5s retries
       await p;
       expect(nats.conn.publish).toHaveBeenCalledTimes(3);
+      // A negative service.register ack is an APPLICATION result, not a
+      // transport failure: the operator must see the BE's exact rejection
+      // reason, never a collapsed `undefined: undefined` envelope error.
+      expect(warn.mock.calls.some(([message]) =>
+        String(message).includes("service.register rejected by BE — publisher identity rejected"),
+      )).toBe(true);
+      warn.mockRestore();
     } finally {
       vi.useRealTimers();
     }

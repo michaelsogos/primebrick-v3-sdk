@@ -203,7 +203,14 @@ interface NatsReplyError {
 }
 
 function isReplyError(x: unknown): x is NatsReplyError {
-  return !!x && typeof x === "object" && "error" in x;
+  if (!x || typeof x !== "object" || !("error" in x)) return false;
+  const error = (x as { error?: unknown }).error;
+  return (
+    !!error &&
+    typeof error === "object" &&
+    typeof (error as { code?: unknown }).code === "string" &&
+    typeof (error as { message?: unknown }).message === "string"
+  );
 }
 
 /** Contract-first validation: the payload_schema `parse` ALWAYS runs when

@@ -121540,9 +121540,9 @@
 			"sources": [
 				{
 					"fileName": "primebrick-v3-sdk/src/nats/nats-routes.ts",
-					"line": 317,
+					"line": 324,
 					"character": 22,
-					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L317"
+					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L324"
 				}
 			],
 			"signatures": [
@@ -121563,9 +121563,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-routes.ts",
-							"line": 317,
+							"line": 324,
 							"character": 22,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L317"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L324"
 						}
 					],
 					"typeParameters": [
@@ -121658,9 +121658,9 @@
 			"sources": [
 				{
 					"fileName": "primebrick-v3-sdk/src/nats/nats-routes.ts",
-					"line": 406,
+					"line": 413,
 					"character": 22,
-					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L406"
+					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L413"
 				}
 			],
 			"signatures": [
@@ -121697,9 +121697,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-routes.ts",
-							"line": 406,
+							"line": 413,
 							"character": 22,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L406"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L413"
 						}
 					],
 					"typeParameters": [
@@ -121810,9 +121810,9 @@
 			"sources": [
 				{
 					"fileName": "primebrick-v3-sdk/src/nats/nats-routes.ts",
-					"line": 487,
+					"line": 494,
 					"character": 22,
-					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L487"
+					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L494"
 				}
 			],
 			"signatures": [
@@ -121865,9 +121865,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-routes.ts",
-							"line": 487,
+							"line": 494,
 							"character": 22,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L487"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L494"
 						}
 					],
 					"typeParameters": [
@@ -121932,9 +121932,9 @@
 											"sources": [
 												{
 													"fileName": "primebrick-v3-sdk/src/nats/nats-routes.ts",
-													"line": 490,
+													"line": 497,
 													"character": 10,
-													"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L490"
+													"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L497"
 												}
 											],
 											"type": {
@@ -121953,9 +121953,9 @@
 											"sources": [
 												{
 													"fileName": "primebrick-v3-sdk/src/nats/nats-routes.ts",
-													"line": 490,
+													"line": 497,
 													"character": 30,
-													"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L490"
+													"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L497"
 												}
 											],
 											"type": {
@@ -121990,9 +121990,9 @@
 											"sources": [
 												{
 													"fileName": "primebrick-v3-sdk/src/nats/nats-routes.ts",
-													"line": 490,
+													"line": 497,
 													"character": 64,
-													"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L490"
+													"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L497"
 												}
 											],
 											"type": {
@@ -122017,9 +122017,9 @@
 											"sources": [
 												{
 													"fileName": "primebrick-v3-sdk/src/nats/nats-routes.ts",
-													"line": 490,
+													"line": 497,
 													"character": 93,
-													"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L490"
+													"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-routes.ts#L497"
 												}
 											],
 											"type": {
