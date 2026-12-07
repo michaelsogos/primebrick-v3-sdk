@@ -59,7 +59,7 @@ import { NatsClient } from "../nats-client.js";
 import { connect as natsConnect, headers as natsHeaders } from "@nats-io/transport-node";
 import { extJsonParse, extJsonStringify } from "../../json/ext-json.js";
 import { isEnvelope, openEnvelope, sealEnvelope } from "../message-envelope.js";
-import { MessageKeyProvider, setMessageKeyProvider } from "../message-key-provider.js";
+import { deriveMessageKey, MESSAGE_KEY_PART_A, MessageKeyProvider, setMessageKeyProvider, type MessageKeyMaterial } from "../message-key-provider.js";
 import { serializeAuthUserToHeaders } from "../../auth/auth-user-serializer.js";
 import { initAuthConfig, loadAuthConfig, resetAuthConfigForTest } from "../../auth/auth-config-cache.js";
 import { AuthMode, type AuthConfig, type AuthUser } from "../../auth/types.js";
@@ -387,6 +387,157 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     expect(serializedMeta).not.toContain("sealed-durable");
     expect(serializedMeta).not.toContain("durable_secret");
     errorSpy.mockRestore();
+  });
+
+  it("refresh-heals-stale-cache: one foreground vault refresh lets a stale-cache consumer decode, deliver and ack — with no premature failure result", async () => {
+    // The vault rotates to generation 8 AFTER this consumer cached generation 7.
+    // A fire sealed under generation 8 must not be terminal and must not emit
+    // any failure result: the foreground refresh heals the cache and the
+    // message follows the normal delivery path.
+    let material: MessageKeyMaterial = { generation: 7, generations: { "7": "test-partb-material-7" } };
+    const provider = new MessageKeyProvider(async () => material);
+    await provider.refresh();
+    expect(provider.keyForGeneration(8)).toBeNull();
+    setMessageKeyProvider(provider);
+    material = { generation: 8, generations: { "7": "test-partb-material-7", "8": "test-partb-material-8" } };
+
+    const gen8Key = deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material-8", 8);
+    const wire = sealEnvelope(gen8Key, 8, { durable_secret: "sealed-with-gen-8" }, {});
+    const outer = natsHeaders();
+    outer.set("x-job-schedule-subject", "jobs.schedule.job.test-schedule");
+    const msg = fakeJsMsg(new TextEncoder().encode(wire), outer);
+    endlessAfterFirst(msg);
+    const handler = vi.fn(async () => {});
+
+    await NatsClient.getConnection();
+    const handle = await NatsClient.jetstreamSubscribe({
+      stream: "SVC",
+      durable: "svc-durable",
+      filterSubject: "durable.subject",
+      handler,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await handle.close();
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler.mock.calls[0][0]).toEqual({ durable_secret: "sealed-with-gen-8" });
+    expect(msg.ack).toHaveBeenCalledTimes(1);
+    expect(msg.nak).not.toHaveBeenCalled();
+    expect(msg.term).not.toHaveBeenCalled();
+
+    // The false-failure regression assertion: at no point may a failed
+    // decrypt result reach the wire for a fire that later succeeds —
+    // the only result published is the success after the handler ran.
+    const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
+    expect(resultPublishes).toHaveLength(1);
+    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
+      provider.keyForGeneration(g),
+    );
+    const resultPayload = opened.payload as { status?: string; error_code?: string };
+    expect(resultPayload.status).toBe("succeeded");
+    expect(resultPayload.error_code).toBeUndefined();
+  });
+
+  it("unknown-after-refresh-is-terminal: a ready vault still lacking the generation terms exactly once with a precise MESSAGE_KEY_GENERATION_UNKNOWN result", async () => {
+    const provider = await readyProvider(); // vault knows generation 7 only — generation 37 never exists
+    setMessageKeyProvider(provider);
+    const foreignKey = deriveMessageKey(MESSAGE_KEY_PART_A, "foreign-partb-material", 37);
+    const wire = sealEnvelope(foreignKey, 37, { durable_secret: "undecryptable-poison" }, {});
+    const outer = natsHeaders();
+    outer.set("x-job-schedule-subject", "jobs.schedule.job.poison-schedule");
+    const msg = fakeJsMsg(new TextEncoder().encode(wire), outer);
+    endlessAfterFirst(msg);
+    const handler = vi.fn(async () => {});
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+
+    await NatsClient.getConnection();
+    const handle = await NatsClient.jetstreamSubscribe({
+      stream: "SVC",
+      durable: "svc-durable",
+      filterSubject: "durable.subject",
+      handler,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await handle.close();
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(msg.term).toHaveBeenCalledTimes(1);
+    expect(msg.nak).not.toHaveBeenCalled();
+    expect(msg.ack).not.toHaveBeenCalled();
+
+    // Security evidence: metadata only, same contract as the integrity path.
+    const securityLogs = errorSpy.mock.calls.filter(
+      ([entry]) => typeof entry === "string" && entry.includes("terminal message rejection"),
+    );
+    expect(securityLogs).toHaveLength(1);
+    const meta = securityLogs[0]![1] as Record<string, unknown>;
+    expect(meta.security_event).toBe("nats_message_key_generation_unknown");
+    expect(meta.error_code).toBe("MESSAGE_KEY_GENERATION_UNKNOWN");
+    expect(meta.key_generation).toBe(37);
+    expect(meta.stream).toBe("SVC");
+    expect(meta.durable).toBe("svc-durable");
+    expect(meta.stream_sequence).toBe(77);
+    expect(meta.subject).toBe("durable.subject");
+    expect(meta.tags).toEqual(expect.arrayContaining(["nats", "security"]));
+    const serializedMeta = extJsonStringify(meta);
+    expect(serializedMeta).not.toContain("undecryptable-poison");
+    expect(serializedMeta).not.toContain("durable_secret");
+
+    // Exactly one governed failure result, with the precise wire code —
+    // never the legacy umbrella MESSAGE_DECRYPT_FAILED.
+    const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
+    expect(resultPublishes).toHaveLength(1);
+    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
+      provider.keyForGeneration(g),
+    );
+    const resultPayload = opened.payload as Record<string, unknown>;
+    expect(resultPayload.status).toBe("failed");
+    expect(resultPayload.error_code).toBe("MESSAGE_KEY_GENERATION_UNKNOWN");
+    expect(resultPayload.error_detail).toBe("MESSAGE_KEY_GENERATION_UNKNOWN: no key available for generation 37");
+    expect(Number(resultPayload.fire_seq)).toBe(77);
+    expect(resultPayload.schedule_subject).toBe("jobs.schedule.job.poison-schedule");
+    expect(resultPayload.target).toBe("durable.subject");
+    expect(resultPayload.duration_ms).toBeUndefined();
+    errorSpy.mockRestore();
+  });
+
+  it("refresh-read-failure-stays-transient: a failing vault read naks, never terms, and emits no decrypt-failure result", async () => {
+    let failReads = false;
+    const provider = new MessageKeyProvider(async () => {
+      if (failReads) throw new Error("vault read unavailable");
+      return { generation: 7, generations: { "7": "test-partb-material" } };
+    });
+    await provider.refresh();
+    setMessageKeyProvider(provider);
+    failReads = true;
+
+    const foreignKey = deriveMessageKey(MESSAGE_KEY_PART_A, "foreign-partb-material", 37);
+    const wire = sealEnvelope(foreignKey, 37, { durable_secret: "undecryptable-poison" }, {});
+    const outer = natsHeaders();
+    outer.set("x-job-schedule-subject", "jobs.schedule.job.poison-schedule");
+    const msg = fakeJsMsg(new TextEncoder().encode(wire), outer);
+    endlessAfterFirst(msg);
+    const handler = vi.fn(async () => {});
+
+    await NatsClient.getConnection();
+    const handle = await NatsClient.jetstreamSubscribe({
+      stream: "SVC",
+      durable: "svc-durable",
+      filterSubject: "durable.subject",
+      handler,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await handle.close();
+
+    // Unproven state — redelivery is still the correct outcome: nak, never
+    // term, and above all no failure result, because a later healthy read
+    // could still heal this message and a false terminal row would be a lie.
+    expect(handler).not.toHaveBeenCalled();
+    expect(msg.nak).toHaveBeenCalledTimes(1);
+    expect(msg.term).not.toHaveBeenCalled();
+    expect(msg.ack).not.toHaveBeenCalled();
+    const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
+    expect(resultPublishes).toHaveLength(0);
   });
 });
 

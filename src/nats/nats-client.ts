@@ -5,7 +5,8 @@ import type { JetStreamClient, JetStreamManager, JsMsg } from "@nats-io/jetstrea
 import { context, propagation, trace, SpanKind, SpanStatusCode } from "@opentelemetry/api";
 import { logger } from "../lifecycle/logger.js";
 import { extJsonStringify } from "../json/ext-json.js";
-import { MessageIntegrityViolationError, MessagePlaintextRejectedError } from "./message-envelope.js";
+import { MessageIntegrityViolationError, MessageKeyUnknownError, MessagePlaintextRejectedError } from "./message-envelope.js";
+import { getMessageKeyProvider } from "./message-key-provider.js";
 import {
   decodeInboundMessage,
   encodeOutboundMessage,
@@ -548,9 +549,78 @@ export class NatsClient {
         let dedupeAcquired = false;
         try {
           let inbound: InboundMessagePayload<T>;
-          try {
-            inbound = decodeInboundMessage<T>(m.data, m.headers);
-          } catch (decryptError) {
+          // Unknown-generation decode loop — a missing key is NOT proof of
+          // poison on first failure: the reactive self-heal is debounced
+          // fire-and-forget, so a rotation-hint loss or boot race would
+          // false-terminal honest traffic. Exactly ONE foreground vault
+          // refresh + ONE decode retry separate the two realities:
+          //   - retry decodes          → stale cache, normal path resumes;
+          //   - retry still misses on a ready vault → PROVEN terminal
+          //     (foreign/cross-env or trimmed generation — redelivery can
+          //     never heal it) → precise wire result + term();
+          //   - vault read throws / vault not ready → UNPROVEN — rethrow
+          //     into the outer transient nak, never term, never a failure
+          //     result (a later healthy read may still heal the message
+          //     and a false terminal row would be a lie).
+          // The loop re-enters the SAME classification on the retry decode:
+          // a generation healed by the refresh may still reveal an
+          // integrity violation, which must keep its terminal security
+          // semantics instead of falling into the transient path.
+          let keyRefreshAttempted = false;
+          for (;;) {
+            try {
+              inbound = decodeInboundMessage<T>(m.data, m.headers);
+              break;
+            } catch (decryptError) {
+            if (decryptError instanceof MessageKeyUnknownError) {
+              if (!keyRefreshAttempted) {
+                keyRefreshAttempted = true;
+                // The provider cannot be null in practice — decodeInbound
+                // would have failed earlier with PROVIDER_UNAVAILABLE —
+                // but if it is, the failure stays transient by rethrow.
+                const provider = getMessageKeyProvider();
+                if (!provider) throw decryptError;
+                // ONE foreground truth read. If the vault read itself
+                // throws, the exception propagates into the outer catch:
+                // unproven state is a transient nak, never a term.
+                await provider.refresh();
+                if (!provider.ready()) throw decryptError;
+                continue;
+              }
+              const provider = getMessageKeyProvider();
+              if (provider?.ready()) {
+                // Terminal proof complete: a ready vault was just re-read
+                // in the foreground and still lacks the generation.
+                // Metadata-only security evidence FIRST — the term()+return
+                // bypasses the outer error logger, same invariant as the
+                // plaintext/integrity path below.
+                span.recordException(decryptError);
+                span.setStatus({ code: SpanStatusCode.ERROR });
+                logger.error("NATS terminal message rejection — terminating without delivery", {
+                  tags: ["nats", "security"],
+                  security_event: "nats_message_key_generation_unknown",
+                  subject,
+                  stream: opts.stream,
+                  durable: opts.durable,
+                  stream_sequence: m.seq,
+                  key_generation: peekEnvelopeGeneration(m.data),
+                  error_code: "MESSAGE_KEY_GENERATION_UNKNOWN",
+                });
+                await publishJobResultMessage(subject, m.headers, {
+                  status: "failed",
+                  error_code: "MESSAGE_KEY_GENERATION_UNKNOWN",
+                  error_detail: decryptError.message,
+                  fire_seq: m.seq,
+                });
+                // term() — redelivery stops here. The stream message is
+                // NOT deleted: it stays as forensic evidence.
+                m.term();
+                return;
+              }
+              // The vault became incomplete/unavailable between refresh
+              // and retry — unproven, redelivery is still correct.
+              throw decryptError;
+            }
             if (decryptError instanceof MessageIntegrityViolationError || decryptError instanceof MessagePlaintextRejectedError) {
               // Security evidence FIRST, before anything else: the term()+return
               // below bypasses the outer error logger, so without this log a
@@ -585,6 +655,7 @@ export class NatsClient {
               fire_seq: m.seq,
             });
             throw decryptError;
+            }
           }
           let authUser: AuthUser | undefined;
           if (opts.verify) {
