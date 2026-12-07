@@ -460,6 +460,22 @@ export class NatsClient {
    * it above the handler's worst case), `maxAckPending` caps in-flight
    * messages (concurrency), `maxDeliver` bounds retries.
    *
+   * Consumer config convergence — when the durable already exists its
+   * live config is reconciled IN PLACE with the declaration (JetStream
+   * freezes creation-time config otherwise): `filterSubject` always, and
+   * each of `ackWaitMs`/`maxDeliver`/`maxAckPending` only when declared
+   * (undeclared fields carry no opinion and are never touched). The
+   * consumer is never deleted/recreated — that would replay the entire
+   * stream history. Convergence failure is logged and never boot-fatal.
+   *
+   * Delivery exhaustion — with `maxDeliver` declared, a handler/decode
+   * failure on the LAST delivery (deliveryCount >= maxDeliver) is
+   * terminal-by-budget: the server would never redeliver, so instead of
+   * a meaningless `nak()` the message is `term()`inated with a governed
+   * `MESSAGE_DELIVERY_EXHAUSTED` failure result (one single result per
+   * fire) and metadata-only evidence. Below the budget, failure semantics
+   * are unchanged (`nak(5000)` transient redelivery).
+   *
    * @returns A handle whose `close()` stops the fetch loop.
    */
   static async jetstreamSubscribe<T = unknown>(opts: {
@@ -520,8 +536,80 @@ export class NatsClient {
         break;
       } catch (error) {
         const errCode = apiErrCode(error);
-        // 10014/10148 = consumer name already in use — already ensured.
-        if (errCode === 10014 || errCode === 10148) break;
+        // 10014/10148 = consumer name already in use. "Exists" is NOT "as
+        // declared": the server freezes creation-time config and add()
+        // never updates an existing durable, so without reconciliation the
+        // live consumer drifts forever from the code's declaration — this
+        // is exactly how `maxDeliver: 5` stayed dormant for months while
+        // the live durable kept max_deliver=-1. Converge IN PLACE only:
+        // delete+recreate is never acceptable because a fresh durable
+        // replays the entire stream history (proven empirically), while
+        // consumers.update preserves ack floor, term state and pending.
+        if (errCode === 10014 || errCode === 10148) {
+          try {
+            const info = await jsm.consumers.info(opts.stream, opts.durable);
+            const live = info.config;
+            // Undeclared fields carry no opinion and are never touched —
+            // otherwise two call sites with different intents would
+            // oscillate the shared config on every boot.
+            const delta: { filter_subject?: string; ack_wait?: number; max_deliver?: number; max_ack_pending?: number } = {};
+            const previous: Record<string, unknown> = {};
+            if (live.filter_subject !== opts.filterSubject) {
+              delta.filter_subject = opts.filterSubject;
+              previous.filter_subject = live.filter_subject;
+            }
+            if (opts.consumer?.ackWaitMs !== undefined) {
+              const desired = opts.consumer.ackWaitMs * 1e6;
+              if (live.ack_wait !== desired) {
+                delta.ack_wait = desired;
+                previous.ack_wait = live.ack_wait;
+              }
+            }
+            if (opts.consumer?.maxDeliver !== undefined && (live.max_deliver ?? -1) !== opts.consumer.maxDeliver) {
+              delta.max_deliver = opts.consumer.maxDeliver;
+              previous.max_deliver = live.max_deliver ?? -1;
+            }
+            if (opts.consumer?.maxAckPending !== undefined && live.max_ack_pending !== opts.consumer.maxAckPending) {
+              delta.max_ack_pending = opts.consumer.maxAckPending;
+              previous.max_ack_pending = live.max_ack_pending;
+            }
+            if (Object.keys(delta).length > 0) {
+              await jsm.consumers.update(opts.stream, opts.durable, delta);
+              const verify = await jsm.consumers.info(opts.stream, opts.durable);
+              const reconverged = Object.entries(delta).every(
+                ([key, value]) => (verify.config as unknown as Record<string, unknown>)[key] === value,
+              );
+              if (reconverged) {
+                logger.info(`JetStream consumer config converged on ${opts.stream}/${opts.durable}`, {
+                  tags: ["nats"],
+                  stream: opts.stream,
+                  durable: opts.durable,
+                  previous,
+                  applied: delta,
+                });
+              } else {
+                logger.error(`JetStream consumer config convergence verification failed on ${opts.stream}/${opts.durable} — continuing with live config`, {
+                  tags: ["nats"],
+                  stream: opts.stream,
+                  durable: opts.durable,
+                  delta_keys: Object.keys(delta),
+                });
+              }
+            }
+          } catch (convergenceError) {
+            // Convergence is best-effort, never boot-fatal: a consumer
+            // running with stale config is still functional, and the error
+            // surface here makes the drift visible instead of silent.
+            logger.error(`JetStream consumer config convergence failed on ${opts.stream}/${opts.durable} — continuing with live config`, {
+              tags: ["nats"],
+              stream: opts.stream,
+              durable: opts.durable,
+              err_code: apiErrCode(convergenceError),
+              error: convergenceError,
+            });
+          }
+          break;
+        }
         if (errCode === 10059) {
           logger.warn(`JetStream stream "${opts.stream}" not found — retrying in 5s`, { tags: ["nats"], attempt });
           await new Promise((r) => setTimeout(r, 5000));
@@ -744,15 +832,23 @@ export class NatsClient {
               authUser,
             });
           } catch (handlerError) {
-            await publishJobResultMessage(subject, m.headers, {
-              status: "failed",
-              error_code: "HANDLER_ERROR",
-              error_detail:
-                handlerError instanceof Error ? handlerError.message : String(handlerError),
-              fire_seq: m.seq,
-              duration_ms: Math.round(performance.now() - t0),
-            });
-            if (opts.isTerminal?.(handlerError) === true) {
+            const terminal = opts.isTerminal?.(handlerError) === true;
+            const exhausted =
+              opts.consumer?.maxDeliver !== undefined && m.info.deliveryCount >= opts.consumer.maxDeliver;
+            // Exhausted-and-not-terminal publishes NOTHING here: the outer
+            // catch owns the single MESSAGE_DELIVERY_EXHAUSTED result —
+            // two results for one fire would double-publish the failure.
+            if (terminal || !exhausted) {
+              await publishJobResultMessage(subject, m.headers, {
+                status: "failed",
+                error_code: "HANDLER_ERROR",
+                error_detail:
+                  handlerError instanceof Error ? handlerError.message : String(handlerError),
+                fire_seq: m.seq,
+                duration_ms: Math.round(performance.now() - t0),
+              });
+            }
+            if (terminal) {
               // Poison message — redelivery can never succeed, so terminate
               // instead of nak-looping. The lease is released: nothing will
               // ever reprocess this key, and DONE must not be written (the
@@ -798,8 +894,38 @@ export class NatsClient {
           }
           span.recordException(error as Error);
           span.setStatus({ code: SpanStatusCode.ERROR });
-          logger.error(`Error processing JetStream message on "${subject}"`, { tags: ["nats"], error: error });
-          m.nak(5000);
+          // Delivery-budget exhaustion: with maxDeliver declared, at the
+          // last delivery a nak() is semantically empty — the server will
+          // never redeliver, so the message would die silently (proven
+          // empirically: num_pending=0, num_ack_pending=0, no log, no row).
+          // Terminate VISIBLY instead: metadata-only evidence + one
+          // governed failure result. The wire code states the exhaustion
+          // fact, not the underlying error class — an unproven decrypt or
+          // infrastructure failure is never re-labelled as poison.
+          const exhausted =
+            opts.consumer?.maxDeliver !== undefined && m.info.deliveryCount >= opts.consumer.maxDeliver;
+          if (exhausted) {
+            logger.error(`NATS delivery exhaustion — terminating without redelivery on "${subject}"`, {
+              tags: ["nats"],
+              event: "nats_delivery_exhausted",
+              subject,
+              stream: opts.stream,
+              durable: opts.durable,
+              stream_sequence: m.seq,
+              delivery_count: m.info.deliveryCount,
+              error_name: error instanceof Error ? error.name : "unknown",
+            });
+            await publishJobResultMessage(subject, m.headers, {
+              status: "failed",
+              error_code: "MESSAGE_DELIVERY_EXHAUSTED",
+              error_detail: `MESSAGE_DELIVERY_EXHAUSTED: delivery budget exhausted after ${m.info.deliveryCount} deliveries — last error: ${error instanceof Error ? error.message : String(error)}`,
+              fire_seq: m.seq,
+            });
+            m.term();
+          } else {
+            logger.error(`Error processing JetStream message on "${subject}"`, { tags: ["nats"], error: error });
+            m.nak(5000);
+          }
         } finally {
           span.end();
         }

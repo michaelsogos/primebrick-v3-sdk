@@ -497,6 +497,22 @@ convention as NatsRouteVerify:
 it above the handler's worst case), `maxAckPending` caps in-flight
 messages (concurrency), `maxDeliver` bounds retries.
 
+Consumer config convergence — when the durable already exists its
+live config is reconciled IN PLACE with the declaration (JetStream
+freezes creation-time config otherwise): `filterSubject` always, and
+each of `ackWaitMs`/`maxDeliver`/`maxAckPending` only when declared
+(undeclared fields carry no opinion and are never touched). The
+consumer is never deleted/recreated — that would replay the entire
+stream history. Convergence failure is logged and never boot-fatal.
+
+Delivery exhaustion — with `maxDeliver` declared, a handler/decode
+failure on the LAST delivery (deliveryCount &#62;= maxDeliver) is
+terminal-by-budget: the server would never redeliver, so instead of
+a meaningless `nak()` the message is `term()`inated with a governed
+`MESSAGE_DELIVERY_EXHAUSTED` failure result (one single result per
+fire) and metadata-only evidence. Below the budget, failure semantics
+are unchanged (`nak(5000)` transient redelivery).
+
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | opts | `{ stream: string; durable: string; filterSubject: string; consumer: { batch: number; fetchExpiresMs: number; ackWaitMs: number; maxDeliver: number; maxAckPending: number }; verify: (msg: { subject: string; headers: MsgHdrs }) => Promise<AuthUser \| null \| undefined>; isTerminal: (error: unknown) => boolean; handler: (data: T, msg: { subject: string; headers: MsgHdrs; info: { redeliveryCount: number; streamSequence: number }; authUser: AuthUser }) => Promise<unknown> }` |  |

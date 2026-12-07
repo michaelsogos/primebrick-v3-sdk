@@ -117572,9 +117572,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-							"line": 140,
+							"line": 141,
 							"character": 15,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L140"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L141"
 						}
 					],
 					"signatures": [
@@ -117587,9 +117587,9 @@
 							"sources": [
 								{
 									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-									"line": 140,
+									"line": 141,
 									"character": 15,
-									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L140"
+									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L141"
 								}
 							],
 							"parameters": [
@@ -117643,9 +117643,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-							"line": 181,
+							"line": 182,
 							"character": 9,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L181"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L182"
 						}
 					],
 					"signatures": [
@@ -117658,9 +117658,9 @@
 							"sources": [
 								{
 									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-									"line": 181,
+									"line": 182,
 									"character": 9,
-									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L181"
+									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L182"
 								}
 							],
 							"type": {
@@ -117687,9 +117687,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-							"line": 188,
+							"line": 189,
 							"character": 15,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L188"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L189"
 						}
 					],
 					"signatures": [
@@ -117702,9 +117702,9 @@
 							"sources": [
 								{
 									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-									"line": 188,
+									"line": 189,
 									"character": 15,
-									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L188"
+									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L189"
 								}
 							],
 							"type": {
@@ -117743,9 +117743,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-							"line": 196,
+							"line": 197,
 							"character": 9,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L196"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L197"
 						}
 					],
 					"signatures": [
@@ -117766,9 +117766,9 @@
 							"sources": [
 								{
 									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-									"line": 196,
+									"line": 197,
 									"character": 9,
-									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L196"
+									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L197"
 								}
 							],
 							"type": {
@@ -117789,9 +117789,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-							"line": 204,
+							"line": 205,
 							"character": 9,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L204"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L205"
 						}
 					],
 					"signatures": [
@@ -117812,9 +117812,9 @@
 							"sources": [
 								{
 									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-									"line": 204,
+									"line": 205,
 									"character": 9,
-									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L204"
+									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L205"
 								}
 							],
 							"type": {
@@ -117844,9 +117844,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-							"line": 212,
+							"line": 213,
 							"character": 9,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L212"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L213"
 						}
 					],
 					"signatures": [
@@ -117867,9 +117867,9 @@
 							"sources": [
 								{
 									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-									"line": 212,
+									"line": 213,
 									"character": 9,
-									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L212"
+									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L213"
 								}
 							],
 							"type": {
@@ -117899,9 +117899,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-							"line": 216,
+							"line": 217,
 							"character": 15,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L216"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L217"
 						}
 					],
 					"signatures": [
@@ -117914,9 +117914,9 @@
 							"sources": [
 								{
 									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-									"line": 216,
+									"line": 217,
 									"character": 15,
-									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L216"
+									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L217"
 								}
 							],
 							"type": {
@@ -117949,9 +117949,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-							"line": 248,
+							"line": 249,
 							"character": 15,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L248"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L249"
 						}
 					],
 					"signatures": [
@@ -117988,9 +117988,9 @@
 							"sources": [
 								{
 									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-									"line": 248,
+									"line": 249,
 									"character": 15,
-									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L248"
+									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L249"
 								}
 							],
 							"parameters": [
@@ -118100,9 +118100,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-							"line": 278,
+							"line": 279,
 							"character": 15,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L278"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L279"
 						}
 					],
 					"signatures": [
@@ -118142,9 +118142,9 @@
 							"sources": [
 								{
 									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-									"line": 278,
+									"line": 279,
 									"character": 15,
-									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L278"
+									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L279"
 								}
 							],
 							"typeParameters": [
@@ -118291,9 +118291,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 281,
+															"line": 282,
 															"character": 13,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L281"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L282"
 														}
 													],
 													"type": {
@@ -118350,9 +118350,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-							"line": 356,
+							"line": 357,
 							"character": 15,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L356"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L357"
 						}
 					],
 					"signatures": [
@@ -118389,9 +118389,9 @@
 							"sources": [
 								{
 									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-									"line": 356,
+									"line": 357,
 									"character": 15,
-									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L356"
+									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L357"
 								}
 							],
 							"parameters": [
@@ -118480,9 +118480,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 360,
+															"line": 361,
 															"character": 6,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L360"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L361"
 														}
 													],
 													"type": {
@@ -118517,9 +118517,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 361,
+															"line": 362,
 															"character": 6,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L361"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L362"
 														}
 													],
 													"type": {
@@ -118550,9 +118550,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 363,
+															"line": 364,
 															"character": 6,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L363"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L364"
 														}
 													],
 													"type": {
@@ -118583,9 +118583,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 365,
+															"line": 366,
 															"character": 6,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L365"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L366"
 														}
 													],
 													"type": {
@@ -118612,9 +118612,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 367,
+															"line": 368,
 															"character": 6,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L367"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L368"
 														}
 													],
 													"type": {
@@ -118650,9 +118650,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 371,
+															"line": 372,
 															"character": 6,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L371"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L372"
 														}
 													],
 													"type": {
@@ -118717,9 +118717,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-							"line": 427,
+							"line": 428,
 							"character": 15,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L427"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L428"
 						}
 					],
 					"signatures": [
@@ -118759,9 +118759,9 @@
 							"sources": [
 								{
 									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-									"line": 427,
+									"line": 428,
 									"character": 15,
-									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L427"
+									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L428"
 								}
 							],
 							"parameters": [
@@ -118847,9 +118847,9 @@
 					"sources": [
 						{
 							"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-							"line": 464,
+							"line": 481,
 							"character": 15,
-							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L464"
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L481"
 						}
 					],
 					"signatures": [
@@ -118975,7 +118975,79 @@
 									},
 									{
 										"kind": "text",
-										"text": " bounds retries."
+										"text": " bounds retries.\n\nConsumer config convergence — when the durable already exists its\nlive config is reconciled IN PLACE with the declaration (JetStream\nfreezes creation-time config otherwise): "
+									},
+									{
+										"kind": "code",
+										"text": "`filterSubject`"
+									},
+									{
+										"kind": "text",
+										"text": " always, and\neach of "
+									},
+									{
+										"kind": "code",
+										"text": "`ackWaitMs`"
+									},
+									{
+										"kind": "text",
+										"text": "/"
+									},
+									{
+										"kind": "code",
+										"text": "`maxDeliver`"
+									},
+									{
+										"kind": "text",
+										"text": "/"
+									},
+									{
+										"kind": "code",
+										"text": "`maxAckPending`"
+									},
+									{
+										"kind": "text",
+										"text": " only when declared\n(undeclared fields carry no opinion and are never touched). The\nconsumer is never deleted/recreated — that would replay the entire\nstream history. Convergence failure is logged and never boot-fatal.\n\nDelivery exhaustion — with "
+									},
+									{
+										"kind": "code",
+										"text": "`maxDeliver`"
+									},
+									{
+										"kind": "text",
+										"text": " declared, a handler/decode\nfailure on the LAST delivery (deliveryCount >= maxDeliver) is\nterminal-by-budget: the server would never redeliver, so instead of\na meaningless "
+									},
+									{
+										"kind": "code",
+										"text": "`nak()`"
+									},
+									{
+										"kind": "text",
+										"text": " the message is "
+									},
+									{
+										"kind": "code",
+										"text": "`term()`"
+									},
+									{
+										"kind": "text",
+										"text": "inated with a governed\n"
+									},
+									{
+										"kind": "code",
+										"text": "`MESSAGE_DELIVERY_EXHAUSTED`"
+									},
+									{
+										"kind": "text",
+										"text": " failure result (one single result per\nfire) and metadata-only evidence. Below the budget, failure semantics\nare unchanged ("
+									},
+									{
+										"kind": "code",
+										"text": "`nak(5000)`"
+									},
+									{
+										"kind": "text",
+										"text": " transient redelivery)."
 									}
 								],
 								"blockTags": [
@@ -119001,9 +119073,9 @@
 							"sources": [
 								{
 									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-									"line": 464,
+									"line": 481,
 									"character": 15,
-									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L464"
+									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L481"
 								}
 							],
 							"typeParameters": [
@@ -119044,9 +119116,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 465,
+															"line": 482,
 															"character": 4,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L465"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L482"
 														}
 													],
 													"type": {
@@ -119063,9 +119135,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 466,
+															"line": 483,
 															"character": 4,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L466"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L483"
 														}
 													],
 													"type": {
@@ -119082,9 +119154,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 467,
+															"line": 484,
 															"character": 4,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L467"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L484"
 														}
 													],
 													"type": {
@@ -119103,9 +119175,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 468,
+															"line": 485,
 															"character": 4,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L468"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L485"
 														}
 													],
 													"type": {
@@ -119128,9 +119200,9 @@
 																	"sources": [
 																		{
 																			"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																			"line": 469,
+																			"line": 486,
 																			"character": 6,
-																			"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L469"
+																			"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L486"
 																		}
 																	],
 																	"type": {
@@ -119149,9 +119221,9 @@
 																	"sources": [
 																		{
 																			"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																			"line": 470,
+																			"line": 487,
 																			"character": 6,
-																			"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L470"
+																			"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L487"
 																		}
 																	],
 																	"type": {
@@ -119170,9 +119242,9 @@
 																	"sources": [
 																		{
 																			"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																			"line": 471,
+																			"line": 488,
 																			"character": 6,
-																			"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L471"
+																			"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L488"
 																		}
 																	],
 																	"type": {
@@ -119191,9 +119263,9 @@
 																	"sources": [
 																		{
 																			"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																			"line": 472,
+																			"line": 489,
 																			"character": 6,
-																			"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L472"
+																			"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L489"
 																		}
 																	],
 																	"type": {
@@ -119212,9 +119284,9 @@
 																	"sources": [
 																		{
 																			"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																			"line": 473,
+																			"line": 490,
 																			"character": 6,
-																			"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L473"
+																			"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L490"
 																		}
 																	],
 																	"type": {
@@ -119249,9 +119321,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 475,
+															"line": 492,
 															"character": 4,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L475"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L492"
 														}
 													],
 													"type": {
@@ -119296,9 +119368,9 @@
 																							"sources": [
 																								{
 																									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																									"line": 476,
+																									"line": 493,
 																									"character": 6,
-																									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L476"
+																									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L493"
 																								}
 																							],
 																							"type": {
@@ -119317,9 +119389,9 @@
 																							"sources": [
 																								{
 																									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																									"line": 477,
+																									"line": 494,
 																									"character": 6,
-																									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L477"
+																									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L494"
 																								}
 																							],
 																							"type": {
@@ -119418,9 +119490,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 487,
+															"line": 504,
 															"character": 4,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L487"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L504"
 														}
 													],
 													"type": {
@@ -119469,9 +119541,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 488,
+															"line": 505,
 															"character": 4,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L488"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L505"
 														}
 													],
 													"type": {
@@ -119528,9 +119600,9 @@
 																							"sources": [
 																								{
 																									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																									"line": 491,
+																									"line": 508,
 																									"character": 8,
-																									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L491"
+																									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L508"
 																								}
 																							],
 																							"type": {
@@ -119549,9 +119621,9 @@
 																							"sources": [
 																								{
 																									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																									"line": 492,
+																									"line": 509,
 																									"character": 8,
-																									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L492"
+																									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L509"
 																								}
 																							],
 																							"type": {
@@ -119574,9 +119646,9 @@
 																							"sources": [
 																								{
 																									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																									"line": 493,
+																									"line": 510,
 																									"character": 8,
-																									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L493"
+																									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L510"
 																								}
 																							],
 																							"type": {
@@ -119597,9 +119669,9 @@
 																											"sources": [
 																												{
 																													"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																													"line": 493,
+																													"line": 510,
 																													"character": 16,
-																													"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L493"
+																													"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L510"
 																												}
 																											],
 																											"type": {
@@ -119616,9 +119688,9 @@
 																											"sources": [
 																												{
 																													"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																													"line": 493,
+																													"line": 510,
 																													"character": 41,
-																													"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L493"
+																													"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L510"
 																												}
 																											],
 																											"type": {
@@ -119650,9 +119722,9 @@
 																							"sources": [
 																								{
 																									"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																									"line": 494,
+																									"line": 511,
 																									"character": 8,
-																									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L494"
+																									"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L511"
 																								}
 																							],
 																							"type": {
@@ -119744,9 +119816,9 @@
 													"sources": [
 														{
 															"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-															"line": 497,
+															"line": 514,
 															"character": 16,
-															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L497"
+															"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L514"
 														}
 													],
 													"signatures": [
@@ -119759,9 +119831,9 @@
 															"sources": [
 																{
 																	"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-																	"line": 497,
+																	"line": 514,
 																	"character": 16,
-																	"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L497"
+																	"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L514"
 																}
 															],
 															"type": {
@@ -119852,9 +119924,9 @@
 			"sources": [
 				{
 					"fileName": "primebrick-v3-sdk/src/nats/nats-client.ts",
-					"line": 132,
+					"line": 133,
 					"character": 13,
-					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L132"
+					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/nats/nats-client.ts#L133"
 				}
 			]
 		},

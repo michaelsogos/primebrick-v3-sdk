@@ -8,10 +8,13 @@ const mocks = vi.hoisted(() => {
   const mockClose = vi.fn(async () => {});
   const mockJsPublish = vi.fn(async () => ({ seq: 42 }));
   const mockConsumersAdd = vi.fn(async () => ({}));
+  const mockConsumersInfo = vi.fn(async () => ({ config: {} }));
+  const mockConsumersUpdate = vi.fn(async () => ({}));
+  const mockConsumersDelete = vi.fn(async () => true);
   const mockConsumerFetch = vi.fn();
   const mockConsumersGet = vi.fn(async () => ({ fetch: mockConsumerFetch }));
   const mockJetstream = vi.fn(() => ({ publish: mockJsPublish, consumers: { get: mockConsumersGet } }));
-  const mockJetstreamManager = vi.fn(async () => ({ consumers: { add: mockConsumersAdd } }));
+  const mockJetstreamManager = vi.fn(async () => ({ consumers: { add: mockConsumersAdd, info: mockConsumersInfo, update: mockConsumersUpdate, delete: mockConsumersDelete } }));
   const mockRequest = vi.fn(async () => ({ data: new Uint8Array(0) }));
   const nc = {
     close: mockClose,
@@ -21,7 +24,7 @@ const mocks = vi.hoisted(() => {
     request: mockRequest,
   };
   const mockConnect = vi.fn(async () => nc);
-  return { mockPublish, mockSubscribe, mockClose, mockJsPublish, mockConsumersAdd, mockConsumerFetch, mockConsumersGet, mockJetstream, mockJetstreamManager, mockRequest, mockConnect, nc };
+  return { mockPublish, mockSubscribe, mockClose, mockJsPublish, mockConsumersAdd, mockConsumersInfo, mockConsumersUpdate, mockConsumersDelete, mockConsumerFetch, mockConsumersGet, mockJetstream, mockJetstreamManager, mockRequest, mockConnect, nc };
 });
 
 vi.mock("@nats-io/transport-node", () => ({
@@ -538,6 +541,230 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     expect(msg.ack).not.toHaveBeenCalled();
     const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
     expect(resultPublishes).toHaveLength(0);
+  });
+});
+
+describe("NatsClient.jetstreamSubscribe consumer convergence", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setMessageKeyProvider(null);
+    resetAuthConfigForTest();
+    mocks.mockConsumerFetch.mockReset();
+    mocks.mockConsumersAdd.mockReset();
+    mocks.mockConsumersInfo.mockReset();
+    mocks.mockConsumersUpdate.mockReset();
+    mocks.mockConsumersDelete.mockReset();
+    mocks.mockConsumersAdd.mockResolvedValue({});
+    NatsClient.close();
+  });
+
+  function fakeJsMsg(data: Uint8Array, hdrs?: ReturnType<typeof natsHeaders>, deliveryCount = 1) {
+    return {
+      subject: "durable.subject",
+      data,
+      headers: hdrs,
+      seq: 77,
+      info: { deliveryCount },
+      working: vi.fn(),
+      ack: vi.fn(),
+      nak: vi.fn(),
+      term: vi.fn(),
+    };
+  }
+
+  function endlessAfterFirst(first: ReturnType<typeof fakeJsMsg>) {
+    mocks.mockConsumerFetch
+      .mockImplementationOnce(async () => ({
+        async *[Symbol.asyncIterator]() { yield first; },
+      }))
+      .mockImplementation(async () => new Promise(() => {}));
+  }
+
+  function alreadyExists() {
+    mocks.mockConsumersAdd.mockRejectedValue({ api_error: { err_code: 10148 }, message: "consumer already exists" });
+  }
+
+  async function sealedJobMsg(deliveryCount: number) {
+    const provider = await readyProvider();
+    setMessageKeyProvider(provider);
+    const current = provider.currentKey();
+    expect(current).not.toBeNull();
+    const wire = sealEnvelope(current!.key, current!.generation, { job_secret: "convergence-test" }, {});
+    const outer = natsHeaders();
+    outer.set("x-job-schedule-subject", "jobs.schedule.job.exhaustion-schedule");
+    const msg = fakeJsMsg(new TextEncoder().encode(wire), outer, deliveryCount);
+    endlessAfterFirst(msg);
+    return { msg, provider };
+  }
+
+  it("config-drift-is-converged: existing durable with drifted max_deliver is updated in place — never deleted", async () => {
+    alreadyExists();
+    mocks.mockConsumersInfo.mockResolvedValue({
+      config: { filter_subject: "durable.subject", max_deliver: -1, ack_wait: 30e9, max_ack_pending: 1000 },
+    } as never);
+    await NatsClient.getConnection();
+    const handle = await NatsClient.jetstreamSubscribe({
+      stream: "SVC",
+      durable: "svc-durable",
+      filterSubject: "durable.subject",
+      consumer: { maxDeliver: 5 },
+      handler: vi.fn(async () => {}),
+    });
+    await handle.close();
+    expect(mocks.mockConsumersInfo).toHaveBeenCalledWith("SVC", "svc-durable");
+    expect(mocks.mockConsumersUpdate).toHaveBeenCalledTimes(1);
+    expect(mocks.mockConsumersUpdate).toHaveBeenCalledWith("SVC", "svc-durable", { max_deliver: 5 });
+    expect(mocks.mockConsumersDelete).not.toHaveBeenCalled();
+  });
+
+  it("in-config-consumer-not-touched: live config already matching the declaration converges nothing (idempotent reboot)", async () => {
+    alreadyExists();
+    mocks.mockConsumersInfo.mockResolvedValue({
+      config: { filter_subject: "durable.subject", max_deliver: 5, ack_wait: 30e9, max_ack_pending: 1000 },
+    } as never);
+    await NatsClient.getConnection();
+    const handle = await NatsClient.jetstreamSubscribe({
+      stream: "SVC",
+      durable: "svc-durable",
+      filterSubject: "durable.subject",
+      consumer: { maxDeliver: 5 },
+      handler: vi.fn(async () => {}),
+    });
+    await handle.close();
+    expect(mocks.mockConsumersUpdate).not.toHaveBeenCalled();
+    expect(mocks.mockConsumersDelete).not.toHaveBeenCalled();
+  });
+
+  it("undeclared-fields-not-converged: a field the call site does not declare is never part of the delta", async () => {
+    alreadyExists();
+    mocks.mockConsumersInfo.mockResolvedValue({
+      config: { filter_subject: "durable.subject", max_deliver: -1, max_ack_pending: 500 },
+    } as never);
+    await NatsClient.getConnection();
+    const handle = await NatsClient.jetstreamSubscribe({
+      stream: "SVC",
+      durable: "svc-durable",
+      filterSubject: "durable.subject",
+      consumer: { maxDeliver: 5 },
+      handler: vi.fn(async () => {}),
+    });
+    await handle.close();
+    expect(mocks.mockConsumersUpdate).toHaveBeenCalledTimes(1);
+    const delta = mocks.mockConsumersUpdate.mock.calls[0]![2] as Record<string, unknown>;
+    expect(delta).toEqual({ max_deliver: 5 });
+    expect("max_ack_pending" in delta).toBe(false);
+  });
+
+  it("convergence-failure-is-nonfatal: a rejecting update logs the error and the subscription is still established", async () => {
+    alreadyExists();
+    mocks.mockConsumersInfo.mockResolvedValue({
+      config: { filter_subject: "durable.subject", max_deliver: -1 },
+    } as never);
+    mocks.mockConsumersUpdate.mockRejectedValue(new Error("update rejected by server"));
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    await NatsClient.getConnection();
+    const handle = await NatsClient.jetstreamSubscribe({
+      stream: "SVC",
+      durable: "svc-durable",
+      filterSubject: "durable.subject",
+      consumer: { maxDeliver: 5 },
+      handler: vi.fn(async () => {}),
+    });
+    await handle.close();
+    // Subscription established despite the failure — the consumer fetch loop started.
+    expect(mocks.mockConsumersGet).toHaveBeenCalledWith("SVC", "svc-durable");
+    const convergenceErrors = errorSpy.mock.calls.filter(
+      ([entry]) => typeof entry === "string" && entry.includes("convergence"),
+    );
+    expect(convergenceErrors).toHaveLength(1);
+    expect(mocks.mockConsumersDelete).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it("last-delivery-throw-is-terminal: handler error at the delivery budget exhausts visibly — term, single EXHAUSTED result, no nak", async () => {
+    const { msg, provider } = await sealedJobMsg(5);
+    const handler = vi.fn(async () => { throw new Error("deterministic boom"); });
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    await NatsClient.getConnection();
+    const handle = await NatsClient.jetstreamSubscribe({
+      stream: "SVC",
+      durable: "svc-durable",
+      filterSubject: "durable.subject",
+      consumer: { maxDeliver: 5 },
+      handler,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await handle.close();
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(msg.term).toHaveBeenCalledTimes(1);
+    expect(msg.nak).not.toHaveBeenCalled();
+    expect(msg.ack).not.toHaveBeenCalled();
+
+    const exhaustionLogs = errorSpy.mock.calls.filter(
+      ([entry]) => typeof entry === "string" && entry.includes("delivery exhaustion"),
+    );
+    expect(exhaustionLogs).toHaveLength(1);
+    const meta = exhaustionLogs[0]![1] as Record<string, unknown>;
+    expect(meta.stream).toBe("SVC");
+    expect(meta.durable).toBe("svc-durable");
+    expect(meta.stream_sequence).toBe(77);
+    expect(extJsonStringify(meta)).not.toContain("convergence-test");
+
+    // Exactly ONE result — the exhaustion one. A HANDLER_ERROR result on top
+    // would double-publish for a single fire.
+    const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
+    expect(resultPublishes).toHaveLength(1);
+    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
+      provider.keyForGeneration(g),
+    );
+    const resultPayload = opened.payload as Record<string, unknown>;
+    expect(resultPayload.status).toBe("failed");
+    expect(resultPayload.error_code).toBe("MESSAGE_DELIVERY_EXHAUSTED");
+    expect(String(resultPayload.error_detail)).toContain("MESSAGE_DELIVERY_EXHAUSTED");
+    expect(String(resultPayload.error_detail)).toContain("deterministic boom");
+    errorSpy.mockRestore();
+  });
+
+  it("mid-delivery-throw-stays-transient: handler error below the budget naks exactly as today", async () => {
+    const { msg, provider } = await sealedJobMsg(3);
+    const handler = vi.fn(async () => { throw new Error("maybe transient"); });
+    await NatsClient.getConnection();
+    const handle = await NatsClient.jetstreamSubscribe({
+      stream: "SVC",
+      durable: "svc-durable",
+      filterSubject: "durable.subject",
+      consumer: { maxDeliver: 5 },
+      handler,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await handle.close();
+
+    expect(msg.nak).toHaveBeenCalledTimes(1);
+    expect(msg.term).not.toHaveBeenCalled();
+    const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
+    expect(resultPublishes).toHaveLength(1);
+    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
+      provider.keyForGeneration(g),
+    );
+    expect((opened.payload as Record<string, unknown>).error_code).toBe("HANDLER_ERROR");
+  });
+
+  it("no-maxDeliver-declared-no-escalation: without a declared budget, high delivery counts still nak — unlimited semantics preserved", async () => {
+    const { msg } = await sealedJobMsg(9);
+    const handler = vi.fn(async () => { throw new Error("boom"); });
+    await NatsClient.getConnection();
+    const handle = await NatsClient.jetstreamSubscribe({
+      stream: "SVC",
+      durable: "svc-durable",
+      filterSubject: "durable.subject",
+      handler,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await handle.close();
+
+    expect(msg.nak).toHaveBeenCalledTimes(1);
+    expect(msg.term).not.toHaveBeenCalled();
   });
 });
 
