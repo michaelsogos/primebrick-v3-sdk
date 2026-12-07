@@ -90,6 +90,14 @@
  *                   Raw Switch is composite-internal only; sanctioned
  *                   composites go in `allowPaths`. Multi-line import lists
  *                   are caught by the structural pass.
+ *   raw-divider      `<hr>` elements and divider-shaped flat elements
+ *                   (thin `h-px`/`w-px` with a flat `bg-border`-family
+ *                   background) — the ONLY legal divider is the Divider
+ *                   component from @primebrick/ui (enforcement-over-verification:
+ *                   the standard must be unviolatable, not a convention).
+ *                   Legitimate non-divider thin lines (structural spines,
+ *                   interactive handles) carry an explicit standards-exempt
+ *                   with reason — never silent.
  *   button-variant-toolbar
  *                   `variant="soft"` — toolbar action CTAs are solid variants
  *                   only (default/destructive/warning; `outline` for
@@ -202,6 +210,7 @@ type RuleId =
   | "nav-decl-access"
   | "schema-honest-format"
   | "raw-switch"
+  | "raw-divider"
   | "button-variant-toolbar"
   | "docs-wiring"
   | "truncated-sibling"
@@ -336,7 +345,7 @@ const LINE_RULES: Rule[] = [
 // allowPaths/appliesTo come from the per-repo config.
 const GATED_RULE_IDS = new Set<RuleId>([
   "no-console",
-  "dal-access", "layer-repo-import", "raw-switch", "button-variant-toolbar",
+  "dal-access", "layer-repo-import", "raw-switch", "raw-divider", "button-variant-toolbar",
   "panel-layout", "panel-content-scroll", "panel-raw-label",
   "panel-control-id", "panel-select-dropdown", "panel-button-testid",
   "panel-switch", "panel-search-clearable", "panel-raw-input",
@@ -381,6 +390,13 @@ const GATED_LINE_RULES: Rule[] = [
   // "Switch" never matches SwitchField. Multi-line import lists are caught
   // by checkRawSwitch (structural pass below), so no overlap.
   { id: "raw-switch", pattern: /import\s+(?:type\s+)?\{[^}]*\bSwitch\b[^}]*\}\s*from\s*["']@primebrick\/ui["']/, hint: "labelled booleans MUST use SwitchField (switch-first anatomy) — raw Switch is composite-internal only (allowPaths for sanctioned composites)" },
+  // raw-divider — the canonical Divider component is the only legal divider.
+  // Two signatures: raw <hr> elements, and divider-shaped flat elements — a
+  // thin h-px/w-px line painted with a flat bg-border-family background.
+  // Lookbehind excludes max-h-px/min-h-px; variant-prefixed classes still fire.
+  // one entry only — config activation resolves ONE rule object per id, so
+  // the two signatures share a single alternation pattern.
+  { id: "raw-divider", pattern: /<hr[\s/>]|(?<![-\w])[hw]-px\b[^"'`]*\bbg-(?:sidebar-)?border\b|\bbg-(?:sidebar-)?border\b[^"'`]*(?<![-\w])[hw]-px\b/, hint: "illegal divider form — the only legal divider is the Divider component from @primebrick/ui; structural spines/interactive handles carry standards-exempt with reason" },
   { id: "button-variant-toolbar", pattern: /variant\s*=\s*\{?\s*["'`]soft["'`]/, hint: "toolbar action CTAs are solid variants only (default/destructive/warning; `outline` for secondary) — `soft` is reserved for Layout-1 in-card secondary CTAs" },
   // page-scaffold-ownership — the bordered rounded page-body container is
   // mounted ONCE by AppShell for every (app) page (remote chunks render
@@ -1039,7 +1055,11 @@ function parseExempt(line: string, fileLevel = false): { rules: Set<string>; has
   // Rule ids contain hyphens (ext-json) — the reason separator must be the
   // em-dash surrounded by spaces: `// standards-exempt: <ids> — <reason>`.
   const tag = fileLevel ? "standards-exempt-file:" : "standards-exempt:";
-  const m = line.match(new RegExp(`\\/\\/\\s*${tag.replace(":", "\\:")}\\s*([\\w,\\s-]+?)\\s+—\\s*(.+)`));
+  // svelte markup cannot carry `//` comments — the HTML-comment form
+  // `<!-- standards-exempt: <ids> — <reason> -->` is the same tag.
+  // trailing `\s*` before `$` — repo files are CRLF and `split("\n")` leaves
+  // `\r` on every line; an unanchored-tail regex must still reach end-of-line.
+  const m = line.match(new RegExp(`(?:\\/\\/|<!--)\\s*${tag.replace(":", "\\:")}\\s*([\\w,\\s-]+?)\\s+—\\s*(.+?)(?:\\s*-->)?\\s*$`));
   if (!m) {
     if (line.includes(tag)) return { rules: new Set(["__invalid__"]), hasReason: false };
     return null;
