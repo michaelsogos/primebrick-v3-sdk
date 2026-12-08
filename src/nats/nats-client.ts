@@ -38,6 +38,19 @@ import { getRedisClient } from "../cache/redis-client.js";
 const DEDUPE_LEASE_MS = 30_000;
 const DEDUPE_HEARTBEAT_MS = 10_000;
 const DEDUPE_DONE_TTL_MS = 6 * 60 * 60 * 1000;
+
+/** Transport failures that self-classify by code-at-message-head — the
+ *  wire convention every MESSAGE_* error follows. At delivery-budget
+ *  exhaustion, a terminal error provably carrying one of these embeds
+ *  `cause:<CODE>` in the exhaustion detail (GAP-2/D8); anything else is
+ *  unproven and never re-labelled. */
+const TRANSPORT_SELF_CLASSIFYING_CODES = [
+  "MESSAGE_KEY_GENERATION_UNKNOWN",
+  "MESSAGE_KEY_PROVIDER_UNAVAILABLE",
+  "MESSAGE_PLAINTEXT_REJECTED",
+  "MESSAGE_INTEGRITY_VIOLATION",
+  "MESSAGE_DECRYPT_FAILED",
+];
 import type { AuthUser } from "../auth/types.js";
 
 export { msgHeader };
@@ -915,10 +928,20 @@ export class NatsClient {
               delivery_count: m.info.deliveryCount,
               error_name: error instanceof Error ? error.name : "unknown",
             });
+            // GAP-2/D8 cause chain: transport failures self-classify by
+            // code-at-message-head (the wire convention — MESSAGE_* errors
+            // carry their own code). When the terminal error is provably
+            // one of those, embed `cause:<CODE>` so the failure budget
+            // attributes the truthful class (crypto-caused exhaustion must
+            // never misattribute job_fault). An arbitrary handler throw is
+            // NOT proof of anything — never re-labelled, the detail stays
+            // bare (the original design invariant).
+            const rawError = error instanceof Error ? error.message : String(error);
+            const cause = TRANSPORT_SELF_CLASSIFYING_CODES.find((c) => rawError.startsWith(c));
             await publishJobResultMessage(subject, m.headers, {
               status: "failed",
               error_code: "MESSAGE_DELIVERY_EXHAUSTED",
-              error_detail: `MESSAGE_DELIVERY_EXHAUSTED: delivery budget exhausted after ${m.info.deliveryCount} deliveries — last error: ${error instanceof Error ? error.message : String(error)}`,
+              error_detail: `MESSAGE_DELIVERY_EXHAUSTED: delivery budget exhausted after ${m.info.deliveryCount} deliveries${cause ? ` — cause:${cause}` : ""} — last error: ${rawError}`,
               fire_seq: m.seq,
             });
             m.term();

@@ -726,6 +726,62 @@ describe("NatsClient.jetstreamSubscribe consumer convergence", () => {
     errorSpy.mockRestore();
   });
 
+// ─── GAP-2 / D8 (ratified 2026-12-08) — classified cause propagation ────
+// At delivery-budget exhaustion the terminal error is inspected: transport
+// errors self-classify by code-at-message-head (the wire convention). A
+// provable cause embeds `cause:<CODE>` in the detail so the failure budget
+// attributes the truthful class; an unproven error is never re-labelled.
+describe("NatsClient.jetstreamSubscribe delivery-exhaustion cause chain (GAP-2)", () => {
+  it("crypto-caused exhaustion embeds the classified cause — the budget can attribute platform_crypto", async () => {
+    const { msg, provider } = await sealedJobMsg(5);
+    const handler = vi.fn(async () => { throw new Error("MESSAGE_DECRYPT_FAILED: envelope integrity check failed"); });
+    vi.spyOn(logger, "error").mockImplementation(() => {});
+    await NatsClient.getConnection();
+    const handle = await NatsClient.jetstreamSubscribe({
+      stream: "SVC",
+      durable: "svc-durable",
+      filterSubject: "durable.subject",
+      consumer: { maxDeliver: 5 },
+      handler,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await handle.close();
+
+    const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
+    expect(resultPublishes).toHaveLength(1);
+    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
+      provider.keyForGeneration(g),
+    );
+    const resultPayload = opened.payload as Record<string, unknown>;
+    expect(resultPayload.error_code).toBe("MESSAGE_DELIVERY_EXHAUSTED");
+    expect(String(resultPayload.error_detail)).toContain("cause:MESSAGE_DECRYPT_FAILED");
+  });
+
+  it("unproven-cause exhaustion stays bare — never re-labelled (the original design invariant)", async () => {
+    const { msg, provider } = await sealedJobMsg(5);
+    const handler = vi.fn(async () => { throw new Error("deterministic boom"); });
+    vi.spyOn(logger, "error").mockImplementation(() => {});
+    await NatsClient.getConnection();
+    const handle = await NatsClient.jetstreamSubscribe({
+      stream: "SVC",
+      durable: "svc-durable",
+      filterSubject: "durable.subject",
+      consumer: { maxDeliver: 5 },
+      handler,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await handle.close();
+
+    const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
+    expect(resultPublishes).toHaveLength(1);
+    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
+      provider.keyForGeneration(g),
+    );
+    const resultPayload = opened.payload as Record<string, unknown>;
+    expect(String(resultPayload.error_detail)).not.toContain("cause:");
+  });
+});
+
   it("mid-delivery-throw-stays-transient: handler error below the budget naks exactly as today", async () => {
     const { msg, provider } = await sealedJobMsg(3);
     const handler = vi.fn(async () => { throw new Error("maybe transient"); });
@@ -926,4 +982,3 @@ describe("NatsClient.subscribe", () => {
     expect(handler.mock.calls[0][0]).toBeNull();
   });
 });
-
