@@ -79,7 +79,7 @@ describe("makeRpcRouter — construction enforcement", () => {
 
   it("allows a public route without permissions", () => {
     expect(() =>
-      makeRpcRouter([{ method: "GET", path: "/x", auth: "public", handler: async () => ({}) }]),
+      makeRpcRouter([{ method: "GET", path: "/x", auth: "public", traffic: { class: "auth-public", ip_only: true }, handler: async () => ({}) }]),
     ).not.toThrow();
   });
 });
@@ -93,7 +93,7 @@ describe("makeRpcRouter — request pipeline", () => {
     { method: "GET", path: "/items/:uuid", permissions: ["test.read"], handler: async ({ params }) => ({ uuid: params["uuid"] }) },
     { method: "PUT", path: "/items/:uuid", permissions: ["test.write"], handler: async ({ params }) => ({ updated: params["uuid"] }) },
     { method: "DELETE", path: "/items/:uuid", permissions: ["test.write"], handler: async ({ params }) => ({ deleted: params["uuid"] }) },
-    { method: "GET", path: "/open", auth: "public", handler: okHandler },
+    { method: "GET", path: "/open", auth: "public", traffic: { class: "auth-public", ip_only: true }, handler: okHandler },
   ]);
 
   it("returns false for unmatched paths (chainable)", async () => {
@@ -309,8 +309,8 @@ describe("makeRpcRouter — governed sse kind", () => {
 
 describe("composeRouteHandlers", () => {
   it("tries handlers in order", async () => {
-    const a = makeRpcRouter([{ method: "GET", path: "/a", auth: "public", handler: async () => "a" }]);
-    const b = makeRpcRouter([{ method: "GET", path: "/b", auth: "public", handler: async () => "b" }]);
+    const a = makeRpcRouter([{ method: "GET", path: "/a", auth: "public", traffic: { class: "auth-public", ip_only: true }, handler: async () => "a" }]);
+    const b = makeRpcRouter([{ method: "GET", path: "/b", auth: "public", traffic: { class: "auth-public", ip_only: true }, handler: async () => "b" }]);
     handler = composeRouteHandlers(a, b);
     expect(await (await call("/a")).text().then((t) => extJsonParse<any>(t))).toBe("a");
     expect(await (await call("/b")).text().then((t) => extJsonParse<any>(t))).toBe("b");
@@ -321,7 +321,7 @@ describe("composeRouteHandlers", () => {
 describe("factory brand — runtime enforcement", () => {
   it("brands factory-produced handlers", async () => {
     const { isFactoryRouteHandler } = await import("../rpc-router.js");
-    const r = makeRpcRouter([{ method: "GET", path: "/x", auth: "public", handler: async () => 1 }]);
+    const r = makeRpcRouter([{ method: "GET", path: "/x", auth: "public", traffic: { class: "auth-public", ip_only: true }, handler: async () => 1 }]);
     expect(isFactoryRouteHandler(r)).toBe(true);
     expect(isFactoryRouteHandler(composeRouteHandlers(r))).toBe(true);
     expect(isFactoryRouteHandler(async () => true)).toBe(false);
@@ -338,6 +338,7 @@ describe("wildcard :param* routes", () => {
   it("matches zero or more trailing segments", async () => {
     const router = makeRpcRouter([{
       method: "POST", path: "/hook/:code/:intent*", auth: "public",
+      traffic: { class: "webhook" },
       rawBody: true,
       handler: async ({ params, body }) => ({ code: params.code, intent: params.intent ?? "", body }),
     }]);

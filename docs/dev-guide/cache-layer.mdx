@@ -121,6 +121,16 @@ import type { SharedConfig } from "@primebrick/sdk";
 interface SharedConfig {
   /** Redis cache URL. Empty/undefined = cache disabled. */
   redis_url?: string;
+  telemetry?: TelemetrySharedConfig;
+  security_rate_limit_auth_public_user_points?: number;
+  security_rate_limit_auth_public_user_duration_sec?: number;
+  security_rate_limit_auth_public_user_block_sec?: number;
+  security_rate_limit_auth_public_ip_points?: number;
+  security_rate_limit_auth_public_ip_duration_sec?: number;
+  security_rate_limit_ip_escalation_steps_sec?: number[];
+  security_rate_limit_ip_escalation_reset_sec?: number;
+  security_rate_limit_behind_reverse_proxy?: boolean;
+  security_rate_limit_trusted_proxies?: string;
   // Future: s3_url?, feature_flags?, etc.
 }
 ```

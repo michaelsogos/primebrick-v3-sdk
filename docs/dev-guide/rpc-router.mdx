@@ -60,6 +60,7 @@ await createMicroservice({
 | `method` | `"GET" \| "POST" \| "PUT" \| "PATCH" \| "DELETE"` | HTTP method. A matched path with the wrong method → 405. |
 | `path` | `string` | `:param` segments supported. A trailing `:name*` wildcard captures zero or more remaining segments (`/webhook/:code/:intent*`). |
 | `auth` | `"user" \| "api_key" \| "public"` | Default `"user"` (gateway-resolved). `"api_key"` requires `apiKeyPort` in router deps. `"public"` is the only kind allowed to omit `permissions`. |
+| `traffic` | `RpcRouteTraffic` | Traffic class/keying declaration. The class derives from `auth` when omitted (`public` → `auth-public`, `user` → `authed`, `api_key` → `internal`); Phase-1 enforcement is active only for `auth-public`. |
 | `permissions` | `readonly string[]` | **Mandatory** for non-public routes — construction throws otherwise. Sentinels `Permission.AUTHENTICATED_USER` / `AUTHENTICATED_ADMIN` / `PUBLIC` are available. |
 | `rbacMode` | `"any" \| "all"` | `any` = at least one permission (default). `all` = every permission. |
 | `body` | `(raw: unknown) => TBody` | Body validator — receives parsed JSON, throws → 400 `VALIDATION_ERROR`. |
@@ -89,9 +90,70 @@ makeRpcRouter(routes, {
 });
 ```
 
+## Traffic rate limiting — `auth-public` Phase 1
+
+Every route has a closed traffic class: `"auth-public"`, `"authed"`,
+`"internal"`, `"webhook"`, or `"exempt"`. When `traffic.class` is omitted the
+factory derives it from `auth`; this is a visible default, not an opt-out.
+Phase 1 enforces only `auth-public`. The other classes are derived and logged
+at boot with `security_event: "rate_limit_class_enforcement_deferred"`, but do
+not consume points yet.
+
+For `auth-public` routes the factory runs a Redis-backed dual-bucket check
+**before auth resolution**:
+
+- the account bucket is keyed by the declared `traffic.user_key(body)` extractor;
+- the IP bucket is keyed by the socket IP, refined to `socket_ip:rightmost_xff`
+  only when `security_rate_limit_behind_reverse_proxy` is true and the socket IP
+  matches `security_rate_limit_trusted_proxies` (IP/CIDR, comma-separated);
+- both successes and failures consume both buckets; a 2xx response resets only
+  the account bucket for that `user_key`, never the IP bucket;
+- IP blocks escalate through the configured ladder and blocked attempts are
+  rejected without consuming points;
+- a rejection is `429` RFC 7807 with `internal_code: "rate_limited"` and
+  `Retry-After`; the response body is byte-identical regardless of which bucket
+  fired, so clients cannot oracle the counter type.
+
+The body is read once with the canonical Ext-JSON codec before validation and
+then re-armed byte-for-byte for the normal body validator. A malformed body
+falls back to IP-only counting and still produces the downstream `400`. A
+throwing `user_key` extractor cannot bypass counting: it also falls back to
+IP-only and emits `security_event: "rate_limit_user_key_extractor_error"`.
+
+Construction validation is part of the enforcement boundary:
+
+- a body-capable (`POST`/`PUT`/`PATCH`/`DELETE`) `auth-public` route must declare
+  either `traffic.user_key` or `traffic.ip_only: true`;
+- `ip_only` is the visible allowlist entry for intrinsically IP-only endpoints;
+- `traffic.user_key`/`ip_only` outside `auth-public` is an invalid combination;
+- `class: "exempt"` requires a visible `exempt_reason` and rejects keying fields;
+- unknown class values throw even for JavaScript consumers that bypass TypeScript.
+
+Thresholds are BE-owned `config_entries` rows distributed through `SharedConfig`
+and re-read on every request, so `config.changed` hot-reloads them without
+reconstructing routers or restarting services. The SDK intentionally has no
+hard-coded threshold fallback; missing/invalid rows or Redis failure fail open
+and emit a structured security event rather than silently disabling protection.
+
+| SharedConfig / config row | Type | BE default | Meaning |
+|---|---|---:|---|
+| `security_rate_limit_auth_public_user_points` | number | `5` | Account-bucket points per window |
+| `security_rate_limit_auth_public_user_duration_sec` | number | `300` | Account-bucket window |
+| `security_rate_limit_auth_public_user_block_sec` | number | `900` | Fixed account block |
+| `security_rate_limit_auth_public_ip_points` | number | `50` | IP-bucket points per window |
+| `security_rate_limit_auth_public_ip_duration_sec` | number | `300` | IP-bucket window |
+| `security_rate_limit_ip_escalation_steps_sec` | json | `[60,300,900,3600]` | IP block escalation ladder |
+| `security_rate_limit_ip_escalation_reset_sec` | number | `86400` | Quiet period that resets the IP penalty level |
+| `security_rate_limit_behind_reverse_proxy` | boolean | `false` | Gate for XFF refinement |
+| `security_rate_limit_trusted_proxies` | string | `""` | Comma-separated trusted proxy IPs/CIDRs |
+
+Invalid or empty proxy whitelist while `behind_reverse_proxy` is true ignores
+XFF and emits `security_event: "rate_limit_proxy_config_invalid"`.
+
 ## Errors
 
-The chain maps errors to RFC 7807 automatically: `AuthError` → 401,
+The chain maps errors to RFC 7807 automatically: traffic saturation → 429
+`rate_limited`, `AuthError` → 401,
 `RbacDeniedError` → 403 `RBAC_PERMISSION_DENIED`, validation → 400
 `VALIDATION_ERROR`. Everything else propagates to `createHttpServer`'s
 `mapDalError`/generic 500 mapping. Once headers are sent (SSE), a thrown
@@ -107,6 +169,8 @@ the closed set, not an escape hatch.
 ## Enforcement rules
 
 - Every non-`public` route **must** declare `permissions` — construction fails otherwise.
+- Every body-capable `auth-public` route **must** declare `traffic.user_key` or `traffic.ip_only: true` — construction fails otherwise.
+- `traffic.class: "exempt"` is probe-only and **must** carry a visible `exempt_reason` — construction fails otherwise.
 - `createMicroservice` crashes at startup if `routeHandler` lacks the factory brand.
 - `composeRouteHandlers` throws if any input is not branded.
 - There is no way to mount an arbitrary `(req, res, url) => boolean` — migrate the

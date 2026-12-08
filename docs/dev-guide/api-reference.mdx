@@ -814,6 +814,14 @@ reason to wait a full interval before the BE sees fresh health data.
 
 #### `ServiceRegistrar.stopHeartbeat()`
 
+### `TrafficConfigError`
+
+#### `TrafficConfigError(message)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+
 ### `TranslationsCache`
 
 Translations module — framework-agnostic i18n service + cache helpers.
@@ -2792,6 +2800,8 @@ UI configuration for a non-standard row CTA (route-backed bare op).
 Only `auth: "public"` routes may omit it. |
 | rbacMode | `"any" \| "all"` |  |
 | auth | `RpcAuthKind` | Auth kind. Default "user" (gateway-resolved). |
+| traffic | `RpcRouteTraffic` | Traffic-rate-limit declaration. The class derives from `auth` when omitted;
+ Phase-1 enforcement is active for `auth-public` only. |
 | body | `(raw: unknown) => TBody` | Body validator — receives the raw parsed JSON (or the raw text when
 `rawBody` is set) and returns the parsed body. Throw anything to
 produce a 400 VALIDATION_ERROR (use zod's `.parse`, or a manual
@@ -2856,9 +2866,23 @@ OpenAPI metadata declared on a single RpcRoute.
 | apiKeyPort | `ApiKeyPort \| () => ApiKeyPort \| null \| undefined` | Required only if any route uses `auth: "api_key"`. Either the port
 itself or a lazy getter resolved at request time (for ports wired
 after router construction, e.g. `authDependencySetters`). |
+| trafficPort | `TrafficPort \| () => TrafficPort \| null \| undefined` | Override for the traffic-rate-limit port — defaults to the Redis-backed
+governed implementation. Either the port or a lazy getter resolved at
+request time. Injectable for tests and for bespoke deployment wiring. |
 | mfaConsume | `MfaConsumeFn` | Override for the MFA action-authorization consume — defaults to the
 governed `auth.mfa.consume` correlation call to the BE. Injectable for
 tests only. |
+
+### `RpcRouteTraffic`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| class | `TrafficClass` | Traffic-enforcement class. Default derives from `auth`: public → auth-public,
+ user → authed, api_key → internal. |
+| user_key | `(body: unknown) => string \| null \| undefined` | Extracts the credential identifier from the best-effort parsed body.
+ Required on credential-bearing auth-public routes unless `ip_only` is explicit. |
+| ip_only | `boolean` | Visible declaration that this auth-public route is intentionally keyed only by IP. |
+| exempt_reason | `string` | Required auditable reason when `class` is `exempt`. |
 
 ### `ScannedRoute`
 
@@ -2868,6 +2892,20 @@ tests only. |
 | path | `string` |  |
 | perms | `string[]` |  |
 | stepUp | `boolean` |  |
+
+### `SecurityRateLimitConfig`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| security_rate_limit_auth_public_user_points | `number` |  |
+| security_rate_limit_auth_public_user_duration_sec | `number` |  |
+| security_rate_limit_auth_public_user_block_sec | `number` |  |
+| security_rate_limit_auth_public_ip_points | `number` |  |
+| security_rate_limit_auth_public_ip_duration_sec | `number` |  |
+| security_rate_limit_ip_escalation_steps_sec | `number[]` |  |
+| security_rate_limit_ip_escalation_reset_sec | `number` |  |
+| security_rate_limit_behind_reverse_proxy | `boolean` |  |
+| security_rate_limit_trusted_proxies | `string` |  |
 
 ### `SequenceDecl`
 
@@ -3196,6 +3234,15 @@ All fields are optional: the BE only includes what it has configured.
 | telemetry | `TelemetrySharedConfig` | Telemetry/logging config — BE-owned (config_entries rows), shared with
 all microservices. Single point of configuration; changes are pushed
 via the `config.changed` broadcast subject. |
+| security_rate_limit_auth_public_user_points | `number` | Auth-public account-bucket points per window (BE-owned config row). |
+| security_rate_limit_auth_public_user_duration_sec | `number` | Auth-public account-bucket window in seconds. |
+| security_rate_limit_auth_public_user_block_sec | `number` | Auth-public account-bucket fixed block in seconds. |
+| security_rate_limit_auth_public_ip_points | `number` | Auth-public IP-bucket points per window. |
+| security_rate_limit_auth_public_ip_duration_sec | `number` | Auth-public IP-bucket window in seconds. |
+| security_rate_limit_ip_escalation_steps_sec | `number[]` | IP block escalation ladder in seconds; the last step is the cap. |
+| security_rate_limit_ip_escalation_reset_sec | `number` | Inactivity window after which the IP escalation penalty level resets. |
+| security_rate_limit_behind_reverse_proxy | `boolean` | Whether the service is behind a trusted reverse proxy. |
+| security_rate_limit_trusted_proxies | `string` | Comma-separated trusted proxy IPs/CIDRs for rightmost-XFF keying. |
 
 ### `ShellEntityDecl`
 
@@ -3364,6 +3411,17 @@ Telemetry/logging block distributed via SharedConfig.
 | sampler_arg | `number` |  |
 | log_format | `"json" \| "pretty"` |  |
 | log_level | `"error" \| "debug" \| "info" \| "warn"` |  |
+
+### `TrafficConsumeInput`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| traffic_class | `TrafficClass` |  |
+| route_pattern | `string` |  |
+| ip_key | `string` |  |
+| user_key | `string \| null` |  |
+
+### `TrafficPort`
 
 ### `TranslationRow`
 
@@ -4562,6 +4620,14 @@ Tooltip visual severity — drives icon and title color in priority
  tooltip renderers.
 
 **Type:** `"INFORMATION" \| "WARNING" \| "ERROR" \| "QUESTION" \| "HINT" \| "SUCCESS"`
+
+### `TrafficClass`
+
+**Type:** `"auth-public" \| "authed" \| "internal" \| "webhook" \| "exempt"`
+
+### `TrafficConsumeResult`
+
+**Type:** `{ allowed: true } \| { allowed: false; retry_after_sec: number }`
 
 ### `VendorManifest`
 
@@ -6667,6 +6733,13 @@ built with an un-incrementable slot.
 | current | `string` |  |
 | every | `string` |  |
 
+### `deriveTrafficIpKey(req, config): { ip_key: string; proxy_config_invalid: boolean }`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| req | `IncomingMessage` |  |
+| config | `SecurityRateLimitConfig` |  |
+
 ### `deriveVisibleKeyPrefs(visibleKeys, columns): VisibleKeyPrefs`
 
 Derive the persistable intent from the resolved set + served columns:
@@ -7882,6 +7955,12 @@ RouteHandler serving `GET /api/v1/openapi.json` with the given spec.
 |-----------|------|-------------|
 | spec | `Record<string, unknown>` |  |
 
+### `makeRedisTrafficPort(options): TrafficPort`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| options | `{ client: RedisClientType }` |  |
+
 ### `makeRpcRouter(routes, deps): RouteHandler`
 
 Build a routeHandler for `createHttpServer`/`createMicroservice` from a
@@ -8369,6 +8448,8 @@ itself: `publishPresence(NatsClient, entityType, entityUuid, delta)`.
 | entityType | `string` |  |
 | entityUuid | `string` |  |
 | delta | `PresenceDelta` |  |
+
+### `readSecurityRateLimitConfig(): SecurityRateLimitConfig`
 
 ### `readServiceVersion(): string`
 

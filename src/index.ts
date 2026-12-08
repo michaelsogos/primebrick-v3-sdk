@@ -282,9 +282,21 @@ export {
   ValidationError,
   type RpcRoute,
   type RpcRouteContext,
+  type RpcRouteTraffic,
   type RpcRouterDeps,
   type RouteHandler,
 } from "./http/rpc-router.js";
+export {
+  makeRedisTrafficPort,
+  readSecurityRateLimitConfig,
+  deriveTrafficIpKey,
+  TrafficConfigError,
+  type TrafficClass,
+  type TrafficConsumeInput,
+  type TrafficConsumeResult,
+  type TrafficPort,
+  type SecurityRateLimitConfig,
+} from "./http/traffic/rate-limit.js";
 export {
   makeEntityRouter,
   parseBracketQuery,

@@ -35,6 +35,24 @@ export interface SharedConfig {
    * via the `config.changed` broadcast subject.
    */
   telemetry?: TelemetrySharedConfig;
+  /** Auth-public account-bucket points per window (BE-owned config row). */
+  security_rate_limit_auth_public_user_points?: number;
+  /** Auth-public account-bucket window in seconds. */
+  security_rate_limit_auth_public_user_duration_sec?: number;
+  /** Auth-public account-bucket fixed block in seconds. */
+  security_rate_limit_auth_public_user_block_sec?: number;
+  /** Auth-public IP-bucket points per window. */
+  security_rate_limit_auth_public_ip_points?: number;
+  /** Auth-public IP-bucket window in seconds. */
+  security_rate_limit_auth_public_ip_duration_sec?: number;
+  /** IP block escalation ladder in seconds; the last step is the cap. */
+  security_rate_limit_ip_escalation_steps_sec?: number[];
+  /** Inactivity window after which the IP escalation penalty level resets. */
+  security_rate_limit_ip_escalation_reset_sec?: number;
+  /** Whether the service is behind a trusted reverse proxy. */
+  security_rate_limit_behind_reverse_proxy?: boolean;
+  /** Comma-separated trusted proxy IPs/CIDRs for rightmost-XFF keying. */
+  security_rate_limit_trusted_proxies?: string;
   // Future: s3_url?, feature_flags?, etc.
 }
 

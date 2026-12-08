@@ -32,7 +32,7 @@ describe("rpcSpec", () => {
       openapi: { summary: "Get conversation" },
       handler: async () => ({}),
     },
-    { method: "GET", path: "/api/v1/system/ping", auth: "public", handler: async () => ({ pong: true }) },
+    { method: "GET", path: "/api/v1/system/ping", auth: "public", traffic: { class: "auth-public", ip_only: true }, handler: async () => ({ pong: true }) },
   ];
 
   it("emits paths keyed by templated path with auth/security derived", () => {

@@ -40,11 +40,34 @@ import {
   type MfaConsumeFn,
   type MfaStepUpSpec,
 } from "../auth/mfa-step-up.js";
+import {
+  deriveTrafficIpKey,
+  makeRedisTrafficPort,
+  readSecurityRateLimitConfig,
+  TrafficConfigError,
+  type TrafficClass,
+  type TrafficConsumeInput,
+  type TrafficPort,
+} from "./traffic/rate-limit.js";
+import { logger } from "../lifecycle/logger.js";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export type RpcAuthKind = "user" | "api_key" | "public";
 export type RpcMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export interface RpcRouteTraffic {
+  /** Traffic-enforcement class. Default derives from `auth`: public → auth-public,
+   *  user → authed, api_key → internal. */
+  class?: TrafficClass;
+  /** Extracts the credential identifier from the best-effort parsed body.
+   *  Required on credential-bearing auth-public routes unless `ip_only` is explicit. */
+  user_key?: (body: unknown) => string | null | undefined;
+  /** Visible declaration that this auth-public route is intentionally keyed only by IP. */
+  ip_only?: boolean;
+  /** Required auditable reason when `class` is `exempt`. */
+  exempt_reason?: string;
+}
 
 export interface RpcRouteContext<
   TBody = unknown,
@@ -78,6 +101,9 @@ export interface RpcRoute<
   rbacMode?: "any" | "all";
   /** Auth kind. Default "user" (gateway-resolved). */
   auth?: RpcAuthKind;
+  /** Traffic-rate-limit declaration. The class derives from `auth` when omitted;
+   *  Phase-1 enforcement is active for `auth-public` only. */
+  traffic?: RpcRouteTraffic;
   /**
    * Body validator — receives the raw parsed JSON (or the raw text when
    * `rawBody` is set) and returns the parsed body. Throw anything to
@@ -186,6 +212,12 @@ export interface RpcRouterDeps {
    * after router construction, e.g. `authDependencySetters`).
    */
   apiKeyPort?: ApiKeyPort | (() => ApiKeyPort | null | undefined);
+  /**
+   * Override for the traffic-rate-limit port — defaults to the Redis-backed
+   * governed implementation. Either the port or a lazy getter resolved at
+   * request time. Injectable for tests and for bespoke deployment wiring.
+   */
+  trafficPort?: TrafficPort | (() => TrafficPort | null | undefined);
   /**
    * Override for the MFA action-authorization consume — defaults to the
    * governed `auth.mfa.consume` correlation call to the BE. Injectable for
@@ -342,6 +374,77 @@ function sendRfcError(
   res.end(extJsonStringify(body));
 }
 
+function deriveTrafficClass(route: RpcRoute): TrafficClass {
+  if (route.traffic?.class) return route.traffic.class;
+  const auth = route.auth ?? "user";
+  if (auth === "public") return "auth-public";
+  if (auth === "api_key") return "internal";
+  return "authed";
+}
+
+function validateTrafficDeclaration(route: RpcRoute): void {
+  const trafficClass = deriveTrafficClass(route);
+  const traffic = route.traffic;
+  if (!["auth-public", "authed", "internal", "webhook", "exempt"].includes(trafficClass)) {
+    throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares unknown traffic class "${String(trafficClass)}".`);
+  }
+  if (trafficClass === "exempt") {
+    if (!traffic?.exempt_reason) {
+      throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares traffic class "exempt" without exempt_reason.`);
+    }
+    if (traffic.user_key || traffic.ip_only) {
+      throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares exempt traffic with user_key/ip_only — invalid combination.`);
+    }
+    return;
+  }
+  if (traffic?.exempt_reason) {
+    throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares exempt_reason but traffic class is "${trafficClass}".`);
+  }
+  if (trafficClass === "auth-public") {
+    const bodyCapable = route.method === "POST" || route.method === "PUT" || route.method === "PATCH" || route.method === "DELETE";
+    if (!traffic?.user_key && traffic?.ip_only !== true && bodyCapable) {
+      throw new Error(
+        `makeRpcRouter: route ${route.method} ${route.path} is auth-public and body-capable; it must declare ` +
+          `traffic.user_key for credential keying or traffic.ip_only explicitly.`,
+      );
+    }
+    if (traffic?.user_key && traffic.ip_only) {
+      throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares both traffic.user_key and traffic.ip_only — invalid combination.`);
+    }
+    return;
+  }
+  if (traffic?.user_key || traffic?.ip_only) {
+    throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares user_key/ip_only outside auth-public — invalid combination.`);
+  }
+}
+
+async function readBodyAndRearm(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
+  const bodyCopy = Buffer.concat(chunks);
+  (req as unknown as Record<symbol, unknown>)[Symbol.asyncIterator] = async function* () {
+    if (bodyCopy.length > 0) yield Buffer.from(bodyCopy);
+  };
+  return bodyCopy.toString("utf-8");
+}
+
+const deferredTrafficClassesLogged = new Set<TrafficClass>();
+const userKeyExtractorErrorsLogged = new Set<string>();
+
+function logDeferredTrafficClass(route: RpcRoute, trafficClass: TrafficClass): void {
+  if (trafficClass === "auth-public" || trafficClass === "exempt" || deferredTrafficClassesLogged.has(trafficClass)) return;
+  deferredTrafficClassesLogged.add(trafficClass);
+  logger.warn("traffic rate-limit class derived but enforcement is deferred in Phase 1", {
+    security_event: "rate_limit_class_enforcement_deferred",
+    traffic_class: trafficClass,
+    route_pattern: `${route.method} ${route.path}`,
+  });
+}
+
+function trafficFailureSecurityEvent(error: unknown): string {
+  return error instanceof TrafficConfigError ? "rate_limit_config_unavailable" : "rate_limit_store_unavailable";
+}
+
 // ─── Factory ────────────────────────────────────────────────────────────────
 
 /**
@@ -376,11 +479,18 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
           `but no apiKeyPort was provided in router deps.`,
       );
     }
+    validateTrafficDeclaration(route);
+    logDeferredTrafficClass(route, deriveTrafficClass(route));
     return { route, ...compilePath(route.path) };
   });
 
   const resolveApiKeyPort = (): ApiKeyPort | null | undefined =>
     typeof deps.apiKeyPort === "function" ? deps.apiKeyPort() : deps.apiKeyPort;
+  const defaultTrafficPort = makeRedisTrafficPort();
+  const resolveTrafficPort = (): TrafficPort => {
+    const injected = typeof deps.trafficPort === "function" ? deps.trafficPort() : deps.trafficPort;
+    return injected ?? defaultTrafficPort;
+  };
 
   return brandRouteHandler(async (req, res, url) => {
     const path = url.pathname;
@@ -400,8 +510,78 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
 
     const { route, regex, paramNames } = match;
     const auth = route.auth ?? "user";
+    const trafficClass = deriveTrafficClass(route);
+    let trafficInput: TrafficConsumeInput | null = null;
+
+    const rewardTrafficOnSuccess = async (): Promise<void> => {
+      if (!trafficInput?.user_key || res.statusCode < 200 || res.statusCode >= 300 || !res.writableEnded) return;
+      try {
+        await resolveTrafficPort().reward(trafficInput);
+      } catch (error) {
+        logger.warn("traffic rate-limit reward failed; continuing fail-open", {
+          security_event: trafficFailureSecurityEvent(error),
+          traffic_class: trafficClass,
+          route_pattern: `${route.method} ${route.path}`,
+        });
+      }
+    };
 
     try {
+
+      if (trafficClass === "auth-public") {
+        try {
+          let user_key: string | null = null;
+          if (route.traffic?.user_key) {
+            const rawBody = await readBodyAndRearm(req);
+            let parsedBody: unknown;
+            if (rawBody) {
+              try {
+                parsedBody = extJsonParse(rawBody);
+              } catch {
+                parsedBody = undefined;
+              }
+            }
+            try {
+              user_key = route.traffic.user_key(parsedBody) ?? null;
+            } catch (error) {
+              const extractorKey = `${route.method} ${route.path}`;
+              if (!userKeyExtractorErrorsLogged.has(extractorKey)) {
+                userKeyExtractorErrorsLogged.add(extractorKey);
+                logger.warn("traffic user_key extractor failed; falling back to IP-only counting", {
+                  security_event: "rate_limit_user_key_extractor_error",
+                  traffic_class: trafficClass,
+                  route_pattern: extractorKey,
+                  error_name: error instanceof Error ? error.name : "unknown",
+                });
+              }
+            }
+          }
+          const trafficConfig = readSecurityRateLimitConfig();
+          const ipKey = deriveTrafficIpKey(req, trafficConfig);
+          trafficInput = {
+            traffic_class: trafficClass,
+            route_pattern: `${route.method} ${route.path}`,
+            ip_key: ipKey.ip_key,
+            user_key,
+          };
+          const verdict = await resolveTrafficPort().consume(trafficInput);
+          if (!verdict.allowed) {
+            res.setHeader("Retry-After", String(verdict.retry_after_sec));
+            sendRfcError(res, 429, "Too Many Requests", "Rate limit exceeded", {
+              internal_code: "rate_limited",
+              instance: path,
+              severity: "MEDIUM",
+            });
+            return true;
+          }
+        } catch (error) {
+          logger.warn("traffic rate-limit check failed; request allowed fail-open", {
+            security_event: trafficFailureSecurityEvent(error),
+            traffic_class: trafficClass,
+            route_pattern: `${route.method} ${route.path}`,
+          });
+        }
+      }
 
       // ── Mandatory middleware chain ──
       let user: AuthUser | undefined;
@@ -517,6 +697,7 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(extJsonStringify(result ?? null));
       }
+      await rewardTrafficOnSuccess();
       return true;
       }
     } catch (err) {

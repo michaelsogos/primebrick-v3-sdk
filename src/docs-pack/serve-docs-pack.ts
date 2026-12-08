@@ -38,6 +38,7 @@ export function docsPackRouteHandler(packDir: string): RouteHandler {
       method: "GET",
       path: DOCS_PACK_ROUTE,
       auth: "public",
+      traffic: { class: "internal" },
       openapi: {
         summary: "Serve this service's documentation pack",
         description:

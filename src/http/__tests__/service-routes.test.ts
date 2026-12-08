@@ -54,7 +54,7 @@ describe("makeServiceRoutes", () => {
     const h = makeServiceRoutes({
       schemas: ["test"],
       info: { title: "T", version: "0.0.0" },
-      rpc: [[{ method: "GET", path: "/api/v1/ping", auth: "public", handler: async () => ({}) }]],
+      rpc: [[{ method: "GET", path: "/api/v1/ping", auth: "public", traffic: { class: "auth-public", ip_only: true }, handler: async () => ({}) }]],
     });
     expect(isFactoryRouteHandler(h)).toBe(true);
   });
@@ -293,7 +293,7 @@ describe("makeServiceRoutes", () => {
     const h = makeServiceRoutes({
       schemas: ["test"],
       info: { title: "T", version: "0.0.0" },
-      rpc: [[{ method: "GET", path: "/api/v1/ping", auth: "public", handler: async () => ({ pong: true }) }]],
+      rpc: [[{ method: "GET", path: "/api/v1/ping", auth: "public", traffic: { class: "auth-public", ip_only: true }, handler: async () => ({ pong: true }) }]],
     });
     const chunks: string[] = [];
     const handled = await h(
