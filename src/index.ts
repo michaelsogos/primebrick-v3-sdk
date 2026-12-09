@@ -315,6 +315,7 @@ export {
   makeEntityRouter,
   parseBracketQuery,
   type EntityRouterConfig,
+  type EntityMetaCarrier,
   type EntityServiceLike,
   type EntityActionMeta,
 } from "./http/entity-router.js";

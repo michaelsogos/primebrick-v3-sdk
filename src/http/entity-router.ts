@@ -981,5 +981,21 @@ export function makeEntityRouter<TEntity = unknown>(
   // not at the first /meta request.
   if (config.meta) deriveActions(config, registered);
 
-  return makeRpcRouter(routes);
+  const handler = makeRpcRouter(routes);
+  // Extraction/introspection seam — the served meta is a construction-time
+  // constant, auth-invariant by design (the route handler closes over no
+  // request): attach the assembled object to the branded handler so
+  // extraction tooling and conformance testees capture the REAL derivation
+  // instead of replicating it. Custom ops injected by makeServiceRoutes
+  // flow through `config.custom_ops` before this point, so the sidecar is
+  // the complete served form.
+  if (config.meta && registered.has("meta")) {
+    (handler as EntityMetaCarrier).entityMeta = assembleMeta(config, registered);
+  }
+  return handler;
+}
+
+/** Sidecar carrier — the assembled /meta object attached at construction. */
+export interface EntityMetaCarrier {
+  entityMeta?: Record<string, unknown>;
 }
