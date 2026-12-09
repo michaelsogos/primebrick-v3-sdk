@@ -2029,6 +2029,13 @@ publishers assign `number`, consumers MUST accept `bigint`. |
 reported; scalar/void returns carry no report. |
 | error_code | `string` | Machine-readable failure class, e.g. "DENIED", "HANDLER_ERROR". |
 | error_detail | `string` |  |
+| fire_attempts | `number \| bigint` | The FIRE's own delivery count (1-based: 1 = first try — the attempts
+the job actually needed, user-facing semantic ratified in TOC-6).
+Without this field the recorder can only read the delivery count of
+the RESULT message itself — a number that is always 1 and answers a
+question nobody asks. Same `number`-publish/`bigint`-receive contract
+as `fire_seq`. Absent on paths with no delivery budget (plain
+subscriptions) and on legacy publishers — consumers degrade gracefully. |
 
 ### `ListFilterParamsOptions`
 

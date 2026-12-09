@@ -36,6 +36,11 @@ import { getRedisClient } from "../cache/redis-client.js";
  * chain so completed-work stragglers are ack'd without re-execution.
  */
 const DEDUPE_LEASE_MS = 30_000;
+/** Compare-and-delete release (TOC-6(a)): the lease is only ours to delete
+ *  while the stored value is still our acquisition token — a lease since
+ *  re-acquired by a concurrent owner (expiry mid-processing under heartbeat
+ *  failure) must survive, or a third copy could enter the race. */
+const DEDUPE_RELEASE_LUA = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end`;
 const DEDUPE_HEARTBEAT_MS = 10_000;
 const DEDUPE_DONE_TTL_MS = 6 * 60 * 60 * 1000;
 
@@ -103,7 +108,7 @@ export async function publishJobResultMessage(
   headers: MsgHdrs | undefined,
   result: Pick<
     JobResultMessage,
-    "status" | "error_code" | "error_detail" | "fire_seq" | "duration_ms" | "report"
+    "status" | "error_code" | "error_detail" | "fire_seq" | "duration_ms" | "report" | "fire_attempts"
   >,
   /** Correlation the consumed message did NOT carry in headers but its
    *  payload declares (the `jobs.due.*` envelope contract stamps
@@ -648,6 +653,10 @@ export class NatsClient {
         let heartbeat: ReturnType<typeof setInterval> | undefined;
         let dedupeKey: string | undefined;
         let dedupeAcquired = false;
+        // Ownership token written at acquire time and reused verbatim by the
+        // heartbeat — freshness lives in the PX expiry, the VALUE is the
+        // compare-and-delete ownership proof (TOC-6(a)).
+        let dedupeLeaseValue: string | undefined;
         try {
           let inbound: InboundMessagePayload<T>;
           // Unknown-generation decode loop — a missing key is NOT proof of
@@ -712,6 +721,7 @@ export class NatsClient {
                   error_code: "MESSAGE_KEY_GENERATION_UNKNOWN",
                   error_detail: decryptError.message,
                   fire_seq: m.seq,
+                  fire_attempts: m.info.deliveryCount,
                 });
                 // term() — redelivery stops here. The stream message is
                 // NOT deleted: it stays as forensic evidence.
@@ -745,6 +755,7 @@ export class NatsClient {
                 error_code: decryptError instanceof MessagePlaintextRejectedError ? "MESSAGE_PLAINTEXT_REJECTED" : "MESSAGE_INTEGRITY_VIOLATION",
                 error_detail: decryptError.message,
                 fire_seq: m.seq,
+                fire_attempts: m.info.deliveryCount,
               });
               m.term();
               return;
@@ -754,6 +765,7 @@ export class NatsClient {
               error_code: "MESSAGE_DECRYPT_FAILED",
               error_detail: decryptError instanceof Error ? decryptError.message : String(decryptError),
               fire_seq: m.seq,
+              fire_attempts: m.info.deliveryCount,
             });
             throw decryptError;
             }
@@ -781,7 +793,7 @@ export class NatsClient {
               await publishJobResultMessage(
                 subject,
                 m.headers,
-                { status: "failed", error_code: "DENIED", fire_seq: m.seq },
+                { status: "failed", error_code: "DENIED", fire_seq: m.seq, fire_attempts: m.info.deliveryCount },
                 fallback,
               );
               m.term();
@@ -804,9 +816,9 @@ export class NatsClient {
           // process without dedupe, logged once below.
           dedupeKey = `natsjs:dedupe:${opts.stream}:${m.seq}`;
           const redis = getRedisClient();
-          let dedupeAcquired = false;
           if (redis !== null) {
-            const acquired = await redis.set(dedupeKey, String(Date.now()), {
+            dedupeLeaseValue = String(Date.now());
+            const acquired = await redis.set(dedupeKey, dedupeLeaseValue, {
               NX: true,
               PX: DEDUPE_LEASE_MS,
             });
@@ -831,7 +843,7 @@ export class NatsClient {
             m.working();
             if (dedupeAcquired) {
               getRedisClient()
-                ?.set(dedupeKey!, String(Date.now()), { PX: DEDUPE_LEASE_MS, XX: true })
+                ?.set(dedupeKey!, dedupeLeaseValue!, { PX: DEDUPE_LEASE_MS, XX: true })
                 .catch(() => {});
             }
           }, DEDUPE_HEARTBEAT_MS);
@@ -858,6 +870,7 @@ export class NatsClient {
                 error_detail:
                   handlerError instanceof Error ? handlerError.message : String(handlerError),
                 fire_seq: m.seq,
+                fire_attempts: m.info.deliveryCount,
                 duration_ms: Math.round(performance.now() - t0),
               });
             }
@@ -869,7 +882,7 @@ export class NatsClient {
               clearInterval(heartbeat);
               if (dedupeAcquired) {
                 await getRedisClient()
-                  ?.del(dedupeKey!)
+                  ?.eval(DEDUPE_RELEASE_LUA, { keys: [dedupeKey!], arguments: [dedupeLeaseValue!] })
                   .catch(() => {});
               }
               m.term();
@@ -880,6 +893,7 @@ export class NatsClient {
           await publishJobResultMessage(subject, m.headers, {
             status: "succeeded",
             fire_seq: m.seq,
+            fire_attempts: m.info.deliveryCount,
             duration_ms: Math.round(performance.now() - t0),
             report: typeof out === "object" && out !== null ? out : undefined,
           });
@@ -900,9 +914,10 @@ export class NatsClient {
           clearInterval(heartbeat);
           // Failure path — release the lease so redelivery reprocesses
           // fresh instead of deferring against a dead worker's key.
+          // Compare-and-delete: only while the token is still ours (TOC-6).
           if (dedupeAcquired) {
             await getRedisClient()
-              ?.del(dedupeKey!)
+              ?.eval(DEDUPE_RELEASE_LUA, { keys: [dedupeKey!], arguments: [dedupeLeaseValue!] })
               .catch(() => {});
           }
           span.recordException(error as Error);
@@ -943,6 +958,7 @@ export class NatsClient {
               error_code: "MESSAGE_DELIVERY_EXHAUSTED",
               error_detail: `MESSAGE_DELIVERY_EXHAUSTED: delivery budget exhausted after ${m.info.deliveryCount} deliveries${cause ? ` — cause:${cause}` : ""} — last error: ${rawError}`,
               fire_seq: m.seq,
+              fire_attempts: m.info.deliveryCount,
             });
             m.term();
           } else {

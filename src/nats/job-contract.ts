@@ -62,6 +62,16 @@ export interface JobResultMessage {
   /** Machine-readable failure class, e.g. "DENIED", "HANDLER_ERROR". */
   error_code?: string;
   error_detail?: string;
+  /**
+   * The FIRE's own delivery count (1-based: 1 = first try — the attempts
+   * the job actually needed, user-facing semantic ratified in TOC-6).
+   * Without this field the recorder can only read the delivery count of
+   * the RESULT message itself — a number that is always 1 and answers a
+   * question nobody asks. Same `number`-publish/`bigint`-receive contract
+   * as `fire_seq`. Absent on paths with no delivery budget (plain
+   * subscriptions) and on legacy publishers — consumers degrade gracefully.
+   */
+  fire_attempts?: number | bigint;
 }
 
 /**

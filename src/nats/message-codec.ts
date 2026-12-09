@@ -66,7 +66,16 @@ export function decodeInboundMessage<T = unknown>(
 ): InboundMessagePayload<T> {
   const text = new TextDecoder().decode(payload);
   if (text === "") return { data: null as T, headers: transportHeaders, encrypted: false };
-  const parsed = extJsonParse(text) as unknown;
+  let parsed: unknown;
+  try {
+    parsed = extJsonParse(text) as unknown;
+  } catch {
+    // TOC-6(b): malformed non-JSON inbound IS plaintext/foreign traffic — a
+    // raw parse error must never escape the typed classification, because
+    // the consumer's instanceof chain would mislabel it MESSAGE_DECRYPT_FAILED
+    // and nak-loop a message that can NEVER become valid (deterministic poison).
+    throw new MessagePlaintextRejectedError();
+  }
   if (!isEnvelope(parsed)) {
     // A7 — hard reject: plaintext inbound is an attack or an ungoverned
     // publisher. The transitional passthrough is closed.
