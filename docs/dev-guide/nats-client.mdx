@@ -171,6 +171,115 @@ responds with the `SharedConfig` payload; microservices call
 at startup to get their `auth_mode`, `casdoor_endpoint`, `redis_url`, etc. See
 [Config tables](config-tables) for the full protocol.
 
+## JetStream durable consumers — `jetstreamSubscribe`
+
+`jetstreamSubscribe` is the only sanctioned way to consume durable work. It
+creates (or reconciles) a durable pull consumer on a stream and loops
+`fetch()`: the handler's resolution drives the ack outcome — `ack()` on
+success, `nak()` redelivery on transient failure, `term()` on terminal
+failure. Everything below is enforced by the transport wrapper, never left
+to the consumer.
+
+```typescript
+import { NatsClient } from "@primebrick/sdk";
+
+/** Domain terminal condition — a defunct job will never become valid on retry. */
+class JobDefunctError extends Error {}
+
+const handle = await NatsClient.jetstreamSubscribe<JobDueMessage>({
+  stream: "JOBS",
+  durable: "job-due-forwarder-system",
+  filterSubject: "jobs.due.system.job.forward.>",
+  consumer: { ackWaitMs: 60_000, maxDeliver: 5, maxAckPending: 32 },
+  isTerminal: (error) => error instanceof JobDefunctError,
+  handler: async (data, msg) => {
+    // msg.info.redeliveryCount — how many times THIS fire was delivered
+    // msg.info.streamSequence — stream position of this fire
+  },
+});
+```
+
+### Delivery semantics — at-least-once, deduplicated systemically
+
+At-least-once means redeliveries happen: a crash between processing and
+ack, an expired ackWait, a `nak()`. Re-executing a completed fire is never
+acceptable (a sent email is sent twice), so the wrapper deduplicates in
+Redis — it is a transport guarantee, never the consumer's job. The key is
+`natsjs:dedupe:<stream>:<streamSequence>` and moves through three states:
+
+- **no key** → first delivery: the worker acquires the lease (30 seconds,
+  `SET NX PX`) and processes. A heartbeat refreshes the same lease every
+  10 seconds and pings `working()` on the message, so an honest
+  long-running handler never hits the ackWait redelivery.
+- **lease present** → a live worker owns this fire: the copy defers with a
+  delayed `nak()`. If the owner crashes, the lease expires within 30
+  seconds and the deferred copy takes over exactly once.
+- **DONE** → the fire already completed: the copy is ack'd immediately
+  without re-execution. DONE is written *before* the ack and lives 6
+  hours — longer than any redelivery chain — so stragglers of completed
+  work never reprocess.
+
+The lease value is the owner's acquisition token, and release is
+**compare-and-delete** (a Lua `get`-then-`del` guarded by the token): if
+the lease expired mid-processing and a concurrent worker re-acquired it,
+the stale owner's release must not delete the new owner's lease — or a
+third copy could enter the race.
+
+If no Redis client is initialized the wrapper logs once and processes
+without dedupe — never silently.
+
+### Terminal classification — poison must die, transients must retry
+
+A `nak()` means "try again". Some failures can never succeed on retry, and
+redelivering them is pure noise — or worse, an invisible loop. Two terminal
+classes exist:
+
+- **Self-classifying transport rejections — automatic, nothing to wire.**
+  The decoder classifies non-parseable inbound bytes as
+  `MessagePlaintextRejectedError` (an internal class; consumers never see
+  it): a plaintext or garbage payload will never become a valid envelope,
+  so the wrapper `term()`inates the message on first sight with a governed
+  security event, exactly once — before your handler or `isTerminal` ever
+  run. The same applies to schema-validation failures and authentication
+  denials (`verify` returning `null`): the payload or the credentials will
+  never become valid.
+- **Handler-declared terminal errors** — the `isTerminal` predicate. When
+  the handler throws and `isTerminal(error)` is true, the message is
+  `term()`inated instead of `nak()`ed. Handler/coding errors stay
+  transient by default: redelivery is the point of durability.
+
+### Delivery exhaustion — the retry budget is real
+
+With `maxDeliver` declared the server stops redelivering after that many
+deliveries. On the **last** delivery (`deliveryCount >= maxDeliver`) a
+failure can no longer mean "try again" — the server never will — so the
+wrapper `term()`inates with a governed `MESSAGE_DELIVERY_EXHAUSTED` failure
+result: exactly one result per fire, with metadata-only evidence. Below
+the budget, failure semantics are unchanged.
+
+Note the interaction with the dedupe lease: a deferred copy consumes a
+delivery attempt without processing. Size `maxDeliver` with headroom —
+`5` gives a fire five real chances in the common case.
+
+### Result contract — `fire_attempts` counts the fire, not the result
+
+Every processed fire produces a result message carrying `fire_attempts`:
+the delivery count of the fire itself, 1-based — `1` means the job
+succeeded on its first try. Never measure the result message's own
+delivery count: the result is produced once per fire delivery, and its
+transport retries are unrelated to how many times the job attempted.
+
+### Consumer config convergence — declared means declared
+
+JetStream freezes a durable's creation-time config: `consumers.add` on an
+existing durable never updates it. The wrapper therefore reconciles the
+live config **in place** at subscribe time — `filterSubject` always, and
+`ackWaitMs`/`maxDeliver`/`maxAckPending` each only when declared
+(undeclared fields carry no opinion and are never touched). The consumer
+is never deleted and recreated — that would replay the entire stream
+history to a re-reading consumer. Convergence failure is logged, never
+boot-fatal.
+
 ## Next steps
 
 - [Authentication](authentication) — verifyNatsMessage and auth headers
