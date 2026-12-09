@@ -281,6 +281,7 @@ export {
   brandRouteHandler,
   isFactoryRouteHandler,
   ValidationError,
+  OAuthError,
   type RpcRoute,
   type RpcRouteContext,
   type RpcRouteTraffic,

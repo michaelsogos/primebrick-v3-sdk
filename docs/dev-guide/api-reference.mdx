@@ -533,6 +533,24 @@ Adapter for NATS Msg headers (NATS subscribers).
 |-----------|------|-------------|
 | name | `string` |  |
 
+### `OAuthError`
+
+RFC 6749/7591 business error — thrown by handlers on error_format:"oauth"
+ routes, serialized as &#123;error, error_description&#125; with the given status.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| oauth_error | `string` |  |
+| status | `number` |  |
+
+#### `OAuthError(oauth_error, description, status)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| oauth_error | `string` |  |
+| description | `string` |  |
+| status | `number` |  |
+
 ### `RbacDeniedError`
 
 Error thrown when RBAC check fails.
@@ -2815,6 +2833,11 @@ produce a 400 VALIDATION_ERROR (use zod's `.parse`, or a manual
 shape check). |
 | rawBody | `boolean` | Read the body as raw text instead of parsing JSON — for pass-through
 routes (e.g. webhook ingress) that must forward the payload verbatim. |
+| body_format | `"form"` | "form" = the body may arrive as application/x-www-form-urlencoded (RFC 6749
+ token endpoint) — parsed into a plain object before the validator runs.
+ JSON bodies remain accepted (ratified tolerance for existing clients). |
+| error_format | `"oauth"` | "oauth" = errors on this route use RFC 6749/7591 shapes (&#123;error, error_description&#125;)
+ instead of RFC 7807 — OAuth clients cannot parse problem+json. |
 | streaming | `"sse"` | "sse" = governed streaming route: handler gets `ctx.sse`, owns res. |
 | mfa | `MfaStepUpSpec` | MFA step-up — only legal on `auth: "user"` routes. The client must send
 a single-use action authorization token in `x-mfa-action-authorization`

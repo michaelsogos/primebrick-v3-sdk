@@ -97,6 +97,19 @@ export function parseCookieHeader(header: string | undefined): Record<string, st
   return out;
 }
 
+/** RFC 6749/7591 business error — thrown by handlers on error_format:"oauth"
+ *  routes, serialized as {error, error_description} with the given status. */
+export class OAuthError extends Error {
+  constructor(
+    public readonly oauth_error: string,
+    description: string,
+    public readonly status: number = 400,
+  ) {
+    super(description);
+    this.name = "OAuthError";
+  }
+}
+
 export interface RpcRouteTraffic {
   /** Traffic-enforcement class. Default derives from `auth`: public → auth-public,
    *  user → authed, api_key → internal. */
@@ -164,6 +177,13 @@ export interface RpcRoute<
    * routes (e.g. webhook ingress) that must forward the payload verbatim.
    */
   rawBody?: boolean;
+  /** "form" = the body may arrive as application/x-www-form-urlencoded (RFC 6749
+   *  token endpoint) — parsed into a plain object before the validator runs.
+   *  JSON bodies remain accepted (ratified tolerance for existing clients). */
+  body_format?: "form";
+  /** "oauth" = errors on this route use RFC 6749/7591 shapes ({error, error_description})
+   *  instead of RFC 7807 — OAuth clients cannot parse problem+json. */
+  error_format?: "oauth";
   /** "sse" = governed streaming route: handler gets `ctx.sse`, owns res. */
   streaming?: "sse";
   /**
@@ -716,7 +736,18 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
       let body: unknown;
       if (route.body || route.rawBody) {
         try {
-          const raw = route.rawBody ? await readTextBody(req) : await readJsonBody(req);
+          let raw: unknown;
+        if (route.rawBody) {
+          raw = await readTextBody(req);
+        } else if (route.body_format === "form" && !(req.headers["content-type"] ?? "").includes("json")) {
+          const text = await readTextBody(req);
+          const params = new URLSearchParams(text);
+          const obj: Record<string, string> = {};
+          for (const [k, v] of params) obj[k] = v;
+          raw = obj;
+        } else {
+          raw = await readJsonBody(req);
+        }
           body = route.body ? route.body(raw) : raw;
         } catch (e) {
           throw toValidationError(e);
@@ -753,7 +784,14 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
 
       const result = await route.handler(ctx as never);
 
-      if (!res.writableEnded) {
+      const control = result as { _control?: string; url?: string; status?: number; body?: unknown } | null;
+      if (!res.writableEnded && control && control._control === "redirect" && typeof control.url === "string") {
+        res.writeHead(control.status ?? 302, { Location: control.url });
+        res.end();
+      } else if (!res.writableEnded && control && control._control === "response") {
+        res.writeHead(control.status ?? 200, { "Content-Type": "application/json" });
+        res.end(extJsonStringify(control.body ?? null));
+      } else if (!res.writableEnded) {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(extJsonStringify(result ?? null));
       }
@@ -763,7 +801,13 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
     } catch (err) {
       if (res.headersSent) throw err; // let the server destroy the socket
 
-      if (err instanceof AuthError) {
+      if (err instanceof OAuthError) {
+        res.writeHead(err.status, { "Content-Type": "application/json" });
+        res.end(extJsonStringify({ error: err.oauth_error, error_description: err.message }));
+      } else if (err instanceof ValidationError && route.error_format === "oauth") {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(extJsonStringify({ error: "invalid_request", error_description: err.message }));
+      } else if (err instanceof AuthError) {
         sendRfcError(res, 401, "Unauthorized", err.message, {
           internal_code: err.internal_code,
           instance: path,
