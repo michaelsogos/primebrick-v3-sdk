@@ -58,7 +58,8 @@ function trafficConfig(overrides: Partial<SharedConfig> = {}): SharedConfig {
   };
 }
 
-function userKeyFromBody(body: unknown): string | null {
+function userKeyFromBody(ctx: { body: unknown }): string | null {
+  const body = ctx.body;
   if (body && typeof body === "object" && typeof (body as { email?: unknown }).email === "string") {
     return (body as { email: string }).email;
   }
@@ -80,9 +81,10 @@ async function install(routes: RpcRoute[], deps: Parameters<typeof makeRpcRouter
   handler = makeRpcRouter(routes, deps);
 }
 
-async function post(path: string, body: unknown, xff?: string) {
+async function post(path: string, body: unknown, xff?: string, cookie?: string) {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (xff) headers["x-forwarded-for"] = xff;
+  if (cookie) headers["cookie"] = cookie;
   return fetch(`${base}${path}`, {
     method: "POST",
     headers,
@@ -533,5 +535,57 @@ describe("S1 RED — auth-public traffic rate limiting", () => {
     expect((await post(emptyPath, { email }, nextIp())).status).toBe(200);
     expect((await post(emptyPath, { email }, nextIp())).status).toBe(200);
     expect((await post(emptyPath, { email }, nextIp())).status).toBe(429);
+  });
+
+  it("14. the extractor receives the full ctx — body, headers, cookies, query, params", async () => {
+    setSharedConfig(trafficConfig({ security_rate_limit_auth_public_user_points: 20, security_rate_limit_auth_public_ip_points: 20 }));
+    const base0 = routePath("ctx");
+    const path = base0 + "/item/:item_id";
+    let seen: unknown = null;
+    await install([{
+      method: "POST",
+      path,
+      auth: "public",
+      body: (raw) => raw,
+      traffic: { class: "auth-public", user_key: (ctx) => { seen = ctx; return "probe"; } },
+      handler: async () => ({ ok: true }),
+    }]);
+    const res = await post(path.replace(":item_id", "abc123") + "?source=spec", { email: "ctx@x.io" }, undefined, "session_token=tok-99; other=1");
+    expect(res.status).toBe(200);
+    const ctx = seen as {
+      body: { email?: string };
+      headers: Record<string, unknown>;
+      cookies: Record<string, string>;
+      query: URLSearchParams;
+      params: Record<string, string>;
+    };
+    expect(ctx).toBeTruthy();
+    expect(ctx.body).toEqual({ email: "ctx@x.io" });
+    expect(ctx.cookies.session_token).toBe("tok-99");
+    expect(ctx.cookies.other).toBe("1");
+    expect(typeof ctx.headers["content-type"]).toBe("string");
+    expect(ctx.query.get("source")).toBe("spec");
+    expect(ctx.params.item_id).toBe("abc123");
+  });
+
+  it("15. cookie-keyed extraction shares the account bucket across different IPs", async () => {
+    setSharedConfig(trafficConfig({ security_rate_limit_auth_public_user_points: 2, security_rate_limit_auth_public_ip_points: 20 }));
+    const path = routePath("cookie-key");
+    await install([{
+      method: "POST",
+      path,
+      auth: "public",
+      body: (raw) => raw,
+      traffic: { class: "auth-public", user_key: (ctx) => ctx.cookies.user_token ?? null },
+      handler: failHandler,
+    }]);
+    // two failed attempts, same cookie identity, DIFFERENT source IPs — 401 within budget
+    expect((await post(path, {}, nextIp(), "user_token=same-user")).status).toBe(401);
+    expect((await post(path, {}, nextIp(), "user_token=same-user")).status).toBe(401);
+    // third — yet another fresh IP — the ACCOUNT bucket is exhausted: 429
+    const blocked = await post(path, {}, nextIp(), "user_token=same-user");
+    expect(blocked.status).toBe(429);
+    // a different cookie identity still reaches the handler: 401, not 429
+    expect((await post(path, {}, nextIp(), "user_token=other-user")).status).toBe(401);
   });
 });

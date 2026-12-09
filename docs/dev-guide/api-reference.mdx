@@ -2886,7 +2886,8 @@ tests only. |
 |-------|------|-------------|
 | class | `TrafficClass` | Traffic-enforcement class. Default derives from `auth`: public → auth-public,
  user → authed, api_key → internal. |
-| user_key | `(body: unknown) => string \| null \| undefined` | Extracts the credential identifier from the best-effort parsed body.
+| user_key | `(ctx: TrafficKeyContext) => string \| null \| undefined` | Extracts the credential identifier from the request envelope (body,
+ headers, cookies, query, path params).
  Required on credential-bearing auth-public routes unless `ip_only` is explicit. |
 | ip_only | `boolean` | Visible declaration that this auth-public route is intentionally keyed only by IP. |
 | exempt_reason | `string` | Required auditable reason when `class` is `exempt`. |
@@ -3427,6 +3428,24 @@ Telemetry/logging block distributed via SharedConfig.
 | route_pattern | `string` |  |
 | ip_key | `string` |  |
 | user_key | `string \| null` |  |
+
+### `TrafficKeyContext`
+
+Extraction context handed to the traffic `user_key` extractor.
+The extractor is a pure function of the request envelope — body AND
+headers, cookies, query and path params — so credential keying can use
+whatever channel the credential actually travels in (JSON body for
+login, cookie for session-bound flows, header for API keys, query for
+GET links). Returning null/undefined means "no account identity
+extractable" — the request is counted IP-only (SDK-sanctioned fallback).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| body | `unknown` | Parsed ext-json body (undefined when absent or malformed). |
+| headers | `IncomingHttpHeaders` | Raw request headers (node lowercase form). |
+| cookies | `Record<string, string>` | Parsed Cookie header — name → decoded value. |
+| query | `URLSearchParams` | URL query parameters. |
+| params | `Record<string, string>` | Path params extracted from `:name` segments. |
 
 ### `TrafficPort`
 
@@ -8225,6 +8244,14 @@ comparator returns NaN on undefined and corrupts the whole sort.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | params | `URLSearchParams` |  |
+
+### `parseCookieHeader(header): Record<string, string>`
+
+Minimal cookie-header parser — split on ';', first '=' separates, values decoded best-effort.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| header | `string \| undefined` |  |
 
 ### `parseDecimal(input): Decimal`
 

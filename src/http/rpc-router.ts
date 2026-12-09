@@ -56,13 +56,55 @@ import { logger } from "../lifecycle/logger.js";
 export type RpcAuthKind = "user" | "api_key" | "public";
 export type RpcMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+/**
+ * Extraction context handed to the traffic `user_key` extractor.
+ * The extractor is a pure function of the request envelope — body AND
+ * headers, cookies, query and path params — so credential keying can use
+ * whatever channel the credential actually travels in (JSON body for
+ * login, cookie for session-bound flows, header for API keys, query for
+ * GET links). Returning null/undefined means "no account identity
+ * extractable" — the request is counted IP-only (SDK-sanctioned fallback).
+ */
+export interface TrafficKeyContext {
+  /** Parsed ext-json body (undefined when absent or malformed). */
+  body: unknown;
+  /** Raw request headers (node lowercase form). */
+  headers: import("node:http").IncomingHttpHeaders;
+  /** Parsed Cookie header — name → decoded value. */
+  cookies: Record<string, string>;
+  /** URL query parameters. */
+  query: URLSearchParams;
+  /** Path params extracted from `:name` segments. */
+  params: Record<string, string>;
+}
+
+/** Minimal cookie-header parser — split on ';', first '=' separates, values decoded best-effort. */
+export function parseCookieHeader(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 0) continue;
+    const name = part.slice(0, idx).trim();
+    if (!name) continue;
+    const raw = part.slice(idx + 1).trim();
+    try {
+      out[name] = decodeURIComponent(raw);
+    } catch {
+      out[name] = raw;
+    }
+  }
+  return out;
+}
+
 export interface RpcRouteTraffic {
   /** Traffic-enforcement class. Default derives from `auth`: public → auth-public,
    *  user → authed, api_key → internal. */
   class?: TrafficClass;
-  /** Extracts the credential identifier from the best-effort parsed body.
+  /** Extracts the credential identifier from the request envelope (body,
+   *  headers, cookies, query, path params).
    *  Required on credential-bearing auth-public routes unless `ip_only` is explicit. */
-  user_key?: (body: unknown) => string | null | undefined;
+  user_key?: (ctx: TrafficKeyContext) => string | null | undefined;
   /** Visible declaration that this auth-public route is intentionally keyed only by IP. */
   ip_only?: boolean;
   /** Required auditable reason when `class` is `exempt`. */
@@ -542,7 +584,18 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
               }
             }
             try {
-              user_key = route.traffic.user_key(parsedBody) ?? null;
+              const m = regex.exec(path);
+              const extractorParams: Record<string, string> = m
+                ? Object.fromEntries(paramNames.map((n, i) => [n, m[i + 1]!]))
+                : {};
+              user_key =
+                route.traffic.user_key({
+                  body: parsedBody,
+                  headers: req.headers,
+                  cookies: parseCookieHeader(req.headers.cookie),
+                  query: url.searchParams,
+                  params: extractorParams,
+                }) ?? null;
             } catch (error) {
               const extractorKey = `${route.method} ${route.path}`;
               if (!userKeyExtractorErrorsLogged.has(extractorKey)) {

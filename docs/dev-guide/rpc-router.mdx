@@ -102,7 +102,7 @@ not consume points yet.
 For `auth-public` routes the factory runs a Redis-backed dual-bucket check
 **before auth resolution**:
 
-- the account bucket is keyed by the declared `traffic.user_key(body)` extractor;
+- the account bucket is keyed by the declared `traffic.user_key(ctx)` extractor, where `ctx` is the full request envelope — `{ body, headers, cookies, query, params }` — so credential keying can use whichever channel the credential travels in (JSON body for login, cookie for session-bound flows, header for API keys, query for GET links);
 - the IP bucket is keyed by the socket IP, refined to `socket_ip:rightmost_xff`
   only when `security_rate_limit_behind_reverse_proxy` is true and the socket IP
   matches `security_rate_limit_trusted_proxies` (IP/CIDR, comma-separated);

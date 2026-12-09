@@ -276,6 +276,7 @@ export {
 export { createHttpServer, resolveHttpBindHost, type HttpServerOptions } from "./http/http-server.js";
 export {
   makeRpcRouter,
+  parseCookieHeader,
   composeRouteHandlers,
   brandRouteHandler,
   isFactoryRouteHandler,
@@ -283,6 +284,7 @@ export {
   type RpcRoute,
   type RpcRouteContext,
   type RpcRouteTraffic,
+  type TrafficKeyContext,
   type RpcRouterDeps,
   type RouteHandler,
 } from "./http/rpc-router.js";
