@@ -1,0 +1,362 @@
+/**
+ * licensing engine core — scan/classify/gate/render, zero-dep, in-memory.
+ *
+ * Input: a flat closure of packages for ONE artifact (adapters that compute
+ * the closure from lockfiles/install trees are a separate layer). Output:
+ * resolved licenses + rendered artifacts as strings. The policy gate makes
+ * unknown/unresolved/strong-copyleft states unrepresentable in a passing run.
+ */
+
+import { LICENSING_OVERLAY, type OverlayEntry } from './overlay';
+
+export interface PackageInput {
+  name: string;
+  version: string;
+  declaredLicense?: string;
+  licenseText?: string;
+  copyright?: string;
+  upstreamUrl?: string;
+}
+
+export type LicenseFamily =
+  | 'permissive'
+  | 'weak-copyleft'
+  | 'lgpl'
+  | 'font'
+  | 'strong-copyleft'
+  | 'unknown';
+
+export interface ResolvedPackage {
+  packageKey: string;
+  name: string;
+  version: string;
+  licenseDeclared?: string;
+  licenseConcluded: string;
+  family: LicenseFamily;
+  overlay: boolean;
+  election?: { from: string; chosen: string; reason: string };
+  provisional?: boolean;
+  notes?: string[];
+  nested?: { name: string; license: string }[];
+  sourceDirections?: string[];
+  copyright?: string;
+  upstreamUrl?: string;
+  obligations: string[];
+}
+
+export interface EngineInput {
+  artifact: string;
+  platform: string;
+  packages: PackageInput[];
+  overlayExtra?: OverlayEntry[];
+}
+
+export interface EngineResult {
+  ok: boolean;
+  violations: string[];
+  warnings: string[];
+  resolved: ResolvedPackage[];
+  artifacts: { manifestJson: string; noticesMd: string; spdxJson: string };
+}
+
+const PERMISSIVE = new Set([
+  'MIT', 'APACHE-2.0', 'ISC', 'BSD-2-CLAUSE', 'BSD-3-CLAUSE', 'BSD',
+  'BLUEOAK-1.0.0', 'CC0-1.0', 'UNLICENSE', '0BSD', 'MIT-0', 'MIT/X11',
+  'PYTHON-2.0', 'ZLIB', 'WTFPL', 'MIT/X11 (X11)',
+]);
+
+function norm(expr: string): string {
+  return expr.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+function isOrExpression(expr: string): boolean {
+  // SPDX OR operator is uppercase with surrounding whitespace — the lowercase
+  // "or" inside "-or-later" must never false-positive (word-boundary bug:
+  // hyphens are non-word chars, so /\bor\b/i matches AGPL-3.0-or-later).
+  return /\sOR\s/.test(expr);
+}
+
+function classify(expr: string): LicenseFamily {
+  const n = norm(expr);
+  if (/^(GPL-|AGPL-|SSPL)/.test(n) || /\bAGPL-|\bSSPL-/.test(n)) return 'strong-copyleft';
+  if (/\bGPL-\d/.test(n) && !/LGPL/.test(n)) return 'strong-copyleft';
+  if (/LGPL/.test(n)) return 'lgpl';
+  if (/\bMPL-2\.0\b|\bEPL-2\.0\b|\bEPL-1\.0\b|\bMPL-1\.1\b/.test(n)) return 'weak-copyleft';
+  if (/OFL/.test(n)) return 'font';
+  const parts = n.split(/\s+AND\s+|\s+/).filter((p) => p.length > 1);
+  if (parts.length > 0 && parts.every((p) => PERMISSIVE.has(p))) return 'permissive';
+  if (PERMISSIVE.has(n)) return 'permissive';
+  return 'unknown';
+}
+
+function findOverlay(name: string, version: string, entries: OverlayEntry[]): OverlayEntry | undefined {
+  const key = `${name}@${version}`;
+  return (
+    entries.find((e) => e.match === key) ??
+    entries.find((e) => e.match === name) ??
+    entries.find((e) => e.match.endsWith('*') && name.startsWith(e.match.slice(0, -1)))
+  );
+}
+
+function obligationsFor(family: LicenseFamily): string[] {
+  const base = ['notice', 'license-text'];
+  if (family === 'weak-copyleft') return [...base, 'source-direction'];
+  if (family === 'lgpl') return [...base, 'source-direction', 'relinking-notice'];
+  return base;
+}
+
+export function runEngine(input: EngineInput): EngineResult {
+  const entries = [...LICENSING_OVERLAY, ...(input.overlayExtra ?? [])];
+  const violations: string[] = [];
+  const warnings: string[] = [];
+  const resolved: ResolvedPackage[] = [];
+
+  const sorted = [...input.packages].sort((a, b) =>
+    `${a.name}@${a.version}`.localeCompare(`${b.name}@${b.version}`),
+  );
+
+  for (const p of sorted) {
+    const packageKey = `${p.name}@${p.version}`;
+    const ov = findOverlay(p.name, p.version, entries);
+
+    // overlay resolution wins — it is the governance record
+    if (ov?.license) {
+      const family = classify(ov.license);
+      const election =
+        p.declaredLicense && isOrExpression(p.declaredLicense) && ov.license !== p.declaredLicense
+          ? { from: p.declaredLicense, chosen: ov.license, reason: ov.reason }
+          : undefined;
+      resolved.push({
+        packageKey,
+        name: p.name,
+        version: p.version,
+        licenseDeclared: p.declaredLicense,
+        licenseConcluded: ov.license,
+        family,
+        overlay: true,
+        ...(election ? { election } : {}),
+        ...(ov.provisional ? { provisional: true } : {}),
+        ...(ov.notes ? { notes: ov.notes } : {}),
+        ...(ov.nested ? { nested: ov.nested } : {}),
+        ...(ov.sourceDirections ? { sourceDirections: ov.sourceDirections } : {}),
+        ...(p.copyright ? { copyright: p.copyright } : {}),
+        ...(p.upstreamUrl ? { upstreamUrl: p.upstreamUrl } : {}),
+        obligations: obligationsFor(family),
+      });
+      continue;
+    }
+
+    if (!p.declaredLicense) {
+      violations.push(`${packageKey}: unknown license — no declared license and no overlay coverage`);
+      continue;
+    }
+    if (isOrExpression(p.declaredLicense)) {
+      violations.push(
+        `${packageKey}: dual/multi-license "${p.declaredLicense}" requires an explicit election in the overlay — elections are governance, never silent`,
+      );
+      continue;
+    }
+    const family = classify(p.declaredLicense);
+    if (family === 'strong-copyleft') {
+      violations.push(
+        `${packageKey}: strong copyleft license "${p.declaredLicense}" (GPL/AGPL/SSPL) is forbidden in PrimeBrick distribution`,
+      );
+      continue;
+    }
+    if (family === 'unknown') {
+      violations.push(`${packageKey}: unknown license "${p.declaredLicense}" — add overlay coverage or remove the dependency`);
+      continue;
+    }
+    resolved.push({
+      packageKey,
+      name: p.name,
+      version: p.version,
+      licenseDeclared: p.declaredLicense,
+      licenseConcluded: p.declaredLicense,
+      family,
+      overlay: false,
+      ...(p.copyright ? { copyright: p.copyright } : {}),
+      ...(p.upstreamUrl ? { upstreamUrl: p.upstreamUrl } : {}),
+      obligations: obligationsFor(family),
+    });
+  }
+
+  // caller-asserted extra entries must match — builtin overlay is a standing
+  // library across artifacts, absence there is normal
+  for (const e of input.overlayExtra ?? []) {
+    const hit = input.packages.some((p) =>
+      e.match.endsWith('*')
+        ? p.name.startsWith(e.match.slice(0, -1))
+        : e.match === p.name || e.match === `${p.name}@${p.version}`,
+    );
+    if (!hit) warnings.push(`overlay entry "${e.match}" matches no package in this artifact closure`);
+  }
+
+  const ok = violations.length === 0;
+  return {
+    ok,
+    violations,
+    warnings,
+    resolved,
+    artifacts: {
+      manifestJson: renderManifest(input, resolved),
+      noticesMd: renderNotices(input, resolved),
+      spdxJson: renderSpdx(input, resolved),
+    },
+  };
+}
+
+// ── renderers — deterministic: inputs pre-sorted, stable iteration ──
+
+function renderManifest(input: EngineInput, resolved: ResolvedPackage[]): string {
+  const families: Record<string, number> = {};
+  for (const r of resolved) families[r.family] = (families[r.family] ?? 0) + 1;
+  return JSON.stringify(
+    {
+      artifact: input.artifact,
+      platform: input.platform,
+      generator: '@primebrick/licensing-engine',
+      counts: { total: resolved.length, families },
+      packages: resolved,
+    },
+    null,
+    2,
+  );
+}
+
+function renderNotices(input: EngineInput, resolved: ResolvedPackage[]): string {
+  const out: string[] = [];
+  out.push(`# THIRD-PARTY NOTICES — ${input.artifact}`);
+  out.push('');
+  out.push(
+    `Generated automatically from the exact dependency closure of this build (${input.platform}). ` +
+      `Licensing metadata is also published in SPDX ISO/IEC 5962 format alongside this document.`,
+  );
+  out.push('');
+  out.push(
+    'PrimeBrick is MIT-licensed open source. The third-party components listed below are licensed ' +
+      'under terms permitting use and redistribution; their respective license texts are included ' +
+      'in the `licenses/` directory of this distribution.',
+  );
+  out.push('');
+
+  const copyleftish = resolved.filter((r) => r.family === 'lgpl' || r.family === 'weak-copyleft');
+  if (copyleftish.length > 0) {
+    out.push('## Copyleft-licensed components and source directions');
+    out.push('');
+    for (const r of copyleftish) {
+      out.push(`### ${r.packageKey} — ${r.licenseConcluded}`);
+      out.push('');
+      out.push(
+        'This component is used unmodified. Its license permits use and redistribution within this ' +
+          'MIT-licensed product under the conditions of the license text included in `licenses/`.',
+      );
+      if (r.family === 'lgpl') {
+        out.push(
+          'The library is dynamically linked and may be replaced with a modified, interface-compatible ' +
+            'version (relinking freedom per LGPL-3.0 §4).',
+        );
+      }
+      if (r.sourceDirections) {
+        out.push('');
+        out.push('Corresponding source (exact versions):');
+        for (const s of r.sourceDirections) out.push(`- ${s}`);
+      }
+      if (r.nested) {
+        out.push('');
+        out.push('This prebuilt binary bundles the following third-party libraries:');
+        out.push('');
+        out.push('| library | license |');
+        out.push('|---|---|');
+        for (const n of r.nested) out.push(`| ${n.name} | ${n.license} |`);
+      }
+      out.push('');
+    }
+  }
+
+  const elections = resolved.filter((r) => r.election);
+  if (elections.length > 0) {
+    out.push('## License elections for dual-licensed components');
+    out.push('');
+    for (const r of elections) {
+      out.push(
+        `- **${r.packageKey}**: \`${r.election!.from}\` — ${r.election!.chosen} chosen as the distribution license (${r.election!.reason}).`,
+      );
+    }
+    out.push('');
+  }
+
+  const provisional = resolved.filter((r) => r.provisional);
+  if (provisional.length > 0) {
+    out.push('## Provisional entries');
+    out.push('');
+    for (const r of provisional) {
+      out.push(`- **${r.packageKey}** — ${r.licenseConcluded} (provisional)`);
+      for (const n of r.notes ?? []) out.push(`  - ${n}`);
+    }
+    out.push('');
+  }
+
+  const fonts = resolved.filter((r) => r.family === 'font');
+  if (fonts.length > 0) {
+    out.push('## Font licenses');
+    out.push('');
+    for (const r of fonts) {
+      out.push(
+        `- **${r.packageKey}** — ${r.licenseConcluded}. Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter). ` +
+          'The font software is redistributed under the SIL Open Font License 1.1; the license text is included in `licenses/`.',
+      );
+    }
+    out.push('');
+  }
+
+  out.push('## All components');
+  out.push('');
+  out.push('| package | license (concluded) | family |');
+  out.push('|---|---|---|');
+  for (const r of resolved) out.push(`| ${r.packageKey} | ${r.licenseConcluded} | ${r.family} |`);
+  out.push('');
+
+  const neededTexts = new Set<string>();
+  for (const r of resolved) neededTexts.add(r.licenseConcluded);
+  const hasLgpl = resolved.some((r) => r.family === 'lgpl');
+  out.push('## License texts');
+  out.push('');
+  out.push('The following license texts accompany this distribution in `licenses/`:');
+  if (hasLgpl) {
+    // LGPL-3.0 §4b requires BOTH copies — verbatim full names, never abbreviations
+    out.push('- GNU LESSER GENERAL PUBLIC LICENSE version 3 → `licenses/LGPL-3.0-or-later.txt`');
+    out.push('- GNU GENERAL PUBLIC LICENSE version 3 → `licenses/GPL-3.0.txt`');
+  }
+  for (const t of [...neededTexts].sort()) out.push(`- ${t} license text → \`licenses/${t}.txt\``);
+  out.push('');
+  return out.join('\n');
+}
+
+function renderSpdx(input: EngineInput, resolved: ResolvedPackage[]): string {
+  const spdxId = (key: string) => `SPDXRef-Package-${key.replace(/[^A-Za-z0-9.-]/g, '-')}`;
+  return JSON.stringify(
+    {
+      spdxVersion: 'SPDX-2.3',
+      dataLicense: 'CC0-1.0',
+      SPDXID: 'SPDXRef-DOCUMENT',
+      name: `primebrick-${input.artifact}-licensing`,
+      documentNamespace: `https://primebrick.dev/spdx/${input.artifact}/${input.platform}`,
+      creationInfo: {
+        creators: ['Tool: primebrick-licensing-engine'],
+        created: 'build-time',
+      },
+      packages: resolved.map((r) => ({
+        SPDXID: spdxId(r.packageKey),
+        name: r.name,
+        versionInfo: r.version,
+        downloadLocation: r.upstreamUrl ?? 'NOASSERTION',
+        licenseConcluded: r.licenseConcluded,
+        licenseDeclared: r.licenseDeclared ?? 'NOASSERTION',
+        copyrightText: r.copyright ?? 'NOASSERTION',
+      })),
+    },
+    null,
+    2,
+  );
+}
