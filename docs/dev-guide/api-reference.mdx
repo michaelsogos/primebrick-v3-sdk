@@ -2149,6 +2149,15 @@ Structural mirror of dal-pg `AuditPort`.
 | uuid | `string` |  |
 | changed_fields | `string[]` |  |
 
+### `MessageEnvelope`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| enc | `1` |  |
+| gen | `number` |  |
+| iv | `string` |  |
+| data | `string` |  |
+
 ### `MessageKeyMaterial`
 
 shape of the `service_message_key_material` row value in system.config_entries
@@ -7675,6 +7684,14 @@ permission check).
 | actions | `typeOperator \| undefined` |  |
 | op | `string` |  |
 
+### `isEnvelope(parsed): parsed is MessageEnvelope`
+
+Type guard — a parsed wire object is an encrypted envelope.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| parsed | `unknown` |  |
+
 ### `isFactoryRouteHandler(h): h is RouteHandler`
 
 True when `h` was produced by an approved factory — `makeRpcRouter`,
@@ -8244,6 +8261,13 @@ roles path. Throws on empty payload or missing `sub` claim.
 |-----------|------|-------------|
 | col | `MetaColumn` |  |
 
+### `openEnvelope(envelope, keyResolver): OpenedEnvelope`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| envelope | `MessageEnvelope` |  |
+| keyResolver | `(generation: number) => Buffer<ArrayBufferLike> \| null` |  |
+
 ### `operationIdFor(method, path): string`
 
 operationId from method + path, snake_case:
@@ -8434,6 +8458,17 @@ declared schema guarantees it (required AND `pathCompatible`).
 |-----------|------|-------------|
 | callableSchema | `Record<string, unknown>` |  |
 | sourceSchema | `Record<string, unknown> \| null \| undefined` |  |
+
+### `peekEnvelopeGeneration(payload): number \| null`
+
+Read the key generation of a wire envelope WITHOUT opening it — metadata
+only, for security-log correlation (a tampered ciphertext still carries
+the generation it claims). Returns null for plaintext or unparseable
+payloads. Never throws, never exposes payload content.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| payload | `Uint8Array` |  |
 
 ### `pgDivScale(a, b): number`
 
@@ -8790,6 +8825,24 @@ This is the successor's `default_from` — the `at`-axis boundary.
 | every | `string` |  |
 | tz | `string` |  |
 
+### `rewrapEnvelope(envelope, keyResolver, newKey, newGeneration): string`
+
+Cryptographic copy — the KMS ReEncrypt primitive (TOC-5b, D2-(ii)
+ratified 2026-12-09): decrypt the ciphertext and re-encrypt the EXACT
+same plaintext bytes under the current generation, a fresh iv the only
+difference. The plaintext is never parsed and never re-serialized —
+byte-identity holds even if the payload schema or the ext-json codec
+evolves under a long-lived schedule. FABRIC MACHINERY ONLY: the sole
+legitimate caller is the payload-source resealer; business code must
+never rewrap — it publishes fresh messages instead.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| envelope | `MessageEnvelope` |  |
+| keyResolver | `(generation: number) => Buffer<ArrayBufferLike> \| null` |  |
+| newKey | `Buffer` |  |
+| newGeneration | `number` |  |
+
 ### `rewriteLucideBarrelImports(code): LucideRewriteResult`
 
 Remote-build transform: decomposes named imports of the lucide vendor
@@ -8937,6 +8990,18 @@ satisfies the hint; a bare `type:"string"` is a lie.
 |-----------|------|-------------|
 | field | `string` |  |
 | prop | `Record<string, unknown>` |  |
+
+### `sealEnvelope(key, generation, payload, headers): string`
+
+Seal payload + sensitive headers into the wire envelope string.
+`key` is the 32-byte generation key from the MessageKeyProvider.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| key | `Buffer` |  |
+| generation | `number` |  |
+| payload | `unknown` |  |
+| headers | `Record<string, string>` |  |
 
 ### `searchableTextColumns(columns): MetaColumn[]`
 

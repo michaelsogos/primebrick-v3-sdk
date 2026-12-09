@@ -609,6 +609,21 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
               } catch {
                 parsedBody = undefined;
               }
+              // body_format:"form" keying visibility — the canonical OAuth
+              // shape is urlencoded, never JSON. Without this fallback the
+              // extractor would see `undefined` for exactly the traffic RFC
+              // 6749 mandates, silently degrading client_id keying to ip-only.
+              // Mirrors the validation-stage condition byte-for-byte.
+              if (
+                parsedBody === undefined &&
+                route.body_format === "form" &&
+                !(req.headers["content-type"] ?? "").includes("json")
+              ) {
+                const params = new URLSearchParams(rawBody);
+                const obj: Record<string, string> = {};
+                for (const [k, v] of params) obj[k] = v;
+                parsedBody = obj;
+              }
             }
             try {
               const m = regex.exec(path);

@@ -606,4 +606,49 @@ describe("S1 RED — auth-public traffic rate limiting", () => {
     expect(statuses).toEqual([200, 200, 429, 429, 429, 429]);
   }, 30_000);
 
+
+  it("21 — body_format:form — user_key extractor sees the form-parsed body (RFC6749 keying visibility)", async () => {
+    // The traffic stage runs BEFORE validation and parses the raw body for
+    // keying. On form routes the canonical OAuth shape is urlencoded, not JSON —
+    // if the stage only tried extJsonParse the extractor would see `undefined`
+    // and client_id keying would silently degrade to ip-only for exactly the
+    // traffic shape RFC6749 mandates. This contract pins form-body visibility.
+    setSharedConfig(trafficConfig({ security_rate_limit_auth_public_ip_points: 20 }));
+    const path = routePath("form-keying");
+    await install([{
+      method: "POST",
+      path,
+      auth: "public",
+      body_format: "form",
+      body: (raw) => raw,
+      traffic: {
+        class: "auth-public",
+        user_key: (ctx) =>
+          ctx.body && typeof ctx.body === "object" && typeof (ctx.body as { client_id?: unknown }).client_id === "string"
+            ? (ctx.body as { client_id: string }).client_id
+            : null,
+      },
+      handler: failHandler,
+    }]);
+    const postForm = (clientId: string, xff?: string) => {
+      const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded" };
+      if (xff) headers["x-forwarded-for"] = xff;
+      return fetch(`${base}${path}`, {
+        method: "POST",
+        headers,
+        body: `grant_type=authorization_code&client_id=${encodeURIComponent(clientId)}&code=x`,
+      });
+    };
+    const victim = `form-victim-${RUN}`;
+    // two failed attempts, same client_id, fresh source IPs — 401 within budget
+    expect((await postForm(victim, nextIp())).status).toBe(401);
+    expect((await postForm(victim, nextIp())).status).toBe(401);
+    // third — the ACCOUNT bucket keyed on the form client_id is exhausted: 429.
+    // Were the extractor blind to form bodies, every request would key ip-only
+    // on a fresh bucket and this would be 401 — the regression this test kills.
+    expect((await postForm(victim, nextIp())).status).toBe(429);
+    // a different client_id still reaches the handler: 401, not 429
+    expect((await postForm(`form-other-${RUN}`, nextIp())).status).toBe(401);
+  });
+
 });
