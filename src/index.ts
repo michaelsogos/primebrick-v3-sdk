@@ -209,6 +209,17 @@ export {
   type MessageKeyMaterial,
   type MessageKeyMaterialReader,
 } from "./nats/message-key-provider.js";
+// Envelope primitives — FABRIC MACHINERY ONLY (resealer + codec + test
+// fixtures). Business code publishes/consumes through NatsClient; it never
+// seals, opens, or rewraps by hand.
+export {
+  sealEnvelope,
+  openEnvelope,
+  rewrapEnvelope,
+  isEnvelope,
+  type MessageEnvelope,
+} from "./nats/message-envelope.js";
+export { peekEnvelopeGeneration } from "./nats/message-codec.js";
 export {
   ENTITY_EVENTS_FILTER,
   ENTITY_EVENTS_MAX_AGE_SECS,
