@@ -1,0 +1,165 @@
+/**
+ * licensing CLI — end-to-end artifact emission for ONE artifact.
+ *
+ *   bun tools/licensing/cli.ts --lockfile <path> --importer <path> \
+ *     --artifact <name> --os linux --cpu x64 --node-modules <dir> --out <dir>
+ *
+ * Gate semantics are enforcement-grade: any policy violation — including a
+ * missing license TEXT for copyleft/font families — means no artifact set is
+ * written. A compliance document that ships with silent gaps is worse than
+ * none; the build must fail instead.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parsePnpmLock, computeClosure } from './lockfile';
+import { buildInstallIndex, resolvePackageMeta } from './resolve';
+import { runEngine, type PackageInput } from './engine';
+
+export interface CliOptions {
+  lockfile: string;
+  importer: string;
+  artifact: string;
+  os?: string;
+  cpu?: string;
+  nodeModulesDir: string;
+  outDir: string;
+}
+
+export interface CliResult {
+  ok: boolean;
+  violations: string[];
+  warnings: string[];
+  filesWritten: string[];
+}
+
+const TEXT_REQUIRED_FAMILIES = new Set(['weak-copyleft', 'lgpl', 'strong-copyleft', 'font']);
+
+export async function runCli(opts: CliOptions): Promise<CliResult> {
+  const lock = parsePnpmLock(readFileSync(opts.lockfile, 'utf8'));
+  const closure = computeClosure(lock, opts.importer, { os: opts.os, cpu: opts.cpu });
+  const idx = buildInstallIndex(opts.nodeModulesDir);
+
+  const licenseTexts = new Map<string, string>();
+  const packages: PackageInput[] = closure.map((p) => {
+    const key = `${p.name}@${p.version}`;
+    const dir = idx.lookup(p.name, p.version);
+    const meta = dir ? resolvePackageMeta(dir) : {};
+    if (meta.licenseText) licenseTexts.set(key, meta.licenseText);
+    return {
+      name: p.name,
+      version: p.version,
+      declaredLicense: meta.declaredLicense,
+      licenseText: meta.licenseText,
+      copyright: meta.copyright,
+      upstreamUrl: meta.upstreamUrl,
+    };
+  });
+
+  const platform = [opts.os, opts.cpu].filter(Boolean).join('-') || 'any';
+  const result = runEngine({ artifact: opts.artifact, platform, packages });
+
+  // license-text completeness gate — verbatim text per distinct license.
+  // Fallback chain: closure carrier (the physically distributed file) first,
+  // embedded canonical SPDX text second — foreign-platform optional binaries
+  // never exist in the install tree, so without the canonical layer every
+  // copyleft text obligation would be unfulfillable. Missing both = violation.
+  const violations = [...result.violations];
+  const warnings = [...result.warnings];
+  // required texts are per-OPERAND: an AND-compound conclusion (e.g. the
+  // sharp binaries' `Apache-2.0 AND LGPL-3.0-or-later`) requires each operand's
+  // text, not a file named after the compound. Carrier precedence applies to
+  // simple conclusions (the physically distributed file wins); compound
+  // operands resolve from the embedded canonical set, which holds the
+  // invariant legal texts.
+  const operandsOf = (concluded: string): string[] =>
+    concluded
+      .replace(/[()]/g, '')
+      .split(/\s+AND\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  const textByLicense = new Map<string, string>();
+  const embeddedDir = new URL('./license-texts/', import.meta.url);
+  const embedded = (id: string): string | undefined => {
+    try {
+      return readFileSync(new URL(`./${id}.txt`, embeddedDir), 'utf8');
+    } catch {
+      return undefined;
+    }
+  };
+  const missingText: { operand: string; pkg: string; family: string }[] = [];
+  for (const r of [...result.resolved].sort((a, b) => a.packageKey.localeCompare(b.packageKey))) {
+    for (const operand of operandsOf(r.licenseConcluded)) {
+      if (textByLicense.has(operand)) continue;
+      const carrier = r.licenseConcluded === operand ? licenseTexts.get(r.packageKey) : undefined;
+      const text = carrier ?? embedded(operand);
+      if (text) {
+        textByLicense.set(operand, text);
+      } else {
+        missingText.push({ operand, pkg: r.packageKey, family: r.family });
+      }
+    }
+  }
+  for (const m of missingText) {
+    if (textByLicense.has(m.operand)) continue;
+    if (TEXT_REQUIRED_FAMILIES.has(m.family as never)) {
+      violations.push(
+        `missing license text for ${m.operand} (required by ${m.pkg}, family ${m.family}) — no carrier in the install tree and no canonical embedded text`,
+      );
+    } else if (!warnings.some((w) => w.includes(m.operand))) {
+      warnings.push(`no license text carrier found for ${m.operand} — text file not emitted`);
+    }
+  }
+
+  if (violations.length > 0) return { ok: false, violations, warnings, filesWritten: [] };
+
+  mkdirSync(join(opts.outDir, 'licenses'), { recursive: true });
+  const written: string[] = [];
+  const emit = (rel: string, content: string) => {
+    writeFileSync(join(opts.outDir, rel), content, 'utf8');
+    written.push(rel);
+  };
+  emit('THIRD-PARTY-NOTICES.md', result.artifacts.noticesMd);
+  emit('licensing-manifest.json', result.artifacts.manifestJson);
+  emit('licensing-sbom.spdx.json', result.artifacts.spdxJson);
+  for (const [license, text] of [...textByLicense.entries()].sort((a, b) => a[0].localeCompare(b[0])))
+    emit(join('licenses', `${license.replace(/[/\\]/g, '-')}.txt`), text.endsWith('\n') ? text : `${text}\n`);
+
+  return { ok: true, violations, warnings, filesWritten: written };
+}
+
+function parseArgv(argv: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    if (argv[i]?.startsWith('--')) out[argv[i].slice(2)] = argv[i + 1] ?? '';
+  }
+  return out;
+}
+
+/* c8 ignore start — process entry */
+if (import.meta.main) {
+  const args = parseArgv(process.argv.slice(2));
+  if (!args.lockfile || !args.importer || !args.artifact || !args['node-modules'] || !args.out) {
+    console.error(
+      'usage: bun tools/licensing/cli.ts --lockfile <path> --importer <path> --artifact <name> [--os linux] [--cpu x64] --node-modules <dir> --out <dir>',
+    );
+    process.exit(2);
+  }
+  const res = await runCli({
+    lockfile: args.lockfile,
+    importer: args.importer,
+    artifact: args.artifact,
+    os: args.os,
+    cpu: args.cpu,
+    nodeModulesDir: args['node-modules'],
+    outDir: args.out,
+  });
+  for (const w of res.warnings) console.warn(`warning: ${w}`);
+  if (!res.ok) {
+    for (const v of res.violations) console.error(`violation: ${v}`);
+    console.error(`licensing gate FAILED for ${args.artifact} — no artifacts written`);
+    process.exit(1);
+  }
+  console.log(`licensing artifacts written for ${args.artifact}: ${res.filesWritten.length} files`);
+  for (const f of res.filesWritten) console.log(`  ${f}`);
+}
+/* c8 ignore stop */

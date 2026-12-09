@@ -83,6 +83,11 @@ export const LICENSING_OVERLAY: OverlayEntry[] = [
     license: 'BSD-3-Clause',
     reason: 'dual (AFL-2.1 OR BSD-3-Clause) — BSD-3-Clause branch elected',
   },
+  {
+    match: 'type-fest',
+    license: 'MIT',
+    reason: 'dual (MIT OR CC0-1.0) — MIT branch elected as the distribution license',
+  },
 
   // ── sharp / libvips nested binary surface ──
   {
