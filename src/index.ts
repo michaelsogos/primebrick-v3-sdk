@@ -199,7 +199,7 @@ export { GracefulShutdown, type CleanupFn } from "./lifecycle/graceful-shutdown.
 export { setProcessInterval } from "./lifecycle/process-registry.js";
 
 // NATS
-export { NatsClient, msgHeader } from "./nats/nats-client.js";
+export { NatsClient, msgHeader, buildMsgHeaders } from "./nats/nats-client.js";
 export {
   MessageKeyProvider,
   setMessageKeyProvider,

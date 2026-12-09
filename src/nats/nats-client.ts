@@ -58,7 +58,7 @@ const TRANSPORT_SELF_CLASSIFYING_CODES = [
 ];
 import type { AuthUser } from "../auth/types.js";
 
-export { msgHeader };
+export { msgHeader, buildMsgHeaders } from "./msg-headers.js";
 
 const natsTracer = trace.getTracer("@primebrick/sdk");
 
