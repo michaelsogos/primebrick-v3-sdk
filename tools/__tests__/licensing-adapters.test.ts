@@ -170,6 +170,25 @@ describe('lockfile adapter — computeClosure', () => {
     // the non-platform parent is unaffected
     expect(names).toContain('sharpish');
   });
+
+  it('browser closure: node-only native binaries never ship in a browser artifact', () => {
+    // sharp/@img-style native binaries physically cannot be bundled into a
+    // browser artifact — listing them would make the notices document FALSE.
+    // over-inclusion is compliance-safe but document-precision matters: the
+    // browser closure must exclude node-native packages even when the platform matches.
+    const closure = computeClosure(lock, '../app', { browser: true, nodeNativePatterns: ['sharpish', 'plat-*'] });
+    const names = closure.map((p) => p.name);
+    expect(names).not.toContain('sharpish');
+    expect(names).not.toContain('plat-linux');
+    // pure-js deps are unaffected
+    expect(names).toContain('leaf-c');
+    expect(names).toContain('chain-b');
+  });
+
+  it('browser closure: without the flag the same packages stay in (no regression)', () => {
+    const closure = computeClosure(lock, '../app', { os: 'linux', cpu: 'x64' });
+    expect(closure.map((p) => p.name)).toContain('sharpish');
+  });
 });
 
 describe('install-tree resolution', () => {

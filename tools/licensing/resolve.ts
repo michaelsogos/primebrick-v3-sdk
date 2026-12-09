@@ -57,6 +57,26 @@ function licenseString(raw: unknown): string | undefined {
 
 const LICENSE_FILE_RE = /^(licen[sc]e|copying|copyright)(\..+)?$/i;
 
+/**
+ * license inference from verbatim text — many published packages omit the
+ * package.json license field but ship a LICENSE file (svelte-toolbelt et al).
+ * Signature matching on the first 600 chars; conservative ids (`-only`) where
+ * the text alone cannot prove an `-or-later` clause.
+ */
+function inferLicenseFromText(text: string): string | undefined {
+  const head = text.slice(0, 600);
+  if (/MIT License|Permission is hereby granted, free of charge/i.test(head)) return 'MIT';
+  if (/Apache License[\s\S]{0,80}Version 2\.0/i.test(head)) return 'Apache-2.0';
+  if (/ISC License|Permission to use, copy, modify, and\/or distribute/i.test(head)) return 'ISC';
+  if (/GNU LESSER GENERAL PUBLIC LICENSE[\s\S]{0,100}Version 3/i.test(head)) return 'LGPL-3.0-only';
+  if (/GNU GENERAL PUBLIC LICENSE[\s\S]{0,100}Version 3/i.test(head)) return 'GPL-3.0-only';
+  if (/Mozilla Public License[\s\S]{0,80}Version 2\.0/i.test(head)) return 'MPL-2.0';
+  if (/Eclipse Public License/i.test(head)) return 'EPL-2.0';
+  if (/SIL OPEN FONT LICENSE/i.test(head)) return 'OFL-1.1';
+  if (/Redistribution and use in source and binary forms/i.test(head)) return 'BSD-3-Clause';
+  return undefined;
+}
+
 export function resolvePackageMeta(dir: string): ResolvedMeta {
   const meta: ResolvedMeta = {};
   try {
@@ -80,6 +100,7 @@ export function resolvePackageMeta(dir: string): ResolvedMeta {
         const text = readFileSync(join(dir, f), 'utf8');
         meta.licenseText = text;
         meta.licenseFileName = f;
+        if (!meta.declaredLicense) meta.declaredLicense = inferLicenseFromText(text);
         const m = text.match(/copyright[^\n]*/i);
         if (m) meta.copyright = m[0].trim();
         break;

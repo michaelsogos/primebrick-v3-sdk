@@ -8,6 +8,8 @@
  * only holds the current machine's platform.
  */
 
+import { matchesNodeNative } from './overlay';
+
 export interface LockDep {
   name: string;
   /** raw version — may carry peer suffix `(peer@x)` or be `link:../path` */
@@ -164,6 +166,10 @@ export interface ClosureOptions {
   os?: string;
   cpu?: string;
   includeDev?: boolean;
+  /** browser artifact — node-native roots are excluded (they can never be bundled) */
+  browser?: boolean;
+  /** override patterns for node-native exclusion; defaults to the canonical overlay list */
+  nodeNativePatterns?: string[];
 }
 
 export interface ClosurePackage {
@@ -212,11 +218,18 @@ export function computeClosure(lock: PnpmLock, importerPath: string, opts: Closu
         item = { name: aliased.slice(0, at), version: aliased.slice(at + 1), optional: item.optional };
       }
     }
+    if (opts.browser) {
+      if (matchesNodeNative(item.name, opts.nodeNativePatterns)) continue;
+    }
     const base = baseVersion(item.version);
     const key = `${item.name}@${base}`;
     if (result.has(key)) continue;
 
     const plat = lock.platform.get(key);
+    // browser artifacts: platform-constrained binaries are excluded as a CLASS —
+    // a native .node/.wasm binary can never ship in a browser bundle, regardless
+    // of which os/cpu it targets. no whack-a-mole name lists needed for binaries.
+    if (opts.browser && (plat?.os || plat?.cpu)) continue;
     if (plat?.os && opts.os && !plat.os.includes(opts.os)) continue;
     if (plat?.cpu && opts.cpu && !plat.cpu.includes(opts.cpu)) continue;
 

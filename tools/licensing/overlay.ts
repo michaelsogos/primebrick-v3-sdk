@@ -89,6 +89,19 @@ export const LICENSING_OVERLAY: OverlayEntry[] = [
     reason: 'dual (MIT OR CC0-1.0) — MIT branch elected as the distribution license',
   },
 
+  {
+    match: 'lightningcss-*',
+    license: 'MPL-2.0',
+    sourceDirections: ['https://github.com/parcel-bundler/lightningcss'],
+    reason: 'platform-native binaries share the main package MPL-2.0 license — metadata absent in foreign-platform packages',
+  },
+  {
+    match: 'lightningcss',
+    license: 'MPL-2.0',
+    sourceDirections: ['https://github.com/parcel-bundler/lightningcss'],
+    reason: 'MPL-2.0 weak copyleft — build-time transformer, source directions satisfy notice duties',
+  },
+
   // ── sharp / libvips nested binary surface ──
   {
     match: '@img/sharp-libvips-*',
@@ -135,3 +148,26 @@ export const LICENSING_OVERLAY: OverlayEntry[] = [
     reason: 'provisional virtual-fix pending licensing-buffers-evidence-remediation.md',
   },
 ];
+
+/**
+ * node-native packages that physically cannot ship inside a browser artifact
+ * (native .node binaries, platform-specific optional deps). Browser closures
+ * exclude these roots — their transitive platform binaries become unreachable
+ * by construction. Over-inclusion would be compliance-safe but FALSE: the
+ * notices document must describe what the artifact actually contains.
+ * Pattern semantics: trailing `*` = prefix match, otherwise exact name.
+ */
+export const NODE_NATIVE_BROWSER_EXCLUDED: string[] = [
+  'sharp',
+  '@img/*',
+  'onnxruntime-node',
+  '@tensorflow/tfjs-node',
+  'bcrypt',
+  'better-sqlite3',
+  'lightningcss',
+  'lightningcss-*',
+];
+
+export function matchesNodeNative(name: string, patterns: string[] = NODE_NATIVE_BROWSER_EXCLUDED): boolean {
+  return patterns.some((p) => (p.endsWith('*') ? name.startsWith(p.slice(0, -1)) : name === p));
+}

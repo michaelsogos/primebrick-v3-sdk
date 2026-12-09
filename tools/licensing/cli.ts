@@ -20,6 +20,7 @@ export interface CliOptions {
   importer: string;
   artifact: string;
   os?: string;
+  browser?: boolean;
   cpu?: string;
   nodeModulesDir: string;
   outDir: string;
@@ -36,7 +37,7 @@ const TEXT_REQUIRED_FAMILIES = new Set(['weak-copyleft', 'lgpl', 'strong-copylef
 
 export async function runCli(opts: CliOptions): Promise<CliResult> {
   const lock = parsePnpmLock(readFileSync(opts.lockfile, 'utf8'));
-  const closure = computeClosure(lock, opts.importer, { os: opts.os, cpu: opts.cpu });
+  const closure = computeClosure(lock, opts.importer, { os: opts.os, cpu: opts.cpu, browser: opts.browser });
   const idx = buildInstallIndex(opts.nodeModulesDir);
 
   const licenseTexts = new Map<string, string>();
@@ -149,6 +150,7 @@ if (import.meta.main) {
     importer: args.importer,
     artifact: args.artifact,
     os: args.os,
+    browser: args.browser === "true" || args.browser === "1",
     cpu: args.cpu,
     nodeModulesDir: args['node-modules'],
     outDir: args.out,
