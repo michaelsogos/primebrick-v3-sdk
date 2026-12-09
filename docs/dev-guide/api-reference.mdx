@@ -2890,6 +2890,11 @@ tests only. |
  headers, cookies, query, path params).
  Required on credential-bearing auth-public routes unless `ip_only` is explicit. |
 | ip_only | `boolean` | Visible declaration that this auth-public route is intentionally keyed only by IP. |
+| success_reward | `boolean` | Success-reward suppression. Default true: a 2xx with an extracted user_key
+ resets the account bucket (forgives typos before the final success).
+ Set false on routes that embed the outcome in the BODY — anti-enumeration
+ designs answering 200 &#123;"verified":false&#125; — where status-based reward would
+ forgive every failed brute-force attempt and erase the budget. |
 | exempt_reason | `string` | Required auditable reason when `class` is `exempt`. |
 
 ### `ScannedRoute`

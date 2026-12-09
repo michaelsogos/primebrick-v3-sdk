@@ -107,6 +107,12 @@ export interface RpcRouteTraffic {
   user_key?: (ctx: TrafficKeyContext) => string | null | undefined;
   /** Visible declaration that this auth-public route is intentionally keyed only by IP. */
   ip_only?: boolean;
+  /** Success-reward suppression. Default true: a 2xx with an extracted user_key
+   *  resets the account bucket (forgives typos before the final success).
+   *  Set false on routes that embed the outcome in the BODY — anti-enumeration
+   *  designs answering 200 {"verified":false} — where status-based reward would
+   *  forgive every failed brute-force attempt and erase the budget. */
+  success_reward?: boolean;
   /** Required auditable reason when `class` is `exempt`. */
   exempt_reason?: string;
 }
@@ -556,6 +562,7 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
     let trafficInput: TrafficConsumeInput | null = null;
 
     const rewardTrafficOnSuccess = async (): Promise<void> => {
+      if (route.traffic?.success_reward === false) return;
       if (!trafficInput?.user_key || res.statusCode < 200 || res.statusCode >= 300 || !res.writableEnded) return;
       try {
         await resolveTrafficPort().reward(trafficInput);

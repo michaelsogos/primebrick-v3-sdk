@@ -125,6 +125,8 @@ Construction validation is part of the enforcement boundary:
 - a body-capable (`POST`/`PUT`/`PATCH`/`DELETE`) `auth-public` route must declare
   either `traffic.user_key` or `traffic.ip_only: true`;
 - `ip_only` is the visible allowlist entry for intrinsically IP-only endpoints;
+
+`success_reward: false` — declare it on routes that embed the outcome in the response body (anti-enumeration 2xx-with-flag designs such as OTP verification). Default reward semantics reset the account bucket on any 2xx with an extracted user_key; on embedded-outcome routes every FAILED brute-force attempt is a 2xx, so the reward would erase the budget. With the flag, consumption accumulates regardless of status.
 - `traffic.user_key`/`ip_only` outside `auth-public` is an invalid combination;
 - `class: "exempt"` requires a visible `exempt_reason` and rejects keying fields;
 - unknown class values throw even for JavaScript consumers that bypass TypeScript.

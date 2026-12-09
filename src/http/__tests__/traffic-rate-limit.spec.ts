@@ -588,4 +588,22 @@ describe("S1 RED — auth-public traffic rate limiting", () => {
     // a different cookie identity still reaches the handler: 401, not 429
     expect((await post(path, {}, nextIp(), "user_token=other-user")).status).toBe(401);
   });
+
+
+  it("20 — success_reward:false — 2xx does NOT reset the account bucket (anti-enumeration embedded-outcome routes)", async () => {
+    setSharedConfig(trafficConfig({ security_rate_limit_auth_public_ip_points: 20 }));
+    const path = routePath("rewardless");
+    const base = publicCredentialRoute(path); // default handler → 200 {ok:true}
+    await install([{ ...base, traffic: { class: "auth-public", user_key: userKeyFromBody, success_reward: false } }]);
+    const email = `rewardless-${RUN}@example.test`;
+    const ip = nextIp();
+
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i++) statuses.push((await post(path, { email }, ip)).status);
+
+    // every response is a 200 SUCCESS, yet the account bucket still accumulates —
+    // without the flag the reward would erase the budget after each attempt.
+    expect(statuses).toEqual([200, 200, 429, 429, 429, 429]);
+  }, 30_000);
+
 });
