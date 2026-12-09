@@ -274,11 +274,16 @@ describe('cli — end-to-end file emission', () => {
     expect(existsSync(join(outDir, 'licenses', 'MIT.txt'))).toBe(true);
     expect(existsSync(join(outDir, 'licenses', 'Apache-2.0.txt'))).toBe(true);
     expect(existsSync(join(outDir, 'licenses', 'LGPL-3.0-or-later.txt'))).toBe(true);
+    expect(existsSync(join(outDir, 'licenses', 'GPL-3.0-or-later.txt'))).toBe(true);
     // verbatim carrier text, not a template
     expect(readFileSync(join(outDir, 'licenses', 'MIT.txt'), 'utf8')).toContain('Permission is hereby granted');
     expect(readFileSync(join(outDir, 'licenses', 'LGPL-3.0-or-later.txt'), 'utf8')).toContain('GNU LESSER GENERAL PUBLIC LICENSE');
     // win32 binary never appears in a linux artifact
     const notices = readFileSync(join(outDir, 'THIRD-PARTY-NOTICES.md'), 'utf8');
+    for (const ref of [...notices.matchAll(/`licenses\/([^`]+)`/g)].map((m) => m[1])) {
+      expect(existsSync(join(outDir, 'licenses', ref)), `notices reference licenses/${ref}`).toBe(true);
+    }
+    expect(notices).not.toContain('licenses/Apache-2.0 AND LGPL-3.0-or-later.txt');
     expect(notices).not.toContain('plat-win32');
     expect(notices).toContain('chain-b@2.0.0');
     // deterministic: second run byte-identical

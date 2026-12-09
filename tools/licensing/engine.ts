@@ -317,18 +317,32 @@ function renderNotices(input: EngineInput, resolved: ResolvedPackage[]): string 
   for (const r of resolved) out.push(`| ${r.packageKey} | ${r.licenseConcluded} | ${r.family} |`);
   out.push('');
 
+  const operandsOf = (concluded: string): string[] =>
+    concluded
+      .replace(/[()]/g, '')
+      .split(/\s+AND\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
   const neededTexts = new Set<string>();
-  for (const r of resolved) neededTexts.add(r.licenseConcluded);
+  for (const r of resolved) for (const operand of operandsOf(r.licenseConcluded)) neededTexts.add(operand);
   const hasLgpl = resolved.some((r) => r.family === 'lgpl');
   out.push('## License texts');
   out.push('');
   out.push('The following license texts accompany this distribution in `licenses/`:');
+  const rendered = new Set<string>();
   if (hasLgpl) {
-    // LGPL-3.0 §4b requires BOTH copies — verbatim full names, never abbreviations
-    out.push('- GNU LESSER GENERAL PUBLIC LICENSE version 3 → `licenses/LGPL-3.0-or-later.txt`');
-    out.push('- GNU GENERAL PUBLIC LICENSE version 3 → `licenses/GPL-3.0.txt`');
+    for (const lgpl of [...neededTexts].filter((t) => t.startsWith('LGPL-3.0-')).sort()) {
+      const gpl = lgpl.replace(/^LGPL/, 'GPL');
+      // LGPL-3.0 §4b requires BOTH copies — verbatim full names, never abbreviations
+      out.push(`- GNU LESSER GENERAL PUBLIC LICENSE version 3 → \`licenses/${lgpl}.txt\``);
+      out.push(`- GNU GENERAL PUBLIC LICENSE version 3 → \`licenses/${gpl}.txt\``);
+      rendered.add(lgpl);
+      rendered.add(gpl);
+    }
   }
-  for (const t of [...neededTexts].sort()) out.push(`- ${t} license text → \`licenses/${t}.txt\``);
+  for (const t of [...neededTexts].sort()) {
+    if (!rendered.has(t)) out.push(`- ${t} license text → \`licenses/${t}.txt\``);
+  }
   out.push('');
   return out.join('\n');
 }

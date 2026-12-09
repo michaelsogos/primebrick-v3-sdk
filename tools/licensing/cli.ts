@@ -98,6 +98,17 @@ export async function runCli(opts: CliOptions): Promise<CliResult> {
       } else {
         missingText.push({ operand, pkg: r.packageKey, family: r.family });
       }
+      if (operand.startsWith('LGPL-3.0-')) {
+        const gpl = operand.replace(/^LGPL/, 'GPL');
+        if (!textByLicense.has(gpl)) {
+          const gplText = embedded(gpl);
+          if (gplText) {
+            textByLicense.set(gpl, gplText);
+          } else {
+            missingText.push({ operand: gpl, pkg: r.packageKey, family: r.family });
+          }
+        }
+      }
     }
   }
   for (const m of missingText) {
