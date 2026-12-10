@@ -84,6 +84,7 @@ export async function runCli(opts: CliOptions): Promise<CliResult> {
     platform,
     packages,
     platformExcluded: closureResult.platformExcluded,
+    firstPartyConsolidated: closureResult.firstPartyConsolidated,
     registryFetcher: npmRegistryFetcher,
     ...(opts.selfLicense ? { selfLicense: opts.selfLicense } : {}),
   });

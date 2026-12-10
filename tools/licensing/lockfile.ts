@@ -8,6 +8,7 @@
  * only holds the current machine's platform.
  */
 
+import { isFirstPartyName } from './first-party';
 import { matchesNodeNative } from './overlay';
 
 export interface LockDep {
@@ -170,6 +171,8 @@ export interface ClosureOptions {
   browser?: boolean;
   /** override patterns for node-native exclusion; defaults to the canonical overlay list */
   nodeNativePatterns?: string[];
+  /** first-party consolidated namespaces; defaults to the canonical `@primebrick/` boundary */
+  firstPartyNamespaces?: string[];
 }
 
 export interface ClosurePackage {
@@ -187,6 +190,12 @@ export interface ClosureResult {
   packages: ClosurePackage[];
   /** optional-only os/cpu dependency roots omitted from platform-neutral artifacts */
   platformExcluded: PlatformExcludedPackage[];
+  /**
+   * first-party registry roots consolidated inside the `@primebrick/*`
+   * boundary — never scanned, never traversed; declared for audit visibility.
+   * Transitives reachable only through them are absent by construction.
+   */
+  firstPartyConsolidated: PlatformExcludedPackage[];
 }
 
 function baseVersion(raw: string): string {
@@ -250,6 +259,10 @@ function computeRequiredKeys(lock: PnpmLock, importerPath: string, opts: Closure
       continue;
     }
     item = resolveAlias(item);
+    // first-party boundary — the consolidated chain is never traversed, here
+    // exactly like in the main walk: required-reachability must not be
+    // influenced by paths that pass through the boundary
+    if (isFirstPartyName(item.name, opts.firstPartyNamespaces)) continue;
     const key = `${item.name}@${baseVersion(item.version)}`;
     if (result.has(key)) continue;
     result.add(key);
@@ -265,6 +278,7 @@ function computeRequiredKeys(lock: PnpmLock, importerPath: string, opts: Closure
 export function computeClosureDetailed(lock: PnpmLock, importerPath: string, opts: ClosureOptions = {}): ClosureResult {
   const result = new Map<string, ClosurePackage>();
   const platformExcluded = new Map<string, PlatformExcludedPackage>();
+  const firstPartyConsolidated = new Map<string, PlatformExcludedPackage>();
   const queue: QueueItem[] = [];
   const platformNeutral = !opts.os && !opts.cpu && !opts.browser;
   const requiredKeys = platformNeutral ? computeRequiredKeys(lock, importerPath, opts) : undefined;
@@ -282,6 +296,15 @@ export function computeClosureDetailed(lock: PnpmLock, importerPath: string, opt
       continue;
     }
     item = resolveAlias(item);
+    // first-party boundary — a `@primebrick/*` registry package is consolidated
+    // responsibility: never emitted, never traversed. Dependencies reachable
+    // also through the brick's own graph still enter from those paths, so the
+    // shared-dep edge case resolves by construction.
+    if (isFirstPartyName(item.name, opts.firstPartyNamespaces)) {
+      const fpKey = `${item.name}@${baseVersion(item.version)}`;
+      if (!firstPartyConsolidated.has(fpKey)) firstPartyConsolidated.set(fpKey, { name: item.name, version: baseVersion(item.version) });
+      continue;
+    }
     if (opts.browser) {
       if (matchesNodeNative(item.name, opts.nodeNativePatterns)) continue;
     }
@@ -323,6 +346,7 @@ export function computeClosureDetailed(lock: PnpmLock, importerPath: string, opt
   return {
     packages: [...result.values()].sort(byKey),
     platformExcluded: [...platformExcluded.values()].sort(byKey),
+    firstPartyConsolidated: [...firstPartyConsolidated.values()].sort(byKey),
   };
 }
 

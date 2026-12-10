@@ -8,6 +8,7 @@
  */
 
 import { COMPATIBILITY_MATRIX, type MatrixColumn, type MatrixVerdict } from './compatibility-matrix';
+import { isFirstPartyName } from './first-party';
 import { LICENSING_OVERLAY, type OverlayEntry } from './overlay';
 import { overlayElectionViolation, PERMISSIVE_LICENSE_IDS, validateOverlayEntries } from './validation';
 
@@ -61,6 +62,13 @@ export interface EngineInput {
   platformExcluded?: PlatformExcludedInput[];
   overlayExtra?: OverlayEntry[];
   registryFetcher?: (name: string, version: string) => Promise<{ license?: string } | null>;
+  /**
+   * first-party registry roots consolidated by the closure walker — declared
+   * in the manifest/notices for audit visibility when non-empty. The boundary
+   * itself is enforced regardless: a `@primebrick/*` package is never scanned
+   * even if it slips into the package input.
+   */
+  firstPartyConsolidated?: PlatformExcludedInput[];
   /**
    * Brick self-license — the license the artifact itself is distributed under.
    * Absent means legacy PrimeBrick MIT-distribution mode, byte-identical to
@@ -192,6 +200,10 @@ export async function runEngine(input: EngineInput): Promise<EngineResult> {
   );
 
   for (const p of sorted) {
+    // first-party boundary, defense in depth: a `@primebrick/*` package is
+    // consolidated responsibility — never scanned even if it slips into the
+    // input (the closure walker normally prunes it upstream already)
+    if (isFirstPartyName(p.name)) continue;
     const packageKey = `${p.name}@${p.version}`;
     const ov = findOverlay(p.name, p.version, entries);
 
@@ -332,9 +344,16 @@ function sortedPlatformExcluded(input: EngineInput): PlatformExcludedInput[] {
   );
 }
 
+function sortedFirstParty(input: EngineInput): PlatformExcludedInput[] {
+  return [...(input.firstPartyConsolidated ?? [])].sort((a, b) =>
+    `${a.name}@${a.version}`.localeCompare(`${b.name}@${b.version}`),
+  );
+}
+
 function renderManifest(input: EngineInput, resolved: ResolvedPackage[]): string {
   const families: Record<string, number> = {};
   for (const r of resolved) families[r.family] = (families[r.family] ?? 0) + 1;
+  const firstParty = sortedFirstParty(input);
   return JSON.stringify(
     {
       artifact: input.artifact,
@@ -343,6 +362,9 @@ function renderManifest(input: EngineInput, resolved: ResolvedPackage[]): string
       ...(input.selfLicense ? { selfLicense: input.selfLicense } : {}),
       counts: { total: resolved.length, families },
       platformExcluded: sortedPlatformExcluded(input),
+      // rendered only when non-empty: zero first-party means byte-identical
+      // output for artifacts inside the consolidated supply chain itself
+      ...(firstParty.length > 0 ? { firstPartyConsolidated: firstParty } : {}),
       packages: resolved,
     },
     null,
@@ -375,6 +397,20 @@ function renderNotices(input: EngineInput, resolved: ResolvedPackage[]): string 
             'under terms permitting use and redistribution; their respective license texts are included ' +
             'in the `licenses/` directory of this distribution.',
     );
+    out.push('');
+  }
+
+  const firstParty = sortedFirstParty(input);
+  if (firstParty.length > 0) {
+    out.push('## First-party consolidated components');
+    out.push('');
+    out.push(
+      'This distribution builds on PrimeBrick first-party packages (`@primebrick/*`). Their license compliance is ' +
+        'consolidated inside the first-party supply chain — it is verified once, centrally, and is never re-examined ' +
+        'as part of this scan. Dependencies reachable only through them live inside the same boundary and are not listed here. ' +
+        'The consolidated first-party roots are:',
+    );
+    for (const f of firstParty) out.push(`- ${f.name}@${f.version}`);
     out.push('');
   }
 
