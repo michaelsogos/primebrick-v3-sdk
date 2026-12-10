@@ -8,11 +8,13 @@
  */
 
 import { LICENSING_OVERLAY, type OverlayEntry } from './overlay';
+import { overlayElectionViolation, PERMISSIVE_LICENSE_IDS, validateOverlayEntries } from './validation';
 
 export interface PackageInput {
   name: string;
   version: string;
   declaredLicense?: string;
+  declaredLicenseSource?: 'package-json' | 'license-file';
   licenseText?: string;
   copyright?: string;
   upstreamUrl?: string;
@@ -34,6 +36,7 @@ export interface ResolvedPackage {
   licenseConcluded: string;
   family: LicenseFamily;
   overlay: boolean;
+  resolution?: 'declared' | 'license-file' | 'registry' | 'overlay';
   election?: { from: string; chosen: string; reason: string };
   provisional?: boolean;
   notes?: string[];
@@ -55,6 +58,7 @@ export interface EngineInput {
   packages: PackageInput[];
   platformExcluded?: PlatformExcludedInput[];
   overlayExtra?: OverlayEntry[];
+  registryFetcher?: (name: string, version: string) => Promise<{ license?: string } | null>;
 }
 
 export interface EngineResult {
@@ -65,11 +69,7 @@ export interface EngineResult {
   artifacts: { manifestJson: string; noticesMd: string; spdxJson: string };
 }
 
-const PERMISSIVE = new Set([
-  'MIT', 'APACHE-2.0', 'ISC', 'BSD-2-CLAUSE', 'BSD-3-CLAUSE', 'BSD',
-  'BLUEOAK-1.0.0', 'CC0-1.0', 'UNLICENSE', '0BSD', 'MIT-0', 'MIT/X11',
-  'PYTHON-2.0', 'ZLIB', 'WTFPL', 'MIT/X11 (X11)',
-]);
+const PERMISSIVE = new Set(PERMISSIVE_LICENSE_IDS.map((id) => norm(id)));
 
 export function licenseFileName(licenseId: string): string {
   return `${licenseId.replace(/[/\\]/g, '-')}.txt`;
@@ -115,11 +115,27 @@ function obligationsFor(family: LicenseFamily): string[] {
   return base;
 }
 
-export function runEngine(input: EngineInput): EngineResult {
+export async function runEngine(input: EngineInput): Promise<EngineResult> {
   const entries = [...LICENSING_OVERLAY, ...(input.overlayExtra ?? [])];
-  const violations: string[] = [];
+  const violations = validateOverlayEntries(entries);
   const warnings: string[] = [];
   const resolved: ResolvedPackage[] = [];
+
+  const result = (): EngineResult => ({
+    ok: violations.length === 0,
+    violations,
+    warnings,
+    resolved,
+    artifacts: {
+      manifestJson: renderManifest(input, resolved),
+      noticesMd: renderNotices(input, resolved),
+      spdxJson: renderSpdx(input, resolved),
+    },
+  });
+
+  // Invalid governance input is a construction error: no inference, no network,
+  // no artifact can carry a malformed curation record.
+  if (violations.length > 0) return result();
 
   const sorted = [...input.packages].sort((a, b) =>
     `${a.name}@${a.version}`.localeCompare(`${b.name}@${b.version}`),
@@ -131,6 +147,16 @@ export function runEngine(input: EngineInput): EngineResult {
 
     // overlay resolution wins — it is the governance record
     if (ov?.license) {
+      const electionViolation = overlayElectionViolation({
+        packageKey,
+        declaredLicense: p.declaredLicense,
+        overlayLicense: ov.license,
+        overlayMatch: ov.match,
+      });
+      if (electionViolation) {
+        violations.push(electionViolation);
+        continue;
+      }
       const family = classify(ov.license);
       const election =
         p.declaredLicense && isOrExpression(p.declaredLicense) && ov.license !== p.declaredLicense
@@ -144,6 +170,7 @@ export function runEngine(input: EngineInput): EngineResult {
         licenseConcluded: ov.license,
         family,
         overlay: true,
+        resolution: 'overlay',
         ...(election ? { election } : {}),
         ...(ov.provisional ? { provisional: true } : {}),
         ...(ov.notes ? { notes: ov.notes } : {}),
@@ -156,25 +183,52 @@ export function runEngine(input: EngineInput): EngineResult {
       continue;
     }
 
-    if (!p.declaredLicense) {
-      violations.push(`${packageKey}: unknown license — no declared license and no overlay coverage`);
-      continue;
+    let concluded = p.declaredLicense;
+    let resolution: ResolvedPackage['resolution'] = p.declaredLicenseSource === 'license-file' ? 'license-file' : 'declared';
+
+    if (!concluded) {
+      let registryMiss: string | undefined;
+      if (!p.licenseText && input.registryFetcher) {
+        try {
+          const hit = await input.registryFetcher(p.name, p.version);
+          if (hit?.license) {
+            concluded = hit.license;
+            resolution = 'registry';
+          } else {
+            registryMiss = 'exact-version registry lookup returned no license';
+          }
+        } catch (error) {
+          registryMiss = `exact-version registry lookup failed (${error instanceof Error ? error.message : String(error)})`;
+        }
+      }
+      if (!concluded) {
+        const localMiss = p.licenseText
+          ? 'LICENSE file present but license could not be inferred'
+          : input.registryFetcher
+            ? (registryMiss ?? 'exact-version registry lookup returned no license')
+            : 'no registry fetcher wired';
+        violations.push(
+          `${packageKey}: unknown license — no declared license, ${localMiss}, and no overlay coverage; add overlay coverage or remove the dependency`,
+        );
+        continue;
+      }
     }
-    if (isOrExpression(p.declaredLicense)) {
+
+    if (isOrExpression(concluded)) {
       violations.push(
-        `${packageKey}: dual/multi-license "${p.declaredLicense}" requires an explicit election in the overlay — elections are governance, never silent`,
+        `${packageKey}: dual/multi-license "${concluded}" requires an explicit election in the overlay — elections are governance, never silent`,
       );
       continue;
     }
-    const family = classify(p.declaredLicense);
+    const family = classify(concluded);
     if (family === 'strong-copyleft') {
       violations.push(
-        `${packageKey}: strong copyleft license "${p.declaredLicense}" (GPL/AGPL/SSPL) is forbidden in PrimeBrick distribution`,
+        `${packageKey}: strong copyleft license "${concluded}" (GPL/AGPL/SSPL) is forbidden in PrimeBrick distribution`,
       );
       continue;
     }
     if (family === 'unknown') {
-      violations.push(`${packageKey}: unknown license "${p.declaredLicense}" — add overlay coverage or remove the dependency`);
+      violations.push(`${packageKey}: unknown license "${concluded}" — add overlay coverage or remove the dependency`);
       continue;
     }
     resolved.push({
@@ -182,9 +236,10 @@ export function runEngine(input: EngineInput): EngineResult {
       name: p.name,
       version: p.version,
       licenseDeclared: p.declaredLicense,
-      licenseConcluded: p.declaredLicense,
+      licenseConcluded: concluded,
       family,
       overlay: false,
+      resolution,
       ...(p.copyright ? { copyright: p.copyright } : {}),
       ...(p.upstreamUrl ? { upstreamUrl: p.upstreamUrl } : {}),
       obligations: obligationsFor(family),
@@ -202,18 +257,7 @@ export function runEngine(input: EngineInput): EngineResult {
     if (!hit) warnings.push(`overlay entry "${e.match}" matches no package in this artifact closure`);
   }
 
-  const ok = violations.length === 0;
-  return {
-    ok,
-    violations,
-    warnings,
-    resolved,
-    artifacts: {
-      manifestJson: renderManifest(input, resolved),
-      noticesMd: renderNotices(input, resolved),
-      spdxJson: renderSpdx(input, resolved),
-    },
-  };
+  return result();
 }
 
 // ── renderers — deterministic: inputs pre-sorted, stable iteration ──

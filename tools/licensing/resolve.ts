@@ -41,6 +41,7 @@ export function buildInstallIndex(nodeModulesDir: string): InstallIndex {
 
 export interface ResolvedMeta {
   declaredLicense?: string;
+  declaredLicenseSource?: 'package-json' | 'license-file';
   licenseText?: string;
   copyright?: string;
   upstreamUrl?: string;
@@ -87,6 +88,7 @@ export function resolvePackageMeta(dir: string): ResolvedMeta {
       repository?: { url?: string } | string;
     };
     meta.declaredLicense = licenseString(pkg.license) ?? licenseString(pkg.licenses);
+    if (meta.declaredLicense) meta.declaredLicenseSource = 'package-json';
     if (typeof pkg.homepage === 'string') meta.upstreamUrl = pkg.homepage;
     else if (pkg.repository && typeof pkg.repository === 'object' && pkg.repository.url)
       meta.upstreamUrl = pkg.repository.url.replace(/^git\+/, '').replace(/\.git$/, '');
@@ -100,7 +102,13 @@ export function resolvePackageMeta(dir: string): ResolvedMeta {
         const text = readFileSync(join(dir, f), 'utf8');
         meta.licenseText = text;
         meta.licenseFileName = f;
-        if (!meta.declaredLicense) meta.declaredLicense = inferLicenseFromText(text);
+        if (!meta.declaredLicense) {
+          const inferred = inferLicenseFromText(text);
+          if (inferred) {
+            meta.declaredLicense = inferred;
+            meta.declaredLicenseSource = 'license-file';
+          }
+        }
         const m = text.match(/copyright[^\n]*/i);
         if (m) meta.copyright = m[0].trim();
         break;

@@ -35,6 +35,25 @@ export interface CliResult {
 
 const TEXT_REQUIRED_FAMILIES = new Set(['weak-copyleft', 'lgpl', 'strong-copyleft', 'font']);
 
+function licenseString(raw: unknown): string | undefined {
+  if (typeof raw === 'string') return raw;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && typeof (raw as { type?: unknown }).type === 'string')
+    return (raw as { type: string }).type;
+  if (Array.isArray(raw) && raw.length > 0) return licenseString(raw[0]);
+  return undefined;
+}
+
+/** npm exact-version metadata port — zero-dep native fetch, composition-root only. */
+async function npmRegistryFetcher(name: string, version: string): Promise<{ license?: string } | null> {
+  const encodedName = name.startsWith('@') ? `@${encodeURIComponent(name.slice(1))}` : encodeURIComponent(name);
+  const res = await fetch(`https://registry.npmjs.org/${encodedName}/${encodeURIComponent(version)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`npm registry HTTP ${res.status}`);
+  const doc = (await res.json()) as { license?: unknown; licenses?: unknown };
+  const license = licenseString(doc.license) ?? licenseString(doc.licenses);
+  return license ? { license } : null;
+}
+
 export async function runCli(opts: CliOptions): Promise<CliResult> {
   const lock = parsePnpmLock(readFileSync(opts.lockfile, 'utf8'));
   const closureResult = computeClosureDetailed(lock, opts.importer, { os: opts.os, cpu: opts.cpu, browser: opts.browser });
@@ -51,6 +70,7 @@ export async function runCli(opts: CliOptions): Promise<CliResult> {
       name: p.name,
       version: p.version,
       declaredLicense: meta.declaredLicense,
+      declaredLicenseSource: meta.declaredLicenseSource,
       licenseText: meta.licenseText,
       copyright: meta.copyright,
       upstreamUrl: meta.upstreamUrl,
@@ -58,7 +78,13 @@ export async function runCli(opts: CliOptions): Promise<CliResult> {
   });
 
   const platform = [opts.os, opts.cpu].filter(Boolean).join('-') || 'any';
-  const result = runEngine({ artifact: opts.artifact, platform, packages, platformExcluded: closureResult.platformExcluded });
+  const result = await runEngine({
+    artifact: opts.artifact,
+    platform,
+    packages,
+    platformExcluded: closureResult.platformExcluded,
+    registryFetcher: npmRegistryFetcher,
+  });
 
   // license-text completeness gate — verbatim text per distinct license.
   // Fallback chain: closure carrier (the physically distributed file) first,

@@ -25,8 +25,8 @@ const CLEAN = [
 ];
 
 describe('licensing engine — classification & overlay', () => {
-  it('concludes permissive packages cleanly with no violations', () => {
-    const r = runEngine({ artifact: 'test-be', platform: 'linux-x64', packages: CLEAN });
+  it('concludes permissive packages cleanly with no violations', async () => {
+    const r = await runEngine({ artifact: 'test-be', platform: 'linux-x64', packages: CLEAN });
     expect(r.ok).toBe(true);
     expect(r.violations).toEqual([]);
     expect(r.resolved).toHaveLength(2);
@@ -36,8 +36,8 @@ describe('licensing engine — classification & overlay', () => {
     expect(fastify.obligations).toContain('license-text');
   });
 
-  it('records the jszip dual-license election as concluded MIT — never the GPL branch', () => {
-    const r = runEngine({
+  it('records the jszip dual-license election as concluded MIT — never the GPL branch', async () => {
+    const r = await runEngine({
       artifact: 'test-be',
       platform: 'linux-x64',
       packages: [pkg({ name: 'jszip', version: '3.10.1', declaredLicense: '(MIT OR GPL-3.0-or-later)' })],
@@ -51,8 +51,8 @@ describe('licensing engine — classification & overlay', () => {
     expect(JSON.stringify(r.artifacts.manifestJson)).not.toContain('"licenseConcluded": "GPL');
   });
 
-  it('a dual-license WITHOUT an overlay election is a violation — elections are governance, never silent', () => {
-    const r = runEngine({
+  it('a dual-license WITHOUT an overlay election is a violation — elections are governance, never silent', async () => {
+    const r = await runEngine({
       artifact: 'test-be',
       platform: 'linux-x64',
       packages: [pkg({ name: 'some-lib', version: '1.0.0', declaredLicense: '(MIT OR GPL-3.0-or-later)' })],
@@ -62,8 +62,8 @@ describe('licensing engine — classification & overlay', () => {
     expect(r.violations.join('\n')).toMatch(/election/i);
   });
 
-  it('sharp binary packages expand the nested LGPL/MPL library surface', () => {
-    const r = runEngine({
+  it('sharp binary packages expand the nested LGPL/MPL library surface', async () => {
+    const r = await runEngine({
       artifact: 'test-ai',
       platform: 'linux-x64',
       packages: [
@@ -87,8 +87,8 @@ describe('licensing engine — classification & overlay', () => {
     expect(sharp.sourceDirections?.join(' ')).toContain('github.com/lovell/sharp-libvips');
   });
 
-  it('buffers is concluded MIT but flagged provisional with remediation reference', () => {
-    const r = runEngine({
+  it('buffers is concluded MIT but flagged provisional with remediation reference', async () => {
+    const r = await runEngine({
       artifact: 'test-be',
       platform: 'linux-x64',
       packages: [pkg({ name: 'buffers', version: '0.1.1', declaredLicense: undefined })],
@@ -102,8 +102,8 @@ describe('licensing engine — classification & overlay', () => {
 });
 
 describe('licensing engine — policy gate', () => {
-  it('FAILS on an unknown license with no overlay coverage', () => {
-    const r = runEngine({
+  it('FAILS on an unknown license with no overlay coverage', async () => {
+    const r = await runEngine({
       artifact: 'test-be',
       platform: 'linux-x64',
       packages: [pkg({ name: 'mystery', version: '9.9.9', declaredLicense: undefined })],
@@ -113,9 +113,9 @@ describe('licensing engine — policy gate', () => {
     expect(r.violations.join('\n')).toMatch(/unknown/i);
   });
 
-  it('FAILS on strong copyleft (GPL/AGPL/SSPL) anywhere in the closure — future-drift guard', () => {
+  it('FAILS on strong copyleft (GPL/AGPL/SSPL) anywhere in the closure — future-drift guard', async () => {
     for (const lic of ['GPL-3.0-only', 'AGPL-3.0-or-later', 'SSPL-1.0']) {
-      const r = runEngine({
+      const r = await runEngine({
         artifact: 'test-be',
         platform: 'linux-x64',
         packages: [pkg({ name: 'bad', version: '1.0.0', declaredLicense: lic })],
@@ -125,8 +125,8 @@ describe('licensing engine — policy gate', () => {
     }
   });
 
-  it('warns when an overlay entry references a package absent from the closure', () => {
-    const r = runEngine({
+  it('warns when an overlay entry references a package absent from the closure', async () => {
+    const r = await runEngine({
       artifact: 'test-be',
       platform: 'linux-x64',
       packages: CLEAN,
@@ -146,13 +146,13 @@ describe('licensing engine — rendered artifacts', () => {
     pkg({ name: 'fastify', version: '5.0.0' }),
   ];
 
-  it('passes the gate on the realistic mixed closure', () => {
-    const r = runEngine({ artifact: 'test-ai', platform: 'linux-x64', packages: FULL });
+  it('passes the gate on the realistic mixed closure', async () => {
+    const r = await runEngine({ artifact: 'test-ai', platform: 'linux-x64', packages: FULL });
     expect(r.ok).toBe(true);
   });
 
-  it('notices carry the legally required sections', () => {
-    const r = runEngine({ artifact: 'test-ai', platform: 'linux-x64', packages: FULL });
+  it('notices carry the legally required sections', async () => {
+    const r = await runEngine({ artifact: 'test-ai', platform: 'linux-x64', packages: FULL });
     const md = r.artifacts.noticesMd;
     expect(md).toMatch(/THIRD-PARTY NOTICES/);
     // LGPL section: nested libs + relinking + source directions
@@ -172,16 +172,16 @@ describe('licensing engine — rendered artifacts', () => {
     expect(md).toMatch(/GNU LESSER GENERAL PUBLIC LICENSE|LGPL-3\.0 license text/);
   });
 
-  it('output is deterministic — two runs are byte-identical', () => {
-    const a = runEngine({ artifact: 'test-ai', platform: 'linux-x64', packages: FULL });
-    const b = runEngine({ artifact: 'test-ai', platform: 'linux-x64', packages: [...FULL].reverse() });
+  it('output is deterministic — two runs are byte-identical', async () => {
+    const a = await runEngine({ artifact: 'test-ai', platform: 'linux-x64', packages: FULL });
+    const b = await runEngine({ artifact: 'test-ai', platform: 'linux-x64', packages: [...FULL].reverse() });
     expect(a.artifacts.noticesMd).toBe(b.artifacts.noticesMd);
     expect(a.artifacts.manifestJson).toBe(b.artifacts.manifestJson);
     expect(a.artifacts.spdxJson).toBe(b.artifacts.spdxJson);
   });
 
-  it('SPDX document carries declared-vs-concluded distinction', () => {
-    const r = runEngine({ artifact: 'test-ai', platform: 'linux-x64', packages: FULL });
+  it('SPDX document carries declared-vs-concluded distinction', async () => {
+    const r = await runEngine({ artifact: 'test-ai', platform: 'linux-x64', packages: FULL });
     const spdx = JSON.parse(r.artifacts.spdxJson);
     expect(spdx.spdxVersion).toBe('SPDX-2.3');
     expect(spdx.dataLicense).toBe('CC0-1.0');
@@ -192,8 +192,8 @@ describe('licensing engine — rendered artifacts', () => {
     expect(fastify.licenseConcluded).toBe('MIT');
   });
 
-  it('manifest is machine-readable with provenance for overlay resolutions', () => {
-    const r = runEngine({ artifact: 'test-ai', platform: 'linux-x64', packages: FULL });
+  it('manifest is machine-readable with provenance for overlay resolutions', async () => {
+    const r = await runEngine({ artifact: 'test-ai', platform: 'linux-x64', packages: FULL });
     const m = JSON.parse(r.artifacts.manifestJson);
     expect(m.artifact).toBe('test-ai');
     expect(m.platform).toBe('linux-x64');
