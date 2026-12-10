@@ -44,10 +44,16 @@ export interface ResolvedPackage {
   obligations: string[];
 }
 
+export interface PlatformExcludedInput {
+  name: string;
+  version: string;
+}
+
 export interface EngineInput {
   artifact: string;
   platform: string;
   packages: PackageInput[];
+  platformExcluded?: PlatformExcludedInput[];
   overlayExtra?: OverlayEntry[];
 }
 
@@ -64,6 +70,10 @@ const PERMISSIVE = new Set([
   'BLUEOAK-1.0.0', 'CC0-1.0', 'UNLICENSE', '0BSD', 'MIT-0', 'MIT/X11',
   'PYTHON-2.0', 'ZLIB', 'WTFPL', 'MIT/X11 (X11)',
 ]);
+
+export function licenseFileName(licenseId: string): string {
+  return `${licenseId.replace(/[/\\]/g, '-')}.txt`;
+}
 
 function norm(expr: string): string {
   return expr.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
@@ -208,6 +218,12 @@ export function runEngine(input: EngineInput): EngineResult {
 
 // ── renderers — deterministic: inputs pre-sorted, stable iteration ──
 
+function sortedPlatformExcluded(input: EngineInput): PlatformExcludedInput[] {
+  return [...(input.platformExcluded ?? [])].sort((a, b) =>
+    `${a.name}@${a.version}`.localeCompare(`${b.name}@${b.version}`),
+  );
+}
+
 function renderManifest(input: EngineInput, resolved: ResolvedPackage[]): string {
   const families: Record<string, number> = {};
   for (const r of resolved) families[r.family] = (families[r.family] ?? 0) + 1;
@@ -217,6 +233,7 @@ function renderManifest(input: EngineInput, resolved: ResolvedPackage[]): string
       platform: input.platform,
       generator: '@primebrick/licensing-engine',
       counts: { total: resolved.length, families },
+      platformExcluded: sortedPlatformExcluded(input),
       packages: resolved,
     },
     null,
@@ -233,12 +250,38 @@ function renderNotices(input: EngineInput, resolved: ResolvedPackage[]): string 
       `Licensing metadata is also published in SPDX ISO/IEC 5962 format alongside this document.`,
   );
   out.push('');
-  out.push(
-    'PrimeBrick is MIT-licensed open source. The third-party components listed below are licensed ' +
-      'under terms permitting use and redistribution; their respective license texts are included ' +
-      'in the `licenses/` directory of this distribution.',
-  );
-  out.push('');
+  if (resolved.length === 0) {
+    out.push('This distribution has no third-party runtime dependencies.');
+    out.push('');
+  } else {
+    out.push(
+      'PrimeBrick is MIT-licensed open source. The third-party components listed below are licensed ' +
+        'under terms permitting use and redistribution; their respective license texts are included ' +
+        'in the `licenses/` directory of this distribution.',
+    );
+    out.push('');
+  }
+
+  const exclusions = sortedPlatformExcluded(input);
+  if (exclusions.length > 0) {
+    const rootNoun = exclusions.length === 1 ? 'root' : 'roots';
+    out.push('## Optional platform-specific packages');
+    out.push('');
+    out.push(
+      'Optional packages constrained to specific operating systems or CPU architectures are selected by the consuming platform at install time. ' +
+        `Because this artifact is platform-neutral, ${exclusions.length} optional platform-specific dependency ${rootNoun} — and dependencies reachable only through them — are not listed as part of the artifact-independent closure. ` +
+        'Each selected package carries its own npm license metadata and license files.',
+    );
+    out.push('');
+  }
+
+  if (resolved.length === 0) {
+    out.push('## No third-party runtime dependencies');
+    out.push('');
+    out.push('The dependency closure computed for this artifact is empty; no third-party license texts are required for this distribution.');
+    out.push('');
+    return out.join('\n');
+  }
 
   const copyleftish = resolved.filter((r) => r.family === 'lgpl' || r.family === 'weak-copyleft');
   if (copyleftish.length > 0) {
@@ -334,14 +377,14 @@ function renderNotices(input: EngineInput, resolved: ResolvedPackage[]): string 
     for (const lgpl of [...neededTexts].filter((t) => t.startsWith('LGPL-3.0-')).sort()) {
       const gpl = lgpl.replace(/^LGPL/, 'GPL');
       // LGPL-3.0 §4b requires BOTH copies — verbatim full names, never abbreviations
-      out.push(`- GNU LESSER GENERAL PUBLIC LICENSE version 3 → \`licenses/${lgpl}.txt\``);
-      out.push(`- GNU GENERAL PUBLIC LICENSE version 3 → \`licenses/${gpl}.txt\``);
+      out.push(`- GNU LESSER GENERAL PUBLIC LICENSE version 3 → \`licenses/${licenseFileName(lgpl)}\``);
+      out.push(`- GNU GENERAL PUBLIC LICENSE version 3 → \`licenses/${licenseFileName(gpl)}\``);
       rendered.add(lgpl);
       rendered.add(gpl);
     }
   }
   for (const t of [...neededTexts].sort()) {
-    if (!rendered.has(t)) out.push(`- ${t} license text → \`licenses/${t}.txt\``);
+    if (!rendered.has(t)) out.push(`- ${t} license text → \`licenses/${licenseFileName(t)}\``);
   }
   out.push('');
   return out.join('\n');

@@ -1,0 +1,4268 @@
+{
+  "artifact": "npm-sdk",
+  "platform": "any",
+  "generator": "@primebrick/licensing-engine",
+  "counts": {
+    "total": 284,
+    "families": {
+      "permissive": 284
+    }
+  },
+  "platformExcluded": [],
+  "packages": [
+    {
+      "packageKey": "@fast-csv/format@4.3.5",
+      "name": "@fast-csv/format",
+      "version": "4.3.5",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2011-2019 C2FO",
+      "upstreamUrl": "http://c2fo.github.com/fast-csv/packages/format",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@fast-csv/parse@4.3.6",
+      "name": "@fast-csv/parse",
+      "version": "4.3.6",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2011-2019 C2FO",
+      "upstreamUrl": "http://c2fo.github.com/fast-csv/packages/parse",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@grpc/grpc-js@1.14.5",
+      "name": "@grpc/grpc-js",
+      "version": "1.14.5",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://grpc.io/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@grpc/proto-loader@0.8.1",
+      "name": "@grpc/proto-loader",
+      "version": "0.8.1",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://grpc.io/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@isaacs/cliui@8.0.2",
+      "name": "@isaacs/cliui",
+      "version": "8.0.2",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2015, Contributors",
+      "upstreamUrl": "yargs/cliui",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@js-sdsl/ordered-map@4.4.2",
+      "name": "@js-sdsl/ordered-map",
+      "version": "4.4.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2021 Zilong Yao",
+      "upstreamUrl": "https://js-sdsl.org",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@nats-io/jetstream@3.4.0",
+      "name": "@nats-io/jetstream",
+      "version": "3.4.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/nats-io/nats.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@nats-io/nats-core@3.4.0",
+      "name": "@nats-io/nats-core",
+      "version": "3.4.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/nats-io/nats.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@nats-io/nkeys@2.0.3",
+      "name": "@nats-io/nkeys",
+      "version": "2.0.3",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/nats-io/nkeys.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@nats-io/nuid@3.0.0",
+      "name": "@nats-io/nuid",
+      "version": "3.0.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://nats.io/nuid.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@nats-io/transport-node@3.4.0",
+      "name": "@nats-io/transport-node",
+      "version": "3.4.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://nats.io",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/api-logs@0.223.0",
+      "name": "@opentelemetry/api-logs",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/api-logs",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/api@1.9.1",
+      "name": "@opentelemetry/api",
+      "version": "1.9.1",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/api",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/auto-instrumentations-node@0.81.2",
+      "name": "@opentelemetry/auto-instrumentations-node",
+      "version": "0.81.2",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/auto-instrumentations-node#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/configuration@0.223.0",
+      "name": "@opentelemetry/configuration",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/configuration",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/context-async-hooks@2.12.0",
+      "name": "@opentelemetry/context-async-hooks",
+      "version": "2.12.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-context-async-hooks",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/core@2.12.0",
+      "name": "@opentelemetry/core",
+      "version": "2.12.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-core",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/exporter-logs-otlp-grpc@0.223.0",
+      "name": "@opentelemetry/exporter-logs-otlp-grpc",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-logs-otlp-grpc",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/exporter-logs-otlp-http@0.223.0",
+      "name": "@opentelemetry/exporter-logs-otlp-http",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-logs-otlp-http",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/exporter-logs-otlp-proto@0.223.0",
+      "name": "@opentelemetry/exporter-logs-otlp-proto",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-logs-otlp-proto",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/exporter-metrics-otlp-grpc@0.223.0",
+      "name": "@opentelemetry/exporter-metrics-otlp-grpc",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-exporter-metrics-otlp-grpc",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/exporter-metrics-otlp-http@0.223.0",
+      "name": "@opentelemetry/exporter-metrics-otlp-http",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-exporter-metrics-otlp-http",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/exporter-metrics-otlp-proto@0.223.0",
+      "name": "@opentelemetry/exporter-metrics-otlp-proto",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-exporter-metrics-otlp-proto",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/exporter-prometheus@0.223.0",
+      "name": "@opentelemetry/exporter-prometheus",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-exporter-prometheus",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/exporter-trace-otlp-grpc@0.223.0",
+      "name": "@opentelemetry/exporter-trace-otlp-grpc",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-trace-otlp-grpc",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/exporter-trace-otlp-http@0.223.0",
+      "name": "@opentelemetry/exporter-trace-otlp-http",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-trace-otlp-http",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/exporter-trace-otlp-proto@0.223.0",
+      "name": "@opentelemetry/exporter-trace-otlp-proto",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-trace-otlp-proto",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/exporter-zipkin@2.12.0",
+      "name": "@opentelemetry/exporter-zipkin",
+      "version": "2.12.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-exporter-zipkin",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-amqplib@0.70.0",
+      "name": "@opentelemetry/instrumentation-amqplib",
+      "version": "0.70.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-amqplib#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-aws-lambda@0.75.0",
+      "name": "@opentelemetry/instrumentation-aws-lambda",
+      "version": "0.75.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-aws-lambda#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-aws-sdk@0.78.0",
+      "name": "@opentelemetry/instrumentation-aws-sdk",
+      "version": "0.78.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-aws-sdk#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-bunyan@0.68.0",
+      "name": "@opentelemetry/instrumentation-bunyan",
+      "version": "0.68.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-bunyan#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-cassandra-driver@0.68.0",
+      "name": "@opentelemetry/instrumentation-cassandra-driver",
+      "version": "0.68.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-cassandra-driver#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-connect@0.66.0",
+      "name": "@opentelemetry/instrumentation-connect",
+      "version": "0.66.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-connect#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-cucumber@0.39.0",
+      "name": "@opentelemetry/instrumentation-cucumber",
+      "version": "0.39.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-cucumber#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-dataloader@0.40.0",
+      "name": "@opentelemetry/instrumentation-dataloader",
+      "version": "0.40.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-dataloader#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-dns@0.66.0",
+      "name": "@opentelemetry/instrumentation-dns",
+      "version": "0.66.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-dns#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-express@0.71.1",
+      "name": "@opentelemetry/instrumentation-express",
+      "version": "0.71.1",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-express#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-fs@0.42.0",
+      "name": "@opentelemetry/instrumentation-fs",
+      "version": "0.42.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-fs#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-generic-pool@0.66.0",
+      "name": "@opentelemetry/instrumentation-generic-pool",
+      "version": "0.66.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-generic-pool#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-graphql@0.71.0",
+      "name": "@opentelemetry/instrumentation-graphql",
+      "version": "0.71.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-graphql#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-grpc@0.223.0",
+      "name": "@opentelemetry/instrumentation-grpc",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation-grpc",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-hapi@0.69.0",
+      "name": "@opentelemetry/instrumentation-hapi",
+      "version": "0.69.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-hapi#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-host-metrics@0.6.0",
+      "name": "@opentelemetry/instrumentation-host-metrics",
+      "version": "0.6.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-host-metrics#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-http@0.223.0",
+      "name": "@opentelemetry/instrumentation-http",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation-http",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-ioredis@0.71.0",
+      "name": "@opentelemetry/instrumentation-ioredis",
+      "version": "0.71.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-ioredis#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-kafkajs@0.32.0",
+      "name": "@opentelemetry/instrumentation-kafkajs",
+      "version": "0.32.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-kafkajs#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-knex@0.67.0",
+      "name": "@opentelemetry/instrumentation-knex",
+      "version": "0.67.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-knex#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-koa@0.71.0",
+      "name": "@opentelemetry/instrumentation-koa",
+      "version": "0.71.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-koa#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-lru-memoizer@0.67.0",
+      "name": "@opentelemetry/instrumentation-lru-memoizer",
+      "version": "0.67.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-lru-memoizer#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-memcached@0.66.0",
+      "name": "@opentelemetry/instrumentation-memcached",
+      "version": "0.66.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-memcached#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-mongodb@0.76.0",
+      "name": "@opentelemetry/instrumentation-mongodb",
+      "version": "0.76.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-mongodb#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-mongoose@0.69.0",
+      "name": "@opentelemetry/instrumentation-mongoose",
+      "version": "0.69.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-mongoose#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-mysql@0.69.1",
+      "name": "@opentelemetry/instrumentation-mysql",
+      "version": "0.69.1",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-mysql#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-mysql2@0.69.0",
+      "name": "@opentelemetry/instrumentation-mysql2",
+      "version": "0.69.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-mysql2#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-nestjs-core@0.70.0",
+      "name": "@opentelemetry/instrumentation-nestjs-core",
+      "version": "0.70.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-nestjs-core#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-net@0.67.0",
+      "name": "@opentelemetry/instrumentation-net",
+      "version": "0.67.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-net#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-openai@0.21.0",
+      "name": "@opentelemetry/instrumentation-openai",
+      "version": "0.21.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-openai#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-oracledb@0.48.0",
+      "name": "@opentelemetry/instrumentation-oracledb",
+      "version": "0.48.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-oracledb#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-pg@0.76.0",
+      "name": "@opentelemetry/instrumentation-pg",
+      "version": "0.76.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-pg#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-pino@0.69.0",
+      "name": "@opentelemetry/instrumentation-pino",
+      "version": "0.69.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-pino#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-redis@0.71.0",
+      "name": "@opentelemetry/instrumentation-redis",
+      "version": "0.71.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-redis#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-restify@0.68.0",
+      "name": "@opentelemetry/instrumentation-restify",
+      "version": "0.68.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-restify#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-router@0.67.0",
+      "name": "@opentelemetry/instrumentation-router",
+      "version": "0.67.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-router#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-runtime-node@0.36.1",
+      "name": "@opentelemetry/instrumentation-runtime-node",
+      "version": "0.36.1",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-runtime-node#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-socket.io@0.70.0",
+      "name": "@opentelemetry/instrumentation-socket.io",
+      "version": "0.70.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-socket.io#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-tedious@0.42.0",
+      "name": "@opentelemetry/instrumentation-tedious",
+      "version": "0.42.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-tedious#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-undici@0.33.0",
+      "name": "@opentelemetry/instrumentation-undici",
+      "version": "0.33.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-undici#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation-winston@0.68.1",
+      "name": "@opentelemetry/instrumentation-winston",
+      "version": "0.68.1",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-winston#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/instrumentation@0.223.0",
+      "name": "@opentelemetry/instrumentation",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/otlp-exporter-base@0.223.0",
+      "name": "@opentelemetry/otlp-exporter-base",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/otlp-exporter-base",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/otlp-grpc-exporter-base@0.223.0",
+      "name": "@opentelemetry/otlp-grpc-exporter-base",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/otlp-grpc-exporter-base",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/otlp-transformer@0.223.0",
+      "name": "@opentelemetry/otlp-transformer",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/otlp-transformer",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/propagator-aws-xray@2.2.0",
+      "name": "@opentelemetry/propagator-aws-xray",
+      "version": "2.2.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/propagator-aws-xray#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/propagator-b3@2.12.0",
+      "name": "@opentelemetry/propagator-b3",
+      "version": "2.12.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-propagator-b3",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/propagator-jaeger@2.12.0",
+      "name": "@opentelemetry/propagator-jaeger",
+      "version": "2.12.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-propagator-jaeger",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/redis-common@0.38.3",
+      "name": "@opentelemetry/redis-common",
+      "version": "0.38.3",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/redis-common#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/resource-detector-alibaba-cloud@0.38.0",
+      "name": "@opentelemetry/resource-detector-alibaba-cloud",
+      "version": "0.38.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/resource-detector-alibaba-cloud#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/resource-detector-aws@2.23.0",
+      "name": "@opentelemetry/resource-detector-aws",
+      "version": "2.23.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/resource-detector-aws#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/resource-detector-azure@0.31.0",
+      "name": "@opentelemetry/resource-detector-azure",
+      "version": "0.31.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/resource-detector-azure#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/resource-detector-container@0.8.14",
+      "name": "@opentelemetry/resource-detector-container",
+      "version": "0.8.14",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/resource-detector-container#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/resource-detector-gcp@0.58.0",
+      "name": "@opentelemetry/resource-detector-gcp",
+      "version": "0.58.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/resource-detector-gcp#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/resources@2.12.0",
+      "name": "@opentelemetry/resources",
+      "version": "2.12.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-resources",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/sdk-logs@0.223.0",
+      "name": "@opentelemetry/sdk-logs",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/sdk-logs",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/sdk-metrics@2.12.0",
+      "name": "@opentelemetry/sdk-metrics",
+      "version": "2.12.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/sdk-metrics",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/sdk-node@0.223.0",
+      "name": "@opentelemetry/sdk-node",
+      "version": "0.223.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-sdk-node",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/sdk-trace-base@2.12.0",
+      "name": "@opentelemetry/sdk-trace-base",
+      "version": "2.12.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-sdk-trace-base",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/sdk-trace-node@2.12.0",
+      "name": "@opentelemetry/sdk-trace-node",
+      "version": "2.12.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-sdk-trace-node",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/sdk-trace@2.12.0",
+      "name": "@opentelemetry/sdk-trace",
+      "version": "2.12.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/sdk-trace",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/semantic-conventions@1.43.0",
+      "name": "@opentelemetry/semantic-conventions",
+      "version": "1.43.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@opentelemetry/sql-common@0.42.0",
+      "name": "@opentelemetry/sql-common",
+      "version": "0.42.0",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/sql-common#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@pkgjs/parseargs@0.11.0",
+      "name": "@pkgjs/parseargs",
+      "version": "0.11.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/pkgjs/parseargs#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@protobufjs/aspromise@1.1.2",
+      "name": "@protobufjs/aspromise",
+      "version": "1.1.2",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016, Daniel Wirtz  All rights reserved.",
+      "upstreamUrl": "https://github.com/dcodeIO/protobuf.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@protobufjs/base64@1.1.2",
+      "name": "@protobufjs/base64",
+      "version": "1.1.2",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016, Daniel Wirtz  All rights reserved.",
+      "upstreamUrl": "https://github.com/dcodeIO/protobuf.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@protobufjs/codegen@2.0.5",
+      "name": "@protobufjs/codegen",
+      "version": "2.0.5",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016, Daniel Wirtz  All rights reserved.",
+      "upstreamUrl": "https://github.com/dcodeIO/protobuf.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@protobufjs/eventemitter@1.1.1",
+      "name": "@protobufjs/eventemitter",
+      "version": "1.1.1",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016, Daniel Wirtz  All rights reserved.",
+      "upstreamUrl": "https://github.com/dcodeIO/protobuf.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@protobufjs/fetch@1.1.1",
+      "name": "@protobufjs/fetch",
+      "version": "1.1.1",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016, Daniel Wirtz  All rights reserved.",
+      "upstreamUrl": "https://github.com/dcodeIO/protobuf.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@protobufjs/float@1.0.2",
+      "name": "@protobufjs/float",
+      "version": "1.0.2",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016, Daniel Wirtz  All rights reserved.",
+      "upstreamUrl": "https://github.com/dcodeIO/protobuf.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@protobufjs/path@1.1.2",
+      "name": "@protobufjs/path",
+      "version": "1.1.2",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016, Daniel Wirtz  All rights reserved.",
+      "upstreamUrl": "https://github.com/dcodeIO/protobuf.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@protobufjs/pool@1.1.0",
+      "name": "@protobufjs/pool",
+      "version": "1.1.0",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016, Daniel Wirtz  All rights reserved.",
+      "upstreamUrl": "https://github.com/dcodeIO/protobuf.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@protobufjs/utf8@1.1.2",
+      "name": "@protobufjs/utf8",
+      "version": "1.1.2",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016, Daniel Wirtz  All rights reserved.",
+      "upstreamUrl": "https://github.com/protobufjs/protobuf.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@redis/bloom@6.3.0",
+      "name": "@redis/bloom",
+      "version": "6.3.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "https://github.com/redis/node-redis/tree/master/packages/bloom",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@redis/client@6.3.0",
+      "name": "@redis/client",
+      "version": "6.3.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "https://github.com/redis/node-redis/tree/master/packages/client",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@redis/json@6.3.0",
+      "name": "@redis/json",
+      "version": "6.3.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "https://github.com/redis/node-redis/tree/master/packages/json",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@redis/search@6.3.0",
+      "name": "@redis/search",
+      "version": "6.3.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "https://github.com/redis/node-redis/tree/master/packages/search",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@redis/time-series@6.3.0",
+      "name": "@redis/time-series",
+      "version": "6.3.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "https://github.com/redis/node-redis/tree/master/packages/time-series",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@types/aws-lambda@8.10.163",
+      "name": "@types/aws-lambda",
+      "version": "8.10.163",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "upstreamUrl": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/aws-lambda",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@types/connect@3.4.38",
+      "name": "@types/connect",
+      "version": "3.4.38",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "upstreamUrl": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/connect",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@types/memcached@2.2.10",
+      "name": "@types/memcached",
+      "version": "2.2.10",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "upstreamUrl": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/memcached",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@types/node@14.18.63",
+      "name": "@types/node",
+      "version": "14.18.63",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "upstreamUrl": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@types/node@24.13.3",
+      "name": "@types/node",
+      "version": "24.13.3",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "upstreamUrl": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@types/pg-pool@2.0.7",
+      "name": "@types/pg-pool",
+      "version": "2.0.7",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "upstreamUrl": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/pg-pool",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@types/pg@8.15.6",
+      "name": "@types/pg",
+      "version": "8.15.6",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "upstreamUrl": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/pg",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "@types/pg@8.23.1",
+      "name": "@types/pg",
+      "version": "8.23.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "upstreamUrl": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/pg",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "agent-base@7.1.4",
+      "name": "agent-base",
+      "version": "7.1.4",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2013 Nathan Rajlich <nathan@tootallnate.net>",
+      "upstreamUrl": "https://github.com/TooTallNate/proxy-agents",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "ansi-regex@5.0.1",
+      "name": "ansi-regex",
+      "version": "5.0.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "upstreamUrl": "chalk/ansi-regex",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "ansi-regex@6.2.2",
+      "name": "ansi-regex",
+      "version": "6.2.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)",
+      "upstreamUrl": "chalk/ansi-regex",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "ansi-styles@4.3.0",
+      "name": "ansi-styles",
+      "version": "4.3.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "upstreamUrl": "chalk/ansi-styles",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "ansi-styles@6.2.3",
+      "name": "ansi-styles",
+      "version": "6.2.3",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)",
+      "upstreamUrl": "chalk/ansi-styles",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "archiver-utils@2.1.0",
+      "name": "archiver-utils",
+      "version": "2.1.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2015 Chris Talkington.",
+      "upstreamUrl": "https://github.com/archiverjs/archiver-utils#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "archiver-utils@3.0.4",
+      "name": "archiver-utils",
+      "version": "3.0.4",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2015 Chris Talkington.",
+      "upstreamUrl": "https://github.com/archiverjs/archiver-utils#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "archiver@5.3.2",
+      "name": "archiver",
+      "version": "5.3.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2012-2014 Chris Talkington, contributors.",
+      "upstreamUrl": "https://github.com/archiverjs/node-archiver",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "async@3.2.6",
+      "name": "async",
+      "version": "3.2.6",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2010-2018 Caolan McMahon",
+      "upstreamUrl": "https://caolan.github.io/async/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "balanced-match@1.0.2",
+      "name": "balanced-match",
+      "version": "1.0.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2013 Julian Gruber &lt;julian@juliangruber.com&gt;",
+      "upstreamUrl": "https://github.com/juliangruber/balanced-match",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "base64-js@1.5.1",
+      "name": "base64-js",
+      "version": "1.5.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014 Jameson Little",
+      "upstreamUrl": "https://github.com/beatgammit/base64-js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "big-integer@1.6.52",
+      "name": "big-integer",
+      "version": "1.6.52",
+      "licenseDeclared": "Unlicense",
+      "licenseConcluded": "Unlicense",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright laws, the author or authors",
+      "upstreamUrl": "git@github.com:peterolson/BigInteger.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "bignumber.js@9.3.1",
+      "name": "bignumber.js",
+      "version": "9.3.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright © `<2025>` `Michael Mclaughlin`",
+      "upstreamUrl": "https://github.com/MikeMcl/bignumber.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "binary@0.3.0",
+      "name": "binary",
+      "version": "0.3.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "http://github.com/substack/node-binary",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "bl@4.1.0",
+      "name": "bl",
+      "version": "4.1.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2013-2019 bl contributors",
+      "upstreamUrl": "https://github.com/rvagg/bl",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "bluebird@3.4.7",
+      "name": "bluebird",
+      "version": "3.4.7",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2013-2015 Petka Antonov",
+      "upstreamUrl": "https://github.com/petkaantonov/bluebird",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "brace-expansion@1.1.15",
+      "name": "brace-expansion",
+      "version": "1.1.15",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>",
+      "upstreamUrl": "https://github.com/juliangruber/brace-expansion",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "brace-expansion@2.1.1",
+      "name": "brace-expansion",
+      "version": "2.1.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>",
+      "upstreamUrl": "https://github.com/juliangruber/brace-expansion",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "buffer-crc32@0.2.13",
+      "name": "buffer-crc32",
+      "version": "0.2.13",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2013 Brian J. Brennan",
+      "upstreamUrl": "https://github.com/brianloveswords/buffer-crc32",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "buffer-indexof-polyfill@1.0.2",
+      "name": "buffer-indexof-polyfill",
+      "version": "1.0.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2015 Sarosia",
+      "upstreamUrl": "https://github.com/sarosia/buffer-indexof-polyfill#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "buffer@5.7.1",
+      "name": "buffer",
+      "version": "5.7.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Feross Aboukhadijeh, and other contributors.",
+      "upstreamUrl": "https://github.com/feross/buffer",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "buffers@0.1.1",
+      "name": "buffers",
+      "version": "0.1.1",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": true,
+      "provisional": true,
+      "notes": [
+        "PROVISIONAL: license evidence does not exist upstream (repo 404, no license in tarball/registry).",
+        "User decision 2026-12-09: treated as virtually-fixed MIT-compatible for distribution classification.",
+        "Tracked by licensing-buffers-evidence-remediation.md — must be resolved or eliminated."
+      ],
+      "upstreamUrl": "http://github.com/substack/node-buffers.git",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "chainsaw@0.1.0",
+      "name": "chainsaw",
+      "version": "0.1.0",
+      "licenseDeclared": "MIT/X11",
+      "licenseConcluded": "MIT/X11",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "http://github.com/substack/node-chainsaw",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "cjs-module-lexer@2.2.0",
+      "name": "cjs-module-lexer",
+      "version": "2.2.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (C) 2018-2020 Guy Bedford",
+      "upstreamUrl": "https://github.com/nodejs/cjs-module-lexer#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "cliui@8.0.1",
+      "name": "cliui",
+      "version": "8.0.1",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2015, Contributors",
+      "upstreamUrl": "yargs/cliui",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "color-convert@2.0.1",
+      "name": "color-convert",
+      "version": "2.0.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2011-2016 Heather Arthur <fayearthur@gmail.com>",
+      "upstreamUrl": "Qix-/color-convert",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "color-name@1.1.4",
+      "name": "color-name",
+      "version": "1.1.4",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2015 Dmitry Ivanov",
+      "upstreamUrl": "https://github.com/colorjs/color-name",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "compress-commons@4.1.2",
+      "name": "compress-commons",
+      "version": "4.1.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014 Chris Talkington, contributors.",
+      "upstreamUrl": "https://github.com/archiverjs/node-compress-commons",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "concat-map@0.0.1",
+      "name": "concat-map",
+      "version": "0.0.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright notice and this permission notice shall be included in all",
+      "upstreamUrl": "git://github.com/substack/node-concat-map",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "core-util-is@1.0.3",
+      "name": "core-util-is",
+      "version": "1.0.3",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright Node.js contributors. All rights reserved.",
+      "upstreamUrl": "git://github.com/isaacs/core-util-is",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "countries-list@3.4.1",
+      "name": "countries-list",
+      "version": "3.4.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014 Annexare Studio",
+      "upstreamUrl": "http://annexare.github.io/Countries/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "crc-32@1.2.2",
+      "name": "crc-32",
+      "version": "1.2.2",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://sheetjs.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "crc32-stream@4.0.3",
+      "name": "crc32-stream",
+      "version": "4.0.3",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014 Chris Talkington, contributors.",
+      "upstreamUrl": "https://github.com/archiverjs/node-crc32-stream",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "cross-spawn@7.0.6",
+      "name": "cross-spawn",
+      "version": "7.0.6",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>",
+      "upstreamUrl": "https://github.com/moxystudio/node-cross-spawn",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "data-uri-to-buffer@4.0.1",
+      "name": "data-uri-to-buffer",
+      "version": "4.0.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "https://github.com/TooTallNate/node-data-uri-to-buffer",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "dayjs@1.11.21",
+      "name": "dayjs",
+      "version": "1.11.21",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2018-present, iamkun",
+      "upstreamUrl": "https://day.js.org",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "debug@4.4.3",
+      "name": "debug",
+      "version": "4.4.3",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014-2017 TJ Holowaychuk <tj@vision-media.ca>",
+      "upstreamUrl": "git://github.com/debug-js/debug",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "duplexer2@0.1.4",
+      "name": "duplexer2",
+      "version": "0.1.4",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2013, Deoxxa Development",
+      "upstreamUrl": "deoxxa/duplexer2",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "eastasianwidth@0.2.0",
+      "name": "eastasianwidth",
+      "version": "0.2.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "git://github.com/komagata/eastasianwidth.git",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "emoji-regex@8.0.0",
+      "name": "emoji-regex",
+      "version": "8.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "https://mths.be/emoji-regex",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "emoji-regex@9.2.2",
+      "name": "emoji-regex",
+      "version": "9.2.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "https://mths.be/emoji-regex",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "end-of-stream@1.4.5",
+      "name": "end-of-stream",
+      "version": "1.4.5",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014 Mathias Buus",
+      "upstreamUrl": "https://github.com/mafintosh/end-of-stream",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "es-module-lexer@2.3.0",
+      "name": "es-module-lexer",
+      "version": "2.3.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (C) 2018-2022 Guy Bedford",
+      "upstreamUrl": "https://github.com/guybedford/es-module-lexer#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "escalade@3.2.0",
+      "name": "escalade",
+      "version": "3.2.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)",
+      "upstreamUrl": "lukeed/escalade",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "exceljs@4.4.0",
+      "name": "exceljs",
+      "version": "4.4.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014-2019 Guyon Roche",
+      "upstreamUrl": "https://github.com/exceljs/exceljs",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "extend@3.0.2",
+      "name": "extend",
+      "version": "3.0.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014 Stefan Thomas",
+      "upstreamUrl": "https://github.com/justmoon/node-extend",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "fast-csv@4.3.6",
+      "name": "fast-csv",
+      "version": "4.3.6",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2011-2019 C2FO",
+      "upstreamUrl": "http://c2fo.github.com/fast-csv",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "fetch-blob@3.2.0",
+      "name": "fetch-blob",
+      "version": "3.2.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2019 David Frank",
+      "upstreamUrl": "https://github.com/node-fetch/fetch-blob#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "foreground-child@3.3.1",
+      "name": "foreground-child",
+      "version": "3.3.1",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2015-2023 Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "https://github.com/tapjs/foreground-child",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "formdata-polyfill@4.0.10",
+      "name": "formdata-polyfill",
+      "version": "4.0.10",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016 Jimmy Karl Roland Wärting",
+      "upstreamUrl": "https://github.com/jimmywarting/FormData#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "forwarded-parse@2.1.2",
+      "name": "forwarded-parse",
+      "version": "2.1.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2015 Luigi Pinca",
+      "upstreamUrl": "https://github.com/lpinca/forwarded-parse",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "fs-constants@1.0.0",
+      "name": "fs-constants",
+      "version": "1.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2018 Mathias Buus",
+      "upstreamUrl": "https://github.com/mafintosh/fs-constants",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "fs.realpath@1.0.0",
+      "name": "fs.realpath",
+      "version": "1.0.0",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "https://github.com/isaacs/fs.realpath",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "fstream@1.0.12",
+      "name": "fstream",
+      "version": "1.0.12",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "https://github.com/npm/fstream",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "gaxios@7.1.3",
+      "name": "gaxios",
+      "version": "7.1.3",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/googleapis/google-cloud-node-core/tree/main/packages/gaxios",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "gcp-metadata@8.1.4",
+      "name": "gcp-metadata",
+      "version": "8.1.4",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/googleapis/google-cloud-node/tree/main/core/packages/gcp-metadata",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "get-caller-file@2.0.5",
+      "name": "get-caller-file",
+      "version": "2.0.5",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright 2018 Stefan Penner",
+      "upstreamUrl": "https://github.com/stefanpenner/get-caller-file#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "glob@10.5.0",
+      "name": "glob",
+      "version": "10.5.0",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2009-2023 Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "git://github.com/isaacs/node-glob",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "glob@7.2.3",
+      "name": "glob",
+      "version": "7.2.3",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "git://github.com/isaacs/node-glob",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "google-logging-utils@1.1.3",
+      "name": "google-logging-utils",
+      "version": "1.1.3",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/googleapis/google-cloud-node-core/tree/main/dev-packages/logging-utils",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "graceful-fs@4.2.11",
+      "name": "graceful-fs",
+      "version": "4.2.11",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2011-2022 Isaac Z. Schlueter, Ben Noordhuis, and Contributors",
+      "upstreamUrl": "https://github.com/isaacs/node-graceful-fs",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "handlebars@4.7.10",
+      "name": "handlebars",
+      "version": "4.7.10",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (C) 2011-2019 by Yehuda Katz",
+      "upstreamUrl": "https://handlebarsjs.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "https-proxy-agent@7.0.6",
+      "name": "https-proxy-agent",
+      "version": "7.0.6",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2013 Nathan Rajlich <nathan@tootallnate.net>",
+      "upstreamUrl": "https://github.com/TooTallNate/proxy-agents",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "ieee754@1.2.1",
+      "name": "ieee754",
+      "version": "1.2.1",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright 2008 Fair Oaks Labs, Inc.",
+      "upstreamUrl": "git://github.com/feross/ieee754",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "immediate@3.0.6",
+      "name": "immediate",
+      "version": "3.0.6",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2012 Barnesandnoble.com, llc, Donavon West, Domenic Denicola, Brian Cavalier",
+      "upstreamUrl": "git://github.com/calvinmetcalf/immediate",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "import-in-the-middle@3.3.1",
+      "name": "import-in-the-middle",
+      "version": "3.3.1",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/nodejs/import-in-the-middle#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "inflight@1.0.6",
+      "name": "inflight",
+      "version": "1.0.6",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Isaac Z. Schlueter",
+      "upstreamUrl": "https://github.com/isaacs/inflight",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "inherits@2.0.4",
+      "name": "inherits",
+      "version": "2.0.4",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Isaac Z. Schlueter",
+      "upstreamUrl": "git://github.com/isaacs/inherits",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "is-fullwidth-code-point@3.0.0",
+      "name": "is-fullwidth-code-point",
+      "version": "3.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "upstreamUrl": "sindresorhus/is-fullwidth-code-point",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "isarray@1.0.0",
+      "name": "isarray",
+      "version": "1.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "https://github.com/juliangruber/isarray",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "isexe@2.0.0",
+      "name": "isexe",
+      "version": "2.0.0",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "https://github.com/isaacs/isexe#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "jackspeak@3.4.3",
+      "name": "jackspeak",
+      "version": "3.4.3",
+      "licenseDeclared": "BlueOak-1.0.0",
+      "licenseConcluded": "BlueOak-1.0.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright",
+      "upstreamUrl": "https://github.com/isaacs/jackspeak",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "jose@6.2.12",
+      "name": "jose",
+      "version": "6.2.12",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2018 Filip Skokan",
+      "upstreamUrl": "https://github.com/panva/jose",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "json-bigint@1.0.0",
+      "name": "json-bigint",
+      "version": "1.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2013 Andrey Sidorov",
+      "upstreamUrl": "git@github.com:sidorares/json-bigint",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "jszip@3.10.1",
+      "name": "jszip",
+      "version": "3.10.1",
+      "licenseDeclared": "(MIT OR GPL-3.0-or-later)",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": true,
+      "election": {
+        "from": "(MIT OR GPL-3.0-or-later)",
+        "chosen": "MIT",
+        "reason": "dual (MIT OR GPL-3.0-or-later) — MIT branch elected as the distribution license"
+      },
+      "copyright": "Copyright (c) 2009-2016 Stuart Knightley, David Duponchel, Franz Buchinger, António Afonso",
+      "upstreamUrl": "https://github.com/Stuk/jszip",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lazystream@1.0.1",
+      "name": "lazystream",
+      "version": "1.0.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2013 J. Pommerening, contributors.",
+      "upstreamUrl": "https://github.com/jpommerening/node-lazystream",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "libphonenumber-js@1.13.15",
+      "name": "libphonenumber-js",
+      "version": "1.13.15",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016 @catamphetamine <purecatamphetamine@gmail.com>",
+      "upstreamUrl": "https://gitlab.com/catamphetamine/libphonenumber-js#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lie@3.3.0",
+      "name": "lie",
+      "version": "3.3.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014-2018 Calvin Metcalf, Jordan Harband",
+      "upstreamUrl": "https://github.com/calvinmetcalf/lie",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "listenercount@1.0.1",
+      "name": "listenercount",
+      "version": "1.0.1",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) MMXV jden <jason@denizac.org>",
+      "upstreamUrl": "git@github.com:jden/node-listenercount.git",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.camelcase@4.3.0",
+      "name": "lodash.camelcase",
+      "version": "4.3.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright jQuery Foundation and other contributors <https://jquery.org/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.defaults@4.2.0",
+      "name": "lodash.defaults",
+      "version": "4.2.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright jQuery Foundation and other contributors <https://jquery.org/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.difference@4.5.0",
+      "name": "lodash.difference",
+      "version": "4.5.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright jQuery Foundation and other contributors <https://jquery.org/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.escaperegexp@4.1.2",
+      "name": "lodash.escaperegexp",
+      "version": "4.1.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright jQuery Foundation and other contributors <https://jquery.org/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.flatten@4.4.0",
+      "name": "lodash.flatten",
+      "version": "4.4.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright jQuery Foundation and other contributors <https://jquery.org/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.groupby@4.6.0",
+      "name": "lodash.groupby",
+      "version": "4.6.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright jQuery Foundation and other contributors <https://jquery.org/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.isboolean@3.0.3",
+      "name": "lodash.isboolean",
+      "version": "3.0.3",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright 2012-2016 The Dojo Foundation <http://dojofoundation.org/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.isequal@4.5.0",
+      "name": "lodash.isequal",
+      "version": "4.5.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright JS Foundation and other contributors <https://js.foundation/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.isfunction@3.0.9",
+      "name": "lodash.isfunction",
+      "version": "3.0.9",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright JS Foundation and other contributors <https://js.foundation/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.isnil@4.0.0",
+      "name": "lodash.isnil",
+      "version": "4.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright 2012-2016 The Dojo Foundation <http://dojofoundation.org/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.isplainobject@4.0.6",
+      "name": "lodash.isplainobject",
+      "version": "4.0.6",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright jQuery Foundation and other contributors <https://jquery.org/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.isundefined@3.0.1",
+      "name": "lodash.isundefined",
+      "version": "3.0.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright 2012-2015 The Dojo Foundation <http://dojofoundation.org/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.union@4.6.0",
+      "name": "lodash.union",
+      "version": "4.6.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright jQuery Foundation and other contributors <https://jquery.org/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lodash.uniq@4.5.0",
+      "name": "lodash.uniq",
+      "version": "4.5.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright jQuery Foundation and other contributors <https://jquery.org/>",
+      "upstreamUrl": "https://lodash.com/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "long@5.3.2",
+      "name": "long",
+      "version": "5.3.2",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/dcodeIO/long.js",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "lru-cache@10.4.3",
+      "name": "lru-cache",
+      "version": "10.4.3",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2010-2023 Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "git://github.com/isaacs/node-lru-cache",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "minimatch@3.1.5",
+      "name": "minimatch",
+      "version": "3.1.5",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "git://github.com/isaacs/minimatch",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "minimatch@5.1.9",
+      "name": "minimatch",
+      "version": "5.1.9",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2011-2023 Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "git://github.com/isaacs/minimatch",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "minimatch@9.0.9",
+      "name": "minimatch",
+      "version": "9.0.9",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2011-2023 Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "git://github.com/isaacs/minimatch",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "minimist@1.2.8",
+      "name": "minimist",
+      "version": "1.2.8",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright notice and this permission notice shall be included in all",
+      "upstreamUrl": "https://github.com/minimistjs/minimist",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "minipass@7.1.3",
+      "name": "minipass",
+      "version": "7.1.3",
+      "licenseDeclared": "BlueOak-1.0.0",
+      "licenseConcluded": "BlueOak-1.0.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright",
+      "upstreamUrl": "https://github.com/isaacs/minipass",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "mkdirp@0.5.6",
+      "name": "mkdirp",
+      "version": "0.5.6",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright 2010 James Halliday (mail@substack.net)",
+      "upstreamUrl": "https://github.com/substack/node-mkdirp",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "module-details-from-path@1.0.4",
+      "name": "module-details-from-path",
+      "version": "1.0.4",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016-2025 Thomas Watson Steen",
+      "upstreamUrl": "https://github.com/watson/module-details-from-path#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "ms@2.1.3",
+      "name": "ms",
+      "version": "2.1.3",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2020 Vercel, Inc.",
+      "upstreamUrl": "vercel/ms",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "neo-async@2.6.2",
+      "name": "neo-async",
+      "version": "2.6.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014-2018 Suguru Motegi",
+      "upstreamUrl": "https://github.com/suguru03/neo-async",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "node-domexception@1.0.0",
+      "name": "node-domexception",
+      "version": "1.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2021 Jimmy Wärting",
+      "upstreamUrl": "https://github.com/jimmywarting/node-domexception#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "node-fetch@3.3.2",
+      "name": "node-fetch",
+      "version": "3.3.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016 - 2020 Node Fetch Team",
+      "upstreamUrl": "https://github.com/node-fetch/node-fetch",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "normalize-path@3.0.0",
+      "name": "normalize-path",
+      "version": "3.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014-2018, Jon Schlinkert.",
+      "upstreamUrl": "https://github.com/jonschlinkert/normalize-path",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "once@1.4.0",
+      "name": "once",
+      "version": "1.4.0",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "git://github.com/isaacs/once",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "package-json-from-dist@1.0.1",
+      "name": "package-json-from-dist",
+      "version": "1.0.1",
+      "licenseDeclared": "BlueOak-1.0.0",
+      "licenseConcluded": "BlueOak-1.0.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright",
+      "upstreamUrl": "https://github.com/isaacs/package-json-from-dist",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "pako@1.0.11",
+      "name": "pako",
+      "version": "1.0.11",
+      "licenseDeclared": "(MIT AND Zlib)",
+      "licenseConcluded": "(MIT AND Zlib)",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn",
+      "upstreamUrl": "https://github.com/nodeca/pako",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "path-is-absolute@1.0.1",
+      "name": "path-is-absolute",
+      "version": "1.0.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "upstreamUrl": "sindresorhus/path-is-absolute",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "path-key@3.1.1",
+      "name": "path-key",
+      "version": "3.1.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "upstreamUrl": "sindresorhus/path-key",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "path-scurry@1.11.1",
+      "name": "path-scurry",
+      "version": "1.11.1",
+      "licenseDeclared": "BlueOak-1.0.0",
+      "licenseConcluded": "BlueOak-1.0.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright",
+      "upstreamUrl": "https://github.com/isaacs/path-scurry",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "pg-int8@1.0.1",
+      "name": "pg-int8",
+      "version": "1.0.1",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright © 2017, Charmander <~@charmander.me>",
+      "upstreamUrl": "https://github.com/charmander/pg-int8",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "pg-protocol@1.16.1",
+      "name": "pg-protocol",
+      "version": "1.16.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2010 - 2021 Brian Carlson",
+      "upstreamUrl": "git://github.com/brianc/node-postgres",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "pg-types@2.2.0",
+      "name": "pg-types",
+      "version": "2.2.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "https://github.com/brianc/node-pg-types",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "pluralize@8.0.0",
+      "name": "pluralize",
+      "version": "8.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2013 Blake Embrey (hello@blakeembrey.com)",
+      "upstreamUrl": "https://github.com/blakeembrey/pluralize.git",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "postgres-array@2.0.0",
+      "name": "postgres-array",
+      "version": "2.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Ben Drucker <bvdrucker@gmail.com> (bendrucker.me)",
+      "upstreamUrl": "bendrucker/postgres-array",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "postgres-bytea@1.0.1",
+      "name": "postgres-bytea",
+      "version": "1.0.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Ben Drucker <bvdrucker@gmail.com> (bendrucker.me)",
+      "upstreamUrl": "bendrucker/postgres-bytea",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "postgres-date@1.0.7",
+      "name": "postgres-date",
+      "version": "1.0.7",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Ben Drucker <bvdrucker@gmail.com> (bendrucker.me)",
+      "upstreamUrl": "bendrucker/postgres-date",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "postgres-interval@1.2.0",
+      "name": "postgres-interval",
+      "version": "1.2.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Ben Drucker <bvdrucker@gmail.com> (bendrucker.me)",
+      "upstreamUrl": "bendrucker/postgres-interval",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "process-nextick-args@2.0.1",
+      "name": "process-nextick-args",
+      "version": "2.0.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2015 Calvin Metcalf",
+      "upstreamUrl": "https://github.com/calvinmetcalf/process-nextick-args",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "protobufjs@7.6.6",
+      "name": "protobufjs",
+      "version": "7.6.6",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016, Daniel Wirtz  All rights reserved.",
+      "upstreamUrl": "https://protobufjs.github.io/protobuf.js/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "rate-limiter-flexible@11.5.0",
+      "name": "rate-limiter-flexible",
+      "version": "11.5.0",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright 2019 Roman Voloboev",
+      "upstreamUrl": "https://github.com/animir/node-rate-limiter-flexible#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "readable-stream@2.3.8",
+      "name": "readable-stream",
+      "version": "2.3.8",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright Node.js contributors. All rights reserved.",
+      "upstreamUrl": "git://github.com/nodejs/readable-stream",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "readable-stream@3.6.2",
+      "name": "readable-stream",
+      "version": "3.6.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright Node.js contributors. All rights reserved.",
+      "upstreamUrl": "git://github.com/nodejs/readable-stream",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "readdir-glob@1.1.3",
+      "name": "readdir-glob",
+      "version": "1.1.3",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by",
+      "upstreamUrl": "https://github.com/Yqnn/node-readdir-glob",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "redis@6.3.0",
+      "name": "redis",
+      "version": "6.3.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "https://github.com/redis/node-redis",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "reflect-metadata@0.2.2",
+      "name": "reflect-metadata",
+      "version": "0.2.2",
+      "licenseDeclared": "Apache-2.0",
+      "licenseConcluded": "Apache-2.0",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright owner or entity authorized by the copyright owner that is granting the License.",
+      "upstreamUrl": "http://rbuckton.github.io/reflect-metadata",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "require-directory@2.1.1",
+      "name": "require-directory",
+      "version": "2.1.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2011 Troy Goode <troygoode@gmail.com>",
+      "upstreamUrl": "https://github.com/troygoode/node-require-directory/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "require-in-the-middle@8.0.1",
+      "name": "require-in-the-middle",
+      "version": "8.0.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016-2019, Thomas Watson Steen",
+      "upstreamUrl": "https://github.com/nodejs/require-in-the-middle#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "rimraf@2.7.1",
+      "name": "rimraf",
+      "version": "2.7.1",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "git://github.com/isaacs/rimraf.git",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "rimraf@5.0.10",
+      "name": "rimraf",
+      "version": "5.0.10",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2011-2023 Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "git://github.com/isaacs/rimraf.git",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "safe-buffer@5.1.2",
+      "name": "safe-buffer",
+      "version": "5.1.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Feross Aboukhadijeh",
+      "upstreamUrl": "https://github.com/feross/safe-buffer",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "safe-buffer@5.2.1",
+      "name": "safe-buffer",
+      "version": "5.2.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Feross Aboukhadijeh",
+      "upstreamUrl": "https://github.com/feross/safe-buffer",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "saxes@5.0.1",
+      "name": "saxes",
+      "version": "5.0.1",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "upstreamUrl": "https://github.com/lddubeau/saxes.git",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "setimmediate@1.0.5",
+      "name": "setimmediate",
+      "version": "1.0.5",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2012 Barnesandnoble.com, llc, Donavon West, and Domenic Denicola",
+      "upstreamUrl": "YuzuJS/setImmediate",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "shebang-command@2.0.0",
+      "name": "shebang-command",
+      "version": "2.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Kevin Mårtensson <kevinmartensson@gmail.com> (github.com/kevva)",
+      "upstreamUrl": "kevva/shebang-command",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "shebang-regex@3.0.0",
+      "name": "shebang-regex",
+      "version": "3.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "upstreamUrl": "sindresorhus/shebang-regex",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "signal-exit@4.1.0",
+      "name": "signal-exit",
+      "version": "4.1.0",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2015-2023 Benjamin Coe, Isaac Z. Schlueter, and Contributors",
+      "upstreamUrl": "https://github.com/tapjs/signal-exit",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "source-map@0.6.1",
+      "name": "source-map",
+      "version": "0.6.1",
+      "licenseDeclared": "BSD-3-Clause",
+      "licenseConcluded": "BSD-3-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2009-2011, Mozilla Foundation and contributors",
+      "upstreamUrl": "https://github.com/mozilla/source-map",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "string_decoder@1.1.1",
+      "name": "string_decoder",
+      "version": "1.1.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright Node.js contributors. All rights reserved.",
+      "upstreamUrl": "https://github.com/nodejs/string_decoder",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "string_decoder@1.3.0",
+      "name": "string_decoder",
+      "version": "1.3.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright Node.js contributors. All rights reserved.",
+      "upstreamUrl": "https://github.com/nodejs/string_decoder",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "string-width@4.2.3",
+      "name": "string-width",
+      "version": "4.2.3",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "upstreamUrl": "sindresorhus/string-width",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "string-width@5.1.2",
+      "name": "string-width",
+      "version": "5.1.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)",
+      "upstreamUrl": "sindresorhus/string-width",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "strip-ansi@6.0.1",
+      "name": "strip-ansi",
+      "version": "6.0.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)",
+      "upstreamUrl": "chalk/strip-ansi",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "strip-ansi@7.2.0",
+      "name": "strip-ansi",
+      "version": "7.2.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)",
+      "upstreamUrl": "chalk/strip-ansi",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "systeminformation@5.33.13",
+      "name": "systeminformation",
+      "version": "5.33.13",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014-2026 Sebastian Hildebrandt",
+      "upstreamUrl": "https://systeminformation.io",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "tar-stream@2.2.0",
+      "name": "tar-stream",
+      "version": "2.2.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014 Mathias Buus",
+      "upstreamUrl": "https://github.com/mafintosh/tar-stream",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "tmp@0.2.7",
+      "name": "tmp",
+      "version": "0.2.7",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014 KARASZI István",
+      "upstreamUrl": "http://github.com/raszi/node-tmp",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "traverse@0.3.9",
+      "name": "traverse",
+      "version": "0.3.9",
+      "licenseDeclared": "MIT/X11",
+      "licenseConcluded": "MIT/X11",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright 2010 James Halliday (mail@substack.net)",
+      "upstreamUrl": "http://github.com/substack/js-traverse",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "tweetnacl@1.0.3",
+      "name": "tweetnacl",
+      "version": "1.0.3",
+      "licenseDeclared": "Unlicense",
+      "licenseConcluded": "Unlicense",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright laws, the author or authors",
+      "upstreamUrl": "https://tweetnacl.js.org",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "uglify-js@3.19.3",
+      "name": "uglify-js",
+      "version": "3.19.3",
+      "licenseDeclared": "BSD-2-Clause",
+      "licenseConcluded": "BSD-2-Clause",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright 2012-2024 (c) Mihai Bazon <mihai.bazon@gmail.com>",
+      "upstreamUrl": "mishoo/UglifyJS",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "undici-types@7.18.2",
+      "name": "undici-types",
+      "version": "7.18.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Matteo Collina and Undici contributors",
+      "upstreamUrl": "https://undici.nodejs.org",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "unzipper@0.10.14",
+      "name": "unzipper",
+      "version": "0.10.14",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2012 - 2013 Near Infinity Corporation",
+      "upstreamUrl": "https://github.com/ZJONSSON/node-unzipper",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "util-deprecate@1.0.2",
+      "name": "util-deprecate",
+      "version": "1.0.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014 Nathan Rajlich <nathan@tootallnate.net>",
+      "upstreamUrl": "https://github.com/TooTallNate/util-deprecate",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "uuid@8.3.2",
+      "name": "uuid",
+      "version": "8.3.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2010-2020 Robert Kieffer and other contributors",
+      "upstreamUrl": "https://github.com/uuidjs/uuid",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "web-streams-polyfill@3.3.3",
+      "name": "web-streams-polyfill",
+      "version": "3.3.3",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2024 Mattias Buelens",
+      "upstreamUrl": "https://github.com/MattiasBuelens/web-streams-polyfill#readme",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "which@2.0.2",
+      "name": "which",
+      "version": "2.0.2",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "git://github.com/isaacs/node-which",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "wordwrap@1.0.0",
+      "name": "wordwrap",
+      "version": "1.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "copyright notice and this permission notice shall be included in all",
+      "upstreamUrl": "git://github.com/substack/node-wordwrap",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "wrap-ansi@7.0.0",
+      "name": "wrap-ansi",
+      "version": "7.0.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)",
+      "upstreamUrl": "chalk/wrap-ansi",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "wrap-ansi@8.1.0",
+      "name": "wrap-ansi",
+      "version": "8.1.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)",
+      "upstreamUrl": "chalk/wrap-ansi",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "wrappy@1.0.2",
+      "name": "wrappy",
+      "version": "1.0.2",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+      "upstreamUrl": "https://github.com/npm/wrappy",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "xmlchars@2.2.0",
+      "name": "xmlchars",
+      "version": "2.2.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright Louis-Dominique Dubeau and contributors to xmlchars",
+      "upstreamUrl": "https://github.com/lddubeau/xmlchars.git",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "xtend@4.0.2",
+      "name": "xtend",
+      "version": "4.0.2",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2012-2014 Raynos.",
+      "upstreamUrl": "https://github.com/Raynos/xtend",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "y18n@5.0.8",
+      "name": "y18n",
+      "version": "5.0.8",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2015, Contributors",
+      "upstreamUrl": "https://github.com/yargs/y18n",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "yaml@2.9.0",
+      "name": "yaml",
+      "version": "2.9.0",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright Eemeli Aro <eemeli@gmail.com>",
+      "upstreamUrl": "https://eemeli.org/yaml/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "yargs-parser@21.1.1",
+      "name": "yargs-parser",
+      "version": "21.1.1",
+      "licenseDeclared": "ISC",
+      "licenseConcluded": "ISC",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2016, Contributors",
+      "upstreamUrl": "https://github.com/yargs/yargs-parser",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "yargs@17.7.3",
+      "name": "yargs",
+      "version": "17.7.3",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright 2010 James Halliday (mail@substack.net); Modified work Copyright 2014 Contributors (ben@npmjs.com)",
+      "upstreamUrl": "https://yargs.js.org/",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "zip-stream@4.1.1",
+      "name": "zip-stream",
+      "version": "4.1.1",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "copyright": "Copyright (c) 2014 Chris Talkington, contributors.",
+      "upstreamUrl": "https://github.com/archiverjs/node-zip-stream",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    }
+  ]
+}

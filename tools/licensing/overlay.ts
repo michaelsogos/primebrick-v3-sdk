@@ -88,6 +88,11 @@ export const LICENSING_OVERLAY: OverlayEntry[] = [
     license: 'MIT',
     reason: 'dual (MIT OR CC0-1.0) — MIT branch elected as the distribution license',
   },
+  {
+    match: '@emnapi/runtime',
+    license: 'MIT',
+    reason: 'registry-declared MIT at exact version (npm view @emnapi/runtime@1.11.3 license = MIT) — package ships no local license metadata',
+  },
 
   {
     match: 'lightningcss-*',

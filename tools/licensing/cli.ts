@@ -11,9 +11,9 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parsePnpmLock, computeClosure } from './lockfile';
+import { parsePnpmLock, computeClosureDetailed } from './lockfile';
 import { buildInstallIndex, resolvePackageMeta } from './resolve';
-import { runEngine, type PackageInput } from './engine';
+import { licenseFileName, runEngine, type PackageInput } from './engine';
 
 export interface CliOptions {
   lockfile: string;
@@ -37,7 +37,8 @@ const TEXT_REQUIRED_FAMILIES = new Set(['weak-copyleft', 'lgpl', 'strong-copylef
 
 export async function runCli(opts: CliOptions): Promise<CliResult> {
   const lock = parsePnpmLock(readFileSync(opts.lockfile, 'utf8'));
-  const closure = computeClosure(lock, opts.importer, { os: opts.os, cpu: opts.cpu, browser: opts.browser });
+  const closureResult = computeClosureDetailed(lock, opts.importer, { os: opts.os, cpu: opts.cpu, browser: opts.browser });
+  const closure = closureResult.packages;
   const idx = buildInstallIndex(opts.nodeModulesDir);
 
   const licenseTexts = new Map<string, string>();
@@ -57,7 +58,7 @@ export async function runCli(opts: CliOptions): Promise<CliResult> {
   });
 
   const platform = [opts.os, opts.cpu].filter(Boolean).join('-') || 'any';
-  const result = runEngine({ artifact: opts.artifact, platform, packages });
+  const result = runEngine({ artifact: opts.artifact, platform, packages, platformExcluded: closureResult.platformExcluded });
 
   // license-text completeness gate — verbatim text per distinct license.
   // Fallback chain: closure carrier (the physically distributed file) first,
@@ -134,7 +135,7 @@ export async function runCli(opts: CliOptions): Promise<CliResult> {
   emit('licensing-manifest.json', result.artifacts.manifestJson);
   emit('licensing-sbom.spdx.json', result.artifacts.spdxJson);
   for (const [license, text] of [...textByLicense.entries()].sort((a, b) => a[0].localeCompare(b[0])))
-    emit(join('licenses', `${license.replace(/[/\\]/g, '-')}.txt`), text.endsWith('\n') ? text : `${text}\n`);
+    emit(join('licenses', licenseFileName(license)), text.endsWith('\n') ? text : `${text}\n`);
 
   return { ok: true, violations, warnings, filesWritten: written };
 }

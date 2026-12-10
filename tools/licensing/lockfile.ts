@@ -178,25 +178,98 @@ export interface ClosurePackage {
   optional: boolean;
 }
 
+export interface PlatformExcludedPackage {
+  name: string;
+  version: string;
+}
+
+export interface ClosureResult {
+  packages: ClosurePackage[];
+  /** optional-only os/cpu dependency roots omitted from platform-neutral artifacts */
+  platformExcluded: PlatformExcludedPackage[];
+}
+
 function baseVersion(raw: string): string {
   const i = raw.indexOf('(');
   return i === -1 ? raw : raw.slice(0, i);
 }
 
-export function computeClosure(lock: PnpmLock, importerPath: string, opts: ClosureOptions = {}): ClosurePackage[] {
-  const result = new Map<string, ClosurePackage>();
-  const queue: { name: string; version: string; optional: boolean }[] = [];
+interface QueueItem {
+  name: string;
+  version: string;
+  optional: boolean;
+}
 
-  const seed = (impPath: string) => {
-    const imp = lock.importers.get(impPath);
-    if (!imp) return;
-    for (const d of imp.dependencies) queue.push({ name: d.name, version: d.version, optional: false });
+function resolveAlias(item: QueueItem): QueueItem {
+  // pnpm alias edges: dep `string-width-cjs` carries value `string-width@4.2.3`
+  // (or `npm:string-width@4.2.3` in importer entries) — resolve to the REAL
+  // package; the alias is a graph artifact, the shipped code is the target.
+  if (/^\d/.test(item.version)) return item;
+  const aliased = item.version.startsWith('npm:') ? item.version.slice(4) : item.version;
+  const at = aliased.lastIndexOf('@');
+  if (at <= 0) return item;
+  return { name: aliased.slice(0, at), version: aliased.slice(at + 1), optional: item.optional };
+}
+
+function seedImporter(
+  lock: PnpmLock,
+  impPath: string,
+  opts: ClosureOptions,
+  includeOptional: boolean,
+  queue: QueueItem[],
+): void {
+  const imp = lock.importers.get(impPath);
+  if (!imp) return;
+  for (const d of imp.dependencies) queue.push({ name: d.name, version: d.version, optional: false });
+  if (includeOptional)
     for (const d of imp.optionalDependencies) queue.push({ name: d.name, version: d.version, optional: true });
-    if (opts.includeDev)
-      for (const d of imp.devDependencies) queue.push({ name: d.name, version: d.version, optional: false });
-  };
-  seed(importerPath);
+  if (opts.includeDev)
+    for (const d of imp.devDependencies) queue.push({ name: d.name, version: d.version, optional: false });
+}
 
+/**
+ * Keys reachable through at least one fully required dependency path.
+ * Optional edges are never traversed here: reachability — not BFS discovery
+ * order — decides whether a platform-constrained package is optional-only.
+ * Platform filters are intentionally ignored in this pass.
+ */
+function computeRequiredKeys(lock: PnpmLock, importerPath: string, opts: ClosureOptions): Set<string> {
+  const result = new Set<string>();
+  const queue: QueueItem[] = [];
+  seedImporter(lock, importerPath, opts, false, queue);
+  const visitedImporters = new Set<string>([importerPath]);
+
+  while (queue.length > 0) {
+    let item = queue.shift()!;
+    if (item.version.startsWith('link:')) {
+      const target = item.version.slice('link:'.length);
+      if (!visitedImporters.has(target)) {
+        visitedImporters.add(target);
+        seedImporter(lock, target, opts, false, queue);
+      }
+      continue;
+    }
+    item = resolveAlias(item);
+    const key = `${item.name}@${baseVersion(item.version)}`;
+    if (result.has(key)) continue;
+    result.add(key);
+
+    const snap = lock.snapshots.get(`${item.name}@${item.version}`) ?? lock.snapshots.get(key);
+    if (!snap) continue;
+    for (const [dn, dv] of Object.entries(snap.dependencies))
+      queue.push({ name: dn, version: dv, optional: false });
+  }
+  return result;
+}
+
+export function computeClosureDetailed(lock: PnpmLock, importerPath: string, opts: ClosureOptions = {}): ClosureResult {
+  const result = new Map<string, ClosurePackage>();
+  const platformExcluded = new Map<string, PlatformExcludedPackage>();
+  const queue: QueueItem[] = [];
+  const platformNeutral = !opts.os && !opts.cpu && !opts.browser;
+  const requiredKeys = platformNeutral ? computeRequiredKeys(lock, importerPath, opts) : undefined;
+
+  seedImporter(lock, importerPath, opts, true, queue);
   const visitedImporters = new Set<string>([importerPath]);
   while (queue.length > 0) {
     let item = queue.shift()!;
@@ -204,26 +277,21 @@ export function computeClosure(lock: PnpmLock, importerPath: string, opts: Closu
       const target = item.version.slice('link:'.length);
       if (!visitedImporters.has(target)) {
         visitedImporters.add(target);
-        seed(target);
+        seedImporter(lock, target, opts, true, queue);
       }
       continue;
     }
-    // pnpm alias edges: dep `string-width-cjs` carries value `string-width@4.2.3`
-    // (or `npm:string-width@4.2.3` in importer entries) — resolve to the REAL
-    // package; the alias is a graph artifact, the shipped code is the target.
-    if (!/^\d/.test(item.version)) {
-      const aliased = item.version.startsWith('npm:') ? item.version.slice(4) : item.version;
-      const at = aliased.lastIndexOf('@');
-      if (at > 0) {
-        item = { name: aliased.slice(0, at), version: aliased.slice(at + 1), optional: item.optional };
-      }
-    }
+    item = resolveAlias(item);
     if (opts.browser) {
       if (matchesNodeNative(item.name, opts.nodeNativePatterns)) continue;
     }
     const base = baseVersion(item.version);
     const key = `${item.name}@${base}`;
-    if (result.has(key)) continue;
+    const existing = result.get(key);
+    if (existing) {
+      if (!item.optional && existing.optional) existing.optional = false;
+      continue;
+    }
 
     const plat = lock.platform.get(key);
     // browser artifacts: platform-constrained binaries are excluded as a CLASS —
@@ -232,6 +300,13 @@ export function computeClosure(lock: PnpmLock, importerPath: string, opts: Closu
     if (opts.browser && (plat?.os || plat?.cpu)) continue;
     if (plat?.os && opts.os && !plat.os.includes(opts.os)) continue;
     if (plat?.cpu && opts.cpu && !plat.cpu.includes(opts.cpu)) continue;
+    // platform-neutral npm artifacts: optional-only os/cpu packages are not one
+    // fixed dependency set of the artifact — the consumer platform selects them
+    // at install time. required platform-constrained packages remain listed.
+    if (platformNeutral && (plat?.os || plat?.cpu) && !requiredKeys!.has(key)) {
+      platformExcluded.set(key, { name: item.name, version: base });
+      continue;
+    }
 
     result.set(key, { name: item.name, version: base, optional: item.optional });
 
@@ -243,5 +318,14 @@ export function computeClosure(lock: PnpmLock, importerPath: string, opts: Closu
       queue.push({ name: dn, version: dv, optional: true });
   }
 
-  return [...result.values()].sort((a, b) => `${a.name}@${a.version}`.localeCompare(`${b.name}@${b.version}`));
+  const byKey = <T extends { name: string; version: string }>(a: T, b: T) =>
+    `${a.name}@${a.version}`.localeCompare(`${b.name}@${b.version}`);
+  return {
+    packages: [...result.values()].sort(byKey),
+    platformExcluded: [...platformExcluded.values()].sort(byKey),
+  };
+}
+
+export function computeClosure(lock: PnpmLock, importerPath: string, opts: ClosureOptions = {}): ClosurePackage[] {
+  return computeClosureDetailed(lock, importerPath, opts).packages;
 }

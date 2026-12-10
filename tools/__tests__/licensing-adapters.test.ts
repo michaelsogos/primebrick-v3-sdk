@@ -321,3 +321,166 @@ describe('cli — end-to-end file emission', () => {
     expect(res.violations.some((v) => v.includes('EPL-1.0') && /text/i.test(v))).toBe(true);
   });
 });
+
+const PLATFORM_LOCKFILE = `lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  ../app:
+    dependencies:
+      deep-chain:
+        specifier: 1.0.0
+        version: 1.0.0
+      required-platform:
+        specifier: 1.0.0
+        version: 1.0.0
+    optionalDependencies:
+      optional-platform:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  ../zero:
+
+packages:
+
+  deep-chain@1.0.0:
+    resolution: {integrity: sha512-aaa}
+
+  dual-platform@1.0.0:
+    resolution: {integrity: sha512-bbb}
+    cpu: [x64]
+    os: [linux]
+
+  mid-chain@1.0.0:
+    resolution: {integrity: sha512-ccc}
+
+  optional-private@1.0.0:
+    resolution: {integrity: sha512-ddd}
+
+  optional-platform@1.0.0:
+    resolution: {integrity: sha512-eee}
+    cpu: [x64]
+    os: [linux]
+
+  required-platform@1.0.0:
+    resolution: {integrity: sha512-fff}
+    cpu: [x64]
+    os: [linux]
+
+  shared-js@1.0.0:
+    resolution: {integrity: sha512-ggg}
+
+snapshots:
+
+  deep-chain@1.0.0:
+    dependencies:
+      mid-chain: 1.0.0
+
+  dual-platform@1.0.0: {}
+
+  mid-chain@1.0.0:
+    dependencies:
+      dual-platform: 1.0.0
+      shared-js: 1.0.0
+
+  optional-private@1.0.0: {}
+
+  optional-platform@1.0.0:
+    dependencies:
+      dual-platform: 1.0.0
+      optional-private: 1.0.0
+
+  required-platform@1.0.0: {}
+
+  shared-js@1.0.0: {}
+`;
+
+describe('lockfile adapter — platform-neutral npm closure', () => {
+  const lock = parsePnpmLock(PLATFORM_LOCKFILE);
+
+  it('excludes optional-only os/cpu packages and their private subtrees, keeps required platform packages and cross-platform JS', () => {
+    const closure = computeClosure(lock, '../app', {});
+    const names = closure.map((p) => p.name);
+    expect(names).not.toContain('optional-platform');
+    expect(names).not.toContain('optional-private');
+    expect(names).toContain('required-platform');
+    expect(names).toContain('dual-platform');
+    expect(names).toContain('shared-js');
+  });
+
+  it('required reachability wins over optional-first traversal order', () => {
+    const closure = computeClosure(lock, '../app', {});
+    const dual = closure.find((p) => p.name === 'dual-platform');
+    expect(dual).toBeDefined();
+    expect(dual!.optional).toBe(false);
+  });
+
+  it('docker linux-x64 target regression: matching optional platform binaries stay in the closure', () => {
+    const closure = computeClosure(lock, '../app', { os: 'linux', cpu: 'x64' });
+    const names = closure.map((p) => p.name);
+    expect(names).toContain('optional-platform');
+    expect(names).toContain('optional-private');
+  });
+});
+
+describe('cli — platform-neutral npm artifact rendering', () => {
+  let root: string;
+  let nm: string;
+  let lockPath: string;
+
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), 'lic-npm-fixture-'));
+    nm = join(root, 'node_modules');
+    lockPath = join(root, 'pnpm-lock.yaml');
+    writeFileSync(lockPath, PLATFORM_LOCKFILE);
+    const mk = (name: string, license = 'MIT', licenseText?: string) => {
+      const target = join(nm, '.pnpm', `${name}@1.0.0`, 'node_modules', ...name.split('/'));
+      mkdirSync(target, { recursive: true });
+      writeFileSync(join(target, 'package.json'), JSON.stringify({ name, version: '1.0.0', license }));
+      if (licenseText) writeFileSync(join(target, 'LICENSE'), licenseText);
+    };
+    const mitText = 'MIT License\n\nCopyright (c) 2026 Fixture\n\nPermission is hereby granted';
+    for (const name of ['deep-chain', 'mid-chain', 'required-platform', 'dual-platform', 'optional-platform', 'optional-private'])
+      mk(name, 'MIT', mitText);
+    mk('shared-js', 'MIT/X11', mitText);
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it('emits truthful platform-neutral notices: optional os/cpu class disclosed, required platform deps retained, slash license filename coherent', async () => {
+    const outDir = join(root, 'out-npm');
+    const res = await runCli({ lockfile: lockPath, importer: '../app', artifact: 'npm-fixture', nodeModulesDir: nm, outDir });
+    expect(res.ok).toBe(true);
+    const notices = readFileSync(join(outDir, 'THIRD-PARTY-NOTICES.md'), 'utf8');
+    expect(notices).toContain('## Optional platform-specific packages');
+    expect(notices).toContain('selected by the consuming platform at install time');
+    expect(notices).toContain('required-platform@1.0.0');
+    expect(notices).toContain('dual-platform@1.0.0');
+    expect(notices).toContain('shared-js@1.0.0');
+    expect(notices).not.toContain('| optional-platform@1.0.0 |');
+    expect(notices).not.toContain('| optional-private@1.0.0 |');
+    expect(notices).toContain('licenses/MIT-X11.txt');
+    expect(notices).not.toContain('licenses/MIT/X11.txt');
+    expect(existsSync(join(outDir, 'licenses', 'MIT-X11.txt'))).toBe(true);
+
+    const manifest = JSON.parse(readFileSync(join(outDir, 'licensing-manifest.json'), 'utf8'));
+    expect(manifest.platformExcluded).toEqual([{ name: 'optional-platform', version: '1.0.0' }]);
+    for (const ref of [...notices.matchAll(/`licenses\/([^`]+)`/g)].map((m) => m[1])) {
+      expect(existsSync(join(outDir, 'licenses', ref)), `notices reference licenses/${ref}`).toBe(true);
+    }
+  });
+
+  it('zero-runtime-dependency artifacts tell the end user the truth instead of rendering an empty dependency table', async () => {
+    const outDir = join(root, 'out-zero');
+    const res = await runCli({ lockfile: lockPath, importer: '../zero', artifact: 'npm-zero', nodeModulesDir: nm, outDir });
+    expect(res.ok).toBe(true);
+    const manifest = JSON.parse(readFileSync(join(outDir, 'licensing-manifest.json'), 'utf8'));
+    expect(manifest.packages).toEqual([]);
+    const notices = readFileSync(join(outDir, 'THIRD-PARTY-NOTICES.md'), 'utf8');
+    expect(notices).toContain('This distribution has no third-party runtime dependencies.');
+    expect(notices).not.toContain('The third-party components listed below');
+  });
+});
