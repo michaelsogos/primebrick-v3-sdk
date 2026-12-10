@@ -70,7 +70,7 @@ describe('registry cache — deterministic inference tier', () => {
     });
     expect(fetcher).toHaveBeenCalledWith('no-meta-lib', '1.11.3');
     expect(r.ok).toBe(true);
-    const p = r.packages.find((x) => x.name === 'no-meta-lib');
+    const p = r.resolved.find((x) => x.name === 'no-meta-lib');
     expect(p?.licenseConcluded).toBe('MIT');
     expect(p?.resolution).toBe('registry');
   });
@@ -81,7 +81,7 @@ describe('registry cache — deterministic inference tier', () => {
       packages: [pkg({ name: 'fastify', version: '5.0.0', declaredLicense: 'MIT' })],
       registryFetcher: async () => null,
     });
-    const p = r.packages.find((x) => x.name === 'fastify');
+    const p = r.resolved.find((x) => x.name === 'fastify');
     expect(p?.resolution).toBe('declared');
   });
 
@@ -96,7 +96,7 @@ describe('registry cache — deterministic inference tier', () => {
     });
     expect(fetcher).not.toHaveBeenCalled();
     expect(r.ok).toBe(true);
-    const p = r.packages.find((x) => x.name === 'curated-lib');
+    const p = r.resolved.find((x) => x.name === 'curated-lib');
     expect(p?.resolution).toBe('overlay');
   });
 
