@@ -9,11 +9,11 @@
  * written. A compliance document that ships with silent gaps is worse than
  * none; the build must fail instead.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parsePnpmLock, computeClosureDetailed } from './lockfile';
 import { buildInstallIndex, resolvePackageMeta } from './resolve';
-import { licenseFileName, runEngine, type PackageInput } from './engine';
+import { licenseFileName, runEngine, type AssertionEntry, type PackageInput } from './engine';
 
 export interface CliOptions {
   lockfile: string;
@@ -55,6 +55,66 @@ async function npmRegistryFetcher(name: string, version: string): Promise<{ lice
   return license ? { license } : null;
 }
 
+const ASSERTION_TEXT_EXTENSIONS = new Set(['.txt', '.md']);
+
+/**
+ * Brick-developer assertion lane — composition-root loading. The file lives
+ * in the brick root next to its package.json; enforcement is construction
+ * grade: malformed json, missing/binary/escaped text material means no
+ * artifacts at all, never silent degradation.
+ */
+function loadAssertions(importerDir: string): { assertions: AssertionEntry[]; texts: Map<string, string>; violations: string[] } {
+  const file = join(importerDir, 'licensing-assertions.json');
+  const out = { assertions: [] as AssertionEntry[], texts: new Map<string, string>(), violations: [] as string[] };
+  if (!existsSync(file)) return out;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    out.violations.push(`licensing-assertions.json: malformed JSON — ${error instanceof Error ? error.message : String(error)}`);
+    return out;
+  }
+  const list = (parsed as { assertions?: unknown })?.assertions;
+  if (!Array.isArray(list)) {
+    out.violations.push('licensing-assertions.json: missing "assertions" array — the file must declare an assertions list, even when empty');
+    return out;
+  }
+  for (const raw of list) {
+    const entry = raw as Partial<AssertionEntry> & { textPath?: unknown };
+    const match = typeof entry.match === 'string' ? entry.match : '';
+    const license = typeof entry.license === 'string' ? entry.license : '';
+    const reason = typeof entry.reason === 'string' ? entry.reason : '';
+    const textPath = typeof entry.textPath === 'string' ? entry.textPath : '';
+    const label = `assertion entry "${match || '(unnamed)'}"`;
+    if (!textPath) {
+      out.violations.push(`${label}: missing textPath — the publishable license material path is mandatory`);
+      continue;
+    }
+    if (textPath.startsWith('/') || /^[A-Za-z]:/.test(textPath) || textPath.split(/[\\/]/).includes('..')) {
+      out.violations.push(`${label}: textPath "${textPath}" escapes the brick root — assertion material must live inside the brick`);
+      continue;
+    }
+    const ext = textPath.slice(textPath.lastIndexOf('.')).toLowerCase();
+    if (!ASSERTION_TEXT_EXTENSIONS.has(ext)) {
+      out.violations.push(`${label}: textPath "${textPath}" is not a text file (.txt/.md) — publishable material is text-only by governance, never binary`);
+      continue;
+    }
+    const abs = join(importerDir, textPath);
+    if (!existsSync(abs)) {
+      out.violations.push(`${label}: textPath "${textPath}" does not exist in the brick — assertion without material is not evidence`);
+      continue;
+    }
+    const content = readFileSync(abs, 'utf8');
+    if (content.includes('\0')) {
+      out.violations.push(`${label}: textPath "${textPath}" contains NUL bytes — binary material is forbidden in the assertion lane`);
+      continue;
+    }
+    out.assertions.push({ match, license, reason });
+    out.texts.set(match, content);
+  }
+  return out;
+}
+
 export async function runCli(opts: CliOptions): Promise<CliResult> {
   const lock = parsePnpmLock(readFileSync(opts.lockfile, 'utf8'));
   const closureResult = computeClosureDetailed(lock, opts.importer, { os: opts.os, cpu: opts.cpu, browser: opts.browser });
@@ -79,6 +139,21 @@ export async function runCli(opts: CliOptions): Promise<CliResult> {
   });
 
   const platform = [opts.os, opts.cpu].filter(Boolean).join('-') || 'any';
+  const assertionLane = loadAssertions(opts.importer);
+  if (assertionLane.violations.length > 0) {
+    return { ok: false, violations: assertionLane.violations, warnings: [], filesWritten: [] };
+  }
+  // assertion material becomes the license-text carrier for the matched
+  // package — the publishable file the developer provided is what ships
+  for (const p of packages) {
+    const key = `${p.name}@${p.version}`;
+    if (licenseTexts.has(key)) continue;
+    const hit = assertionLane.assertions.find((a) => a.match === key || a.match === p.name);
+    if (hit) {
+      const text = assertionLane.texts.get(hit.match);
+      if (text) licenseTexts.set(key, text);
+    }
+  }
   const result = await runEngine({
     artifact: opts.artifact,
     platform,
@@ -86,6 +161,7 @@ export async function runCli(opts: CliOptions): Promise<CliResult> {
     platformExcluded: closureResult.platformExcluded,
     firstPartyConsolidated: closureResult.firstPartyConsolidated,
     registryFetcher: npmRegistryFetcher,
+    assertions: assertionLane.assertions,
     ...(opts.selfLicense ? { selfLicense: opts.selfLicense } : {}),
   });
 

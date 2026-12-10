@@ -10,7 +10,7 @@
 import { COMPATIBILITY_MATRIX, type MatrixColumn, type MatrixVerdict } from './compatibility-matrix';
 import { isFirstPartyName } from './first-party';
 import { LICENSING_OVERLAY, type OverlayEntry } from './overlay';
-import { overlayElectionViolation, PERMISSIVE_LICENSE_IDS, validateOverlayEntries } from './validation';
+import { isLicenseRef, overlayElectionViolation, PERMISSIVE_LICENSE_IDS, validateAssertionEntries, validateOverlayEntries } from './validation';
 
 export interface PackageInput {
   name: string;
@@ -38,7 +38,8 @@ export interface ResolvedPackage {
   licenseConcluded: string;
   family: LicenseFamily;
   overlay: boolean;
-  resolution?: 'declared' | 'license-file' | 'registry' | 'overlay';
+  resolution?: 'declared' | 'license-file' | 'registry' | 'overlay' | 'assertion';
+  assertionReason?: string;
   election?: { from: string; chosen: string; reason: string };
   provisional?: boolean;
   notes?: string[];
@@ -55,6 +56,13 @@ export interface PlatformExcludedInput {
   version: string;
 }
 
+export interface AssertionEntry {
+  /** exact `name@version` or bare `name` — no wildcards: assertions are per-dep responsibility records */
+  match: string;
+  license: string;
+  reason: string;
+}
+
 export interface EngineInput {
   artifact: string;
   platform: string;
@@ -69,6 +77,8 @@ export interface EngineInput {
    * even if it slips into the package input.
    */
   firstPartyConsolidated?: PlatformExcludedInput[];
+  /** brick-developer assertions — scope A ratified: they win over any evidence, never over the PrimeBrick overlay */
+  assertions?: AssertionEntry[];
   /**
    * Brick self-license — the license the artifact itself is distributed under.
    * Absent means legacy PrimeBrick MIT-distribution mode, byte-identical to
@@ -147,6 +157,7 @@ function matrixColumnFor(selfLicense: string): MatrixColumn | undefined {
 export async function runEngine(input: EngineInput): Promise<EngineResult> {
   const entries = [...LICENSING_OVERLAY, ...(input.overlayExtra ?? [])];
   const violations = validateOverlayEntries(entries);
+  violations.push(...validateAssertionEntries(input.assertions ?? []));
   const warnings: string[] = [];
   const resolved: ResolvedPackage[] = [];
 
@@ -251,6 +262,52 @@ export async function runEngine(input: EngineInput): Promise<EngineResult> {
       continue;
     }
 
+    // developer assertion tier — scope A (user-ratified): the brick dev may
+    // re-conclude ANY package's license, overriding all evidence; never the
+    // PrimeBrick overlay (handled above). The assertion IS the responsibility
+    // transfer — visible in manifest/notices, never silent.
+    const asrt = (input.assertions ?? []).find((a) => a.match === packageKey || a.match === p.name);
+    if (asrt) {
+      const family = classify(asrt.license);
+      // LicenseRef-* classifies unknown but is never fail-closed here: the
+      // state is dev-asserted-custom, not unknown — the escape valve exists
+      // exactly for agreements the classifier cannot know
+      const customRef = isLicenseRef(asrt.license);
+      if (!policyColumn && family === 'strong-copyleft') {
+        violations.push(
+          `${packageKey}: strong copyleft license "${asrt.license}" (GPL/AGPL/SSPL) is forbidden in PrimeBrick distribution`,
+        );
+        continue;
+      }
+      if (family === 'unknown' && !customRef) {
+        violations.push(`${packageKey}: unknown license "${asrt.license}" — add overlay coverage or remove the dependency`);
+        continue;
+      }
+      const gate = matrixGate(family, packageKey, asrt.license);
+      if (gate.violation) {
+        violations.push(gate.violation);
+        continue;
+      }
+      resolved.push({
+        packageKey,
+        name: p.name,
+        version: p.version,
+        licenseDeclared: p.declaredLicense,
+        licenseConcluded: asrt.license,
+        family,
+        overlay: false,
+        resolution: 'assertion',
+        assertionReason: asrt.reason,
+        ...(p.copyright ? { copyright: p.copyright } : {}),
+        ...(p.upstreamUrl ? { upstreamUrl: p.upstreamUrl } : {}),
+        obligations: obligationsFor(family),
+        // a LicenseRef conclusion has no matrix row — the verdict is conditional
+        // by construction: the condition IS the truthfulness of the assertion
+        ...(policyColumn ? { policyVerdict: customRef ? ('conditional' as const) : gate.verdict } : {}),
+      });
+      continue;
+    }
+
     let concluded = p.declaredLicense;
     let resolution: ResolvedPackage['resolution'] = p.declaredLicenseSource === 'license-file' ? 'license-file' : 'declared';
 
@@ -331,6 +388,13 @@ export async function runEngine(input: EngineInput): Promise<EngineResult> {
         : e.match === p.name || e.match === `${p.name}@${p.version}`,
     );
     if (!hit) warnings.push(`overlay entry "${e.match}" matches no package in this artifact closure`);
+  }
+
+  // assertions are per-dep responsibility records — an unmatched assertion is
+  // a hygiene warning: either a typo or a stale record after a dependency bump
+  for (const a of input.assertions ?? []) {
+    const hit = input.packages.some((p) => a.match === p.name || a.match === `${p.name}@${p.version}`);
+    if (!hit) warnings.push(`assertion entry "${a.match}" matches no package in this artifact closure`);
   }
 
   return result();
@@ -491,6 +555,23 @@ function renderNotices(input: EngineInput, resolved: ResolvedPackage[]): string 
     for (const r of provisional) {
       out.push(`- **${r.packageKey}** — ${r.licenseConcluded} (provisional)`);
       for (const n of r.notes ?? []) out.push(`  - ${n}`);
+    }
+    out.push('');
+  }
+
+  const asserted = resolved.filter((r) => r.resolution === 'assertion');
+  if (asserted.length > 0) {
+    out.push('## Developer assertions');
+    out.push('');
+    out.push(
+      'The following license conclusions are **developer assertions**: they were declared by the brick developer, ' +
+        'who takes full responsibility for their accuracy. They have not been independently verified and override ' +
+        'any upstream license evidence as an act of the developer\u2019s own legal responsibility.',
+    );
+    out.push('');
+    for (const r of asserted) {
+      out.push(`- **${r.packageKey}** — asserted as \`${r.licenseConcluded}\`${r.licenseDeclared && r.licenseDeclared !== r.licenseConcluded ? ` (upstream declares \`${r.licenseDeclared}\`)` : ''}`);
+      if (r.assertionReason) out.push(`  - reason: ${r.assertionReason}`);
     }
     out.push('');
   }

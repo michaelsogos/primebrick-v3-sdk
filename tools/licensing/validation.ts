@@ -53,6 +53,55 @@ function isKnownAtomicLicenseId(id: string, approvedNested: Set<string>): boolea
   );
 }
 
+/** SPDX-sanctioned escape valve for non-standard licenses — commercial agreements live here. */
+export function isLicenseRef(id: string): boolean {
+  return id.startsWith('LicenseRef-');
+}
+
+export interface AssertionLike {
+  match: string;
+  license: string;
+  reason: string;
+}
+
+/**
+ * Lexical validation of brick-developer assertion entries. Same governed
+ * vocabulary as the overlay plus the LicenseRef-* escape valve; the reason is
+ * mandatory because it IS the responsibility record. Filesystem enforcement
+ * (text existence, text-only content) lives in the cli composition root.
+ */
+export function validateAssertionEntries(entries: AssertionLike[]): string[] {
+  const violations: string[] = [];
+  for (const entry of entries) {
+    const label = `assertion entry "${entry.match}"`;
+    if (!entry.match || !entry.match.trim()) {
+      violations.push(`assertion entry: empty match — every assertion must name the package it covers`);
+      continue;
+    }
+    if (!entry.reason || !entry.reason.trim()) {
+      violations.push(`${label}: empty reason — the justification is the responsibility record and is mandatory`);
+      continue;
+    }
+    const license = entry.license ?? '';
+    if (license !== license.trim() || /\s{2,}/.test(license)) {
+      violations.push(`${label}: license "${license}" has stray whitespace — license ids must be exact, machine-reviewable values`);
+      continue;
+    }
+    if (/\sOR\s/.test(license)) {
+      violations.push(`${label}: license "${license}" is an OR expression — an assertion must record the concluded license, never an unresolved alternative`);
+      continue;
+    }
+    for (const operand of expressionOperands(license)) {
+      if (!isLicenseRef(operand) && !isKnownAtomicLicenseId(operand, new Set())) {
+        violations.push(
+          `${label}: unknown license id "${operand}" in "${license}" — use a governed license id or a LicenseRef-* for custom/commercial agreements`,
+        );
+      }
+    }
+  }
+  return violations;
+}
+
 function expressionOperands(expr: string): string[] {
   return expr
     .replace(/[()]/g, ' ')
