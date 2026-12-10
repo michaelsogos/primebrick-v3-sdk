@@ -30,8 +30,8 @@ Three NATS™ subjects carry lifecycle events:
 
 | Subject | When | Payload |
 |---------|------|---------|
-| `service.register` | On startup + on gateway restart | `ServiceRegisterPayload` — code, base_url, endpoints, health, metadata, capabilities |
-| `service.heartbeat` | Every 30s (default) | `ServiceHeartbeatPayload` — code, base_url, health, metadata |
+| `service.register` | On startup + on gateway restart | `ServiceRegisterPayload` — code, base_url, endpoints, health, metadata, capabilities, optional licensing summary |
+| `service.heartbeat` | Every 30s (default) | `ServiceHeartbeatPayload` — code, base_url, health, metadata (never licensing) |
 | `service.unregister` | On graceful shutdown | `ServiceUnregisterPayload` — code, base_url |
 | `service.stale` | Watchdog-detected silence | `ServiceStalePayload` |
 | `service.gateway_online` | BE startup (broadcast) | `{ at }` — every live service re-registers |
@@ -49,6 +49,28 @@ identity/endpoints/capabilities and re-discovers OpenAPI without polling.
 because every running service instance must observe it.
 
 These subjects are defined in the `SERVICE_SUBJECTS` constant.
+
+### Licensing self-declaration
+
+At boot `createMicroservice` reads the artifact's pack-time
+`licensing-manifest.json` from the service working directory and summarizes it
+as the optional `licensing` field of `service.register`:
+
+```ts
+licensing: {
+  self_license?: string;
+  state: "compliant" | "compliant-with-obligations" | "violations" | "undeclared" | "invalid-declaration";
+  deps_total: number;
+  deps_violations: number;
+  deps_asserted: number;
+  obligations_count: number;
+}
+```
+
+The summary is evidence produced when the brick was packed — boot never
+rescans dependencies. A missing or unreadable manifest omits `licensing`
+entirely and never blocks registration. Heartbeats never repeat it: re-register
+after a deploy or gateway restart is the refresh lane.
 
 ## Usage
 
@@ -158,6 +180,7 @@ with empty checks.
 | `service_version` | no | Semver string |
 | `is_behind_scaler` | no | Whether the service is behind a scaler (default: false) |
 | `icon` / `icon_type` | no | Icon for UI display |
+| `licensing` | no | Boot-time licensing self-declaration summary (normally auto-wired by `createMicroservice`) |
 
 ## ServiceRegistryPort
 

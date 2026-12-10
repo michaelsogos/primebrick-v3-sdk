@@ -11,6 +11,7 @@ import {
   type ServiceHeartbeatPayload,
   type ServiceUnregisterPayload,
   type ServiceHealthCheck,
+  type LicensingSummary,
 } from "./service-lifecycle-subjects.js";
 
 export interface ServiceRegistrarConfig {
@@ -64,6 +65,12 @@ export interface ServiceRegistrarConfig {
    * BE can enforce one-module-one-schema (`SCHEMA_OWNERSHIP_CONFLICT`).
    */
   schemas?: string[];
+  /**
+   * Licensing self-declaration summary read from the deployed artifact's
+   * pack-time licensing manifest. Sent only on service.register; absent
+   * means no readable manifest and never blocks registration.
+   */
+  licensing?: LicensingSummary;
   /**
    * How `serviceCode` was resolved: `"override"` when package.json
    * declares an explicit `service_code`, else `"derived"` (package name
@@ -164,6 +171,7 @@ export class ServiceRegistrar {
       capabilities: this.capabilities,
       schemas: this.config.schemas ?? [],
       code_source: this.config.codeSource,
+      ...(this.config.licensing ? { licensing: this.config.licensing } : {}),
     };
     const ref = `${this.pkgName}/${this.config.service_version ?? "?"}`;
     const gwTag = this.config.gatewayUrl;

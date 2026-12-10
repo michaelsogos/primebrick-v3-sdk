@@ -192,6 +192,8 @@ export {
   type ServiceUnregisterPayload,
   type ServiceStalePayload,
   type ServiceHealthCheck,
+  type LicensingSummary,
+  type LicensingState,
 } from "./service/service-lifecycle-subjects.js";
 
 // Lifecycle

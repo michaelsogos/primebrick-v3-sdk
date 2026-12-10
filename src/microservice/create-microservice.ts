@@ -132,6 +132,7 @@ import {
   mountSequenceReviveJob,
   type SequenceReviveJob,
 } from "./sequence-revive-job.js";
+import { readLicensingSummary } from "../service/licensing-summary.js";
 
 // ─── Options ───────────────────────────────────────────────────────────────
 
@@ -801,6 +802,7 @@ export async function createMicroservice(
 
   // 7. ServiceRegistrar — serviceCode/baseUrl/serviceVersion resolved above.
   const healthCheckPort = options.healthCheckPort();
+  const licensing = readLicensingSummary(process.cwd());
 
   // Build endpoints: merge service-specific + automatic health
   const registrarEndpoints: Record<string, unknown> = {
@@ -910,6 +912,7 @@ export async function createMicroservice(
       // Static code provenance — the BE re-derives `derived` codes and
       // rejects mismatches; `override` = explicit package.json service_code.
       codeSource: selfIdentity.service_code ? "override" : "derived",
+      ...(licensing ? { licensing } : {}),
     },
     registrarHealthCheckFn,
   );
