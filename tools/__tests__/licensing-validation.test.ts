@@ -27,24 +27,24 @@ function pkg(over: Partial<PackageInput> & { name: string; version: string }): P
 const base = { artifact: 'test-npm', platform: 'any' as const };
 
 describe('overlay schema validation — fail-closed governance', () => {
-  it('REJECTS a license id with stray whitespace / typo casing', () => {
+  it('REJECTS a license id with stray whitespace / typo casing', async () => {
     const bad: OverlayEntry[] = [{ match: 'some-lib', license: 'MIT ', reason: 'typo probe' }];
-    const r = runEngine({ ...base, packages: [pkg({ name: 'some-lib', version: '1.0.0' })], overlayExtra: bad });
+    const r = await runEngine({ ...base, packages: [pkg({ name: 'some-lib', version: '1.0.0' })], overlayExtra: bad });
     expect(r.ok).toBe(false);
     expect(r.violations.join('\n')).toMatch(/some-lib/);
     expect(r.violations.join('\n')).toMatch(/license/i);
   });
 
-  it('REJECTS an unknown license id not in the governed vocabulary', () => {
+  it('REJECTS an unknown license id not in the governed vocabulary', async () => {
     const bad: OverlayEntry[] = [{ match: 'some-lib', license: 'MITT-2.0', reason: 'typo probe' }];
-    const r = runEngine({ ...base, packages: [pkg({ name: 'some-lib', version: '1.0.0' })], overlayExtra: bad });
+    const r = await runEngine({ ...base, packages: [pkg({ name: 'some-lib', version: '1.0.0' })], overlayExtra: bad });
     expect(r.ok).toBe(false);
     expect(r.violations.join('\n')).toMatch(/MITT-2\.0/);
   });
 
-  it('REJECTS an election that is not a branch of the declared dual license', () => {
+  it('REJECTS an election that is not a branch of the declared dual license', async () => {
     const bad: OverlayEntry[] = [{ match: 'dual-lib', license: 'Apache-2.0', reason: 'incoherent election probe' }];
-    const r = runEngine({
+    const r = await runEngine({
       ...base,
       packages: [pkg({ name: 'dual-lib', version: '1.0.0', declaredLicense: '(MIT OR GPL-3.0-or-later)' })],
       overlayExtra: bad,
@@ -54,8 +54,8 @@ describe('overlay schema validation — fail-closed governance', () => {
     expect(r.violations.join('\n')).toMatch(/branch|election/i);
   });
 
-  it('ACCEPTS the standing builtin overlay — the governed census is valid by construction', () => {
-    const r = runEngine({ ...base, packages: [pkg({ name: 'clean-lib', version: '1.0.0', declaredLicense: 'MIT' })] });
+  it('ACCEPTS the standing builtin overlay — the governed census is valid by construction', async () => {
+    const r = await runEngine({ ...base, packages: [pkg({ name: 'clean-lib', version: '1.0.0', declaredLicense: 'MIT' })] });
     expect(r.ok).toBe(true);
   });
 });
@@ -112,8 +112,8 @@ describe('registry cache — deterministic inference tier', () => {
     expect(msg).toMatch(/overlay/i);
   });
 
-  it('fails CLOSED when no fetcher is wired and local resolution misses', () => {
-    const r = runEngine({ ...base, packages: [pkg({ name: 'mystery-lib', version: '9.9.9' })] });
+  it('fails CLOSED when no fetcher is wired and local resolution misses', async () => {
+    const r = await runEngine({ ...base, packages: [pkg({ name: 'mystery-lib', version: '9.9.9' })] });
     expect(r.ok).toBe(false);
     expect(r.violations.join('\n')).toMatch(/mystery-lib@9\.9\.9/);
   });
