@@ -24,6 +24,7 @@ export interface CliOptions {
   cpu?: string;
   nodeModulesDir: string;
   outDir: string;
+  selfLicense?: string;
 }
 
 export interface CliResult {
@@ -84,6 +85,7 @@ export async function runCli(opts: CliOptions): Promise<CliResult> {
     packages,
     platformExcluded: closureResult.platformExcluded,
     registryFetcher: npmRegistryFetcher,
+    ...(opts.selfLicense ? { selfLicense: opts.selfLicense } : {}),
   });
 
   // license-text completeness gate — verbatim text per distinct license.
@@ -192,6 +194,7 @@ if (import.meta.main) {
     cpu: args.cpu,
     nodeModulesDir: args['node-modules'],
     outDir: args.out,
+    selfLicense: args['self-license'],
   });
   for (const w of res.warnings) console.warn(`warning: ${w}`);
   if (!res.ok) {

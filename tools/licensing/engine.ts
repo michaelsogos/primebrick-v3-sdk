@@ -7,6 +7,7 @@
  * unknown/unresolved/strong-copyleft states unrepresentable in a passing run.
  */
 
+import { COMPATIBILITY_MATRIX, type MatrixColumn, type MatrixVerdict } from './compatibility-matrix';
 import { LICENSING_OVERLAY, type OverlayEntry } from './overlay';
 import { overlayElectionViolation, PERMISSIVE_LICENSE_IDS, validateOverlayEntries } from './validation';
 
@@ -45,6 +46,7 @@ export interface ResolvedPackage {
   copyright?: string;
   upstreamUrl?: string;
   obligations: string[];
+  policyVerdict?: MatrixVerdict;
 }
 
 export interface PlatformExcludedInput {
@@ -59,6 +61,13 @@ export interface EngineInput {
   platformExcluded?: PlatformExcludedInput[];
   overlayExtra?: OverlayEntry[];
   registryFetcher?: (name: string, version: string) => Promise<{ license?: string } | null>;
+  /**
+   * Brick self-license — the license the artifact itself is distributed under.
+   * Absent means legacy PrimeBrick MIT-distribution mode, byte-identical to
+   * the pre-matrix behavior. Present activates the parametric policy: verdicts
+   * come from the curated compatibility matrix and are visible in the output.
+   */
+  selfLicense?: string;
 }
 
 export interface EngineResult {
@@ -115,11 +124,32 @@ function obligationsFor(family: LicenseFamily): string[] {
   return base;
 }
 
+/**
+ * Map a brick self-license onto its curated matrix column. `LicenseRef-*` is
+ * the SPDX-sanctioned escape valve for non-standard/commercial licenses;
+ * permissive OSS ids form the other column. Anything else has no curated
+ * column — the matrix is extended deliberately, never inferred.
+ */
+function matrixColumnFor(selfLicense: string): MatrixColumn | undefined {
+  if (selfLicense.startsWith('LicenseRef-')) return 'commercial';
+  if (classify(selfLicense) === 'permissive') return 'oss-permissive';
+  return undefined;
+}
+
 export async function runEngine(input: EngineInput): Promise<EngineResult> {
   const entries = [...LICENSING_OVERLAY, ...(input.overlayExtra ?? [])];
   const violations = validateOverlayEntries(entries);
   const warnings: string[] = [];
   const resolved: ResolvedPackage[] = [];
+
+  // policy mode is active only when the brick declares its self-license;
+  // absent means legacy PrimeBrick MIT-distribution behavior, byte-identical
+  const policyColumn = input.selfLicense ? matrixColumnFor(input.selfLicense) : undefined;
+  if (input.selfLicense && !policyColumn) {
+    violations.push(
+      `self-license "${input.selfLicense}" has no curated compatibility-matrix column — extend the matrix deliberately, never infer`,
+    );
+  }
 
   const result = (): EngineResult => ({
     ok: violations.length === 0,
@@ -136,6 +166,26 @@ export async function runEngine(input: EngineInput): Promise<EngineResult> {
   // Invalid governance input is a construction error: no inference, no network,
   // no artifact can carry a malformed curation record.
   if (violations.length > 0) return result();
+
+  /**
+   * Parametric policy gate — matrix lookup for one concluded license. Returns
+   * the violation text for forbidden cells, or the visible verdict to attach
+   * to the resolved package. Inactive in legacy mode (no selfLicense), where
+   * the historical hardcoded gate below applies unchanged.
+   */
+  const matrixGate = (family: LicenseFamily, packageKey: string, concluded: string): { violation?: string; verdict?: MatrixVerdict } => {
+    if (!policyColumn || family === 'unknown') return {};
+    const cell = COMPATIBILITY_MATRIX[policyColumn][family as Exclude<LicenseFamily, 'unknown'>];
+    if (cell.verdict === 'forbidden') {
+      return {
+        violation:
+          `${packageKey}: license "${concluded}" (${family}) is forbidden for self-license ` +
+          `"${input.selfLicense}" per the curated compatibility matrix — ${cell.reason}; ` +
+          'remove the dependency or census a deliberate exception in the matrix',
+      };
+    }
+    return { verdict: cell.verdict };
+  };
 
   const sorted = [...input.packages].sort((a, b) =>
     `${a.name}@${a.version}`.localeCompare(`${b.name}@${b.version}`),
@@ -158,6 +208,11 @@ export async function runEngine(input: EngineInput): Promise<EngineResult> {
         continue;
       }
       const family = classify(ov.license);
+      const gate = matrixGate(family, packageKey, ov.license);
+      if (gate.violation) {
+        violations.push(gate.violation);
+        continue;
+      }
       const election =
         p.declaredLicense && isOrExpression(p.declaredLicense) && ov.license !== p.declaredLicense
           ? { from: p.declaredLicense, chosen: ov.license, reason: ov.reason }
@@ -179,6 +234,7 @@ export async function runEngine(input: EngineInput): Promise<EngineResult> {
         ...(p.copyright ? { copyright: p.copyright } : {}),
         ...(p.upstreamUrl ? { upstreamUrl: p.upstreamUrl } : {}),
         obligations: obligationsFor(family),
+        ...(gate.verdict ? { policyVerdict: gate.verdict } : {}),
       });
       continue;
     }
@@ -221,7 +277,9 @@ export async function runEngine(input: EngineInput): Promise<EngineResult> {
       continue;
     }
     const family = classify(concluded);
-    if (family === 'strong-copyleft') {
+    // legacy gate — PrimeBrick MIT-distribution mode only; in policy mode the
+    // same semantic is expressed by the matrix strong-copyleft row
+    if (!policyColumn && family === 'strong-copyleft') {
       violations.push(
         `${packageKey}: strong copyleft license "${concluded}" (GPL/AGPL/SSPL) is forbidden in PrimeBrick distribution`,
       );
@@ -229,6 +287,11 @@ export async function runEngine(input: EngineInput): Promise<EngineResult> {
     }
     if (family === 'unknown') {
       violations.push(`${packageKey}: unknown license "${concluded}" — add overlay coverage or remove the dependency`);
+      continue;
+    }
+    const gate = matrixGate(family, packageKey, concluded);
+    if (gate.violation) {
+      violations.push(gate.violation);
       continue;
     }
     resolved.push({
@@ -243,6 +306,7 @@ export async function runEngine(input: EngineInput): Promise<EngineResult> {
       ...(p.copyright ? { copyright: p.copyright } : {}),
       ...(p.upstreamUrl ? { upstreamUrl: p.upstreamUrl } : {}),
       obligations: obligationsFor(family),
+      ...(gate.verdict ? { policyVerdict: gate.verdict } : {}),
     });
   }
 
@@ -276,6 +340,7 @@ function renderManifest(input: EngineInput, resolved: ResolvedPackage[]): string
       artifact: input.artifact,
       platform: input.platform,
       generator: '@primebrick/licensing-engine',
+      ...(input.selfLicense ? { selfLicense: input.selfLicense } : {}),
       counts: { total: resolved.length, families },
       platformExcluded: sortedPlatformExcluded(input),
       packages: resolved,
@@ -298,10 +363,17 @@ function renderNotices(input: EngineInput, resolved: ResolvedPackage[]): string 
     out.push('This distribution has no third-party runtime dependencies.');
     out.push('');
   } else {
+    // the document must never lie about the distribution's own license:
+    // legacy mode is the PrimeBrick MIT claim verbatim; policy mode names the
+    // actual self-license — a commercial artifact must never claim MIT
     out.push(
-      'PrimeBrick is MIT-licensed open source. The third-party components listed below are licensed ' +
-        'under terms permitting use and redistribution; their respective license texts are included ' +
-        'in the `licenses/` directory of this distribution.',
+      input.selfLicense
+        ? `This distribution is licensed under ${input.selfLicense}. The third-party components listed below are licensed ` +
+            'under terms permitting use and redistribution; their respective license texts are included ' +
+            'in the `licenses/` directory of this distribution.'
+        : 'PrimeBrick is MIT-licensed open source. The third-party components listed below are licensed ' +
+            'under terms permitting use and redistribution; their respective license texts are included ' +
+            'in the `licenses/` directory of this distribution.',
     );
     out.push('');
   }
@@ -335,8 +407,11 @@ function renderNotices(input: EngineInput, resolved: ResolvedPackage[]): string 
       out.push(`### ${r.packageKey} — ${r.licenseConcluded}`);
       out.push('');
       out.push(
-        'This component is used unmodified. Its license permits use and redistribution within this ' +
-          'MIT-licensed product under the conditions of the license text included in `licenses/`.',
+        input.selfLicense
+          ? 'This component is used unmodified. Its license permits use and redistribution within this ' +
+              'distribution under the conditions of the license text included in `licenses/`.'
+          : 'This component is used unmodified. Its license permits use and redistribution within this ' +
+              'MIT-licensed product under the conditions of the license text included in `licenses/`.',
       );
       if (r.family === 'lgpl') {
         out.push(
