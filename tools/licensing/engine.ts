@@ -86,6 +86,16 @@ export interface EngineInput {
    * come from the curated compatibility matrix and are visible in the output.
    */
   selfLicense?: string;
+  /**
+   * Brick self-license declaration state — surfaced only for non-legacy outcomes.
+   * undeclared: no LICENSE file in the brick root (never a scan blocker, always visible).
+   * invalid-declaration: malformed/empty/unparseable file, invalid package.json SPDX,
+   * or anchor mismatch. The scan itself runs MIT-baseline-open per ratified doctrine;
+   * the state is operator-visible in manifest+notices.
+   */
+  selfLicenseState?: 'undeclared' | 'invalid-declaration';
+  /** specific evidence detail for the non-legacy declaration state */
+  selfLicenseDetail?: string;
 }
 
 export interface EngineResult {
@@ -424,6 +434,12 @@ function renderManifest(input: EngineInput, resolved: ResolvedPackage[]): string
       platform: input.platform,
       generator: '@primebrick/licensing-engine',
       ...(input.selfLicense ? { selfLicense: input.selfLicense } : {}),
+      ...(input.selfLicenseState
+        ? {
+            selfLicenseState: input.selfLicenseState,
+            ...(input.selfLicenseDetail ? { selfLicenseDetail: input.selfLicenseDetail } : {}),
+          }
+        : {}),
       counts: { total: resolved.length, families },
       platformExcluded: sortedPlatformExcluded(input),
       // rendered only when non-empty: zero first-party means byte-identical
@@ -461,6 +477,26 @@ function renderNotices(input: EngineInput, resolved: ResolvedPackage[]): string 
             'under terms permitting use and redistribution; their respective license texts are included ' +
             'in the `licenses/` directory of this distribution.',
     );
+    out.push('');
+  }
+
+  if (input.selfLicenseState) {
+    out.push('## Brick self-license declaration');
+    out.push('');
+    out.push(
+      input.selfLicenseState === 'undeclared'
+        ? 'This brick does NOT declare its own license: no license file exists in the brick root. ' +
+            'The scan below ran with the most-open MIT baseline, but the brick itself is undeclared — ' +
+            'it is not distributable or commercializable in the ecosystem until the declaration is added.'
+        : 'This brick license declaration is INVALID: ' +
+            (input.selfLicenseDetail ?? 'malformed declaration') +
+            ' The scan below ran with the most-open MIT baseline, but the declaration must be fixed ' +
+            'before the brick can be distributed or commercialized.',
+    );
+    if (input.selfLicenseState === 'undeclared' && input.selfLicenseDetail) {
+      out.push('');
+      out.push('Detail: ' + input.selfLicenseDetail);
+    }
     out.push('');
   }
 

@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { parsePnpmLock, computeClosureDetailed } from './lockfile';
 import { buildInstallIndex, resolvePackageMeta } from './resolve';
 import { licenseFileName, runEngine, type AssertionEntry, type PackageInput } from './engine';
+import { deriveSelfLicense } from './self-license';
 
 export interface CliOptions {
   lockfile: string;
@@ -154,6 +155,14 @@ export async function runCli(opts: CliOptions): Promise<CliResult> {
       if (text) licenseTexts.set(key, text);
     }
   }
+  // brick self-license derivation — B1 anchor: LICENSE file root parsed +
+  // package.json cross-check. Explicit flag wins (probe/test override).
+  // Derived clean-MIT passes NOTHING to the engine: legacy byte-identity.
+  const derived = opts.selfLicense ? undefined : deriveSelfLicense(opts.importer);
+  const selfLicenseInput =
+    opts.selfLicense ?? (derived?.state === 'declared' && derived.license !== 'MIT' ? derived.license : undefined);
+  const selfLicenseStateInput =
+    !opts.selfLicense && derived && derived.state !== 'declared' ? derived.state : undefined;
   const result = await runEngine({
     artifact: opts.artifact,
     platform,
@@ -162,7 +171,10 @@ export async function runCli(opts: CliOptions): Promise<CliResult> {
     firstPartyConsolidated: closureResult.firstPartyConsolidated,
     registryFetcher: npmRegistryFetcher,
     assertions: assertionLane.assertions,
-    ...(opts.selfLicense ? { selfLicense: opts.selfLicense } : {}),
+    ...(selfLicenseInput ? { selfLicense: selfLicenseInput } : {}),
+    ...(selfLicenseStateInput
+      ? { selfLicenseState: selfLicenseStateInput, ...(derived?.detail ? { selfLicenseDetail: derived.detail } : {}) }
+      : {}),
   });
 
   // license-text completeness gate — verbatim text per distinct license.
