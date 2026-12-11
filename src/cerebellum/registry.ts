@@ -1,4 +1,4 @@
-import { Brain, Skill } from './types';
+import type { Brain, Skill } from './types.js';
 
 /**
  * Brain Registry

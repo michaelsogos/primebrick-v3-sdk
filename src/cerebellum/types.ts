@@ -19,7 +19,7 @@ export interface Skill {
   id: string;
   name: string;
   description: string;
-  mcp_endpoint?: string;
+  mcp_endpoint?: string | null;
   input_schema: Record<string, string>;
   output_schema: Record<string, string>;
   is_core: boolean;

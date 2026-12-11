@@ -2063,6 +2063,21 @@ question nobody asks. Same `number`-publish/`bigint`-receive contract
 as `fire_seq`. Absent on paths with no delivery budget (plain
 subscriptions) and on legacy publishers — consumers degrade gracefully. |
 
+### `LicensingSummary`
+
+Boot-time licensing self-declaration summarized from the artifact's
+pack-time `licensing-manifest.json`. Present only on service.register —
+registration refreshes the deployed artifact state; heartbeats never repeat it.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| self_license | `string` |  |
+| state | `LicensingState` |  |
+| deps_total | `number` |  |
+| deps_violations | `number` |  |
+| deps_asserted | `number` |  |
+| obligations_count | `number` |  |
+
 ### `ListFilterParamsOptions`
 
 | Field | Type | Description |
@@ -3138,6 +3153,9 @@ back to the raw `name` when absent or the key is unresolved. |
 `llm_orchestrator`, `vectorizing_engine`. Persisted by the BE in
 `service_registry.capabilities` and refreshed at every registration,
 so the registry always reflects the deployed artifact. |
+| licensing | `LicensingSummary` | Licensing self-declaration evidence summarized at boot from the deployed
+artifact's pack-time manifest. Absent means the artifact carries no
+readable licensing manifest — never a registration blocker. |
 | schemas | `string[]` | PG schema ownership claim — the service's declared schema list
 (code constant, validated by `assertValidSchemaList`). The first
 schema is the owned one.
@@ -3190,6 +3208,9 @@ registration automatically — no package.json edit needed. |
 schema). Sent in
 `service.register` → persisted in `service_registry.schemas` so the
 BE can enforce one-module-one-schema (`SCHEMA_OWNERSHIP_CONFLICT`). |
+| licensing | `LicensingSummary` | Licensing self-declaration summary read from the deployed artifact's
+pack-time licensing manifest. Sent only on service.register; absent
+means no readable manifest and never blocks registration. |
 | codeSource | `"derived" \| "override"` | How `serviceCode` was resolved: `"override"` when package.json
 declares an explicit `service_code`, else `"derived"` (package name
 minus `primebrick-`). Wired by create-microservice — the BE
@@ -4002,6 +4023,10 @@ Flat i18n dict — keys are full dot-paths (e.g. "app.auth.login.title").
 Minimal shape of a decoded JWT payload (claims map).
 
 **Type:** `Record<string, unknown>`
+
+### `LicensingState`
+
+**Type:** `"compliant" \| "compliant-with-obligations" \| "violations" \| "undeclared" \| "invalid-declaration"`
 
 ### `ListConnector`
 
