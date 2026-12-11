@@ -1679,6 +1679,14 @@ entities under `default_operational_group` or the reserved
 | table | `TableMeta` | Table options — omit when the entity has no table page
  (e.g. a self-service form meta). |
 
+### `EntityMetaCarrier`
+
+Sidecar carrier — the assembled /meta object attached at construction.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| entityMeta | `Record<string, unknown>` |  |
+
 ### `EntityRouteDecl`
 
 Entity declaration for `makeServiceRoutes`. `spec` only shapes the
@@ -6310,6 +6318,18 @@ the IDP `sub`. The mapping is performed by the UserResolverPort.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | opts | `BuildDocsPackOptions` |  |
+
+### `buildMsgHeaders(record): MsgHdrs`
+
+Build a real factory-backed `MsgHdrs` from a plain record. REQUIRED for
+any raw JetStream publish: the nats.js v3 client calls `hdrs.encode()` at
+publish time and rejects plain objects with `hdrs.encode is not a
+function` (verified live 2026-12-09 — a compile-time `as never` cast can
+hide this until runtime; never cast around it).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| record | `Record<string, string>` |  |
 
 ### `buildNatsAuthHeaders(user, config): Record<string, string>`
 
