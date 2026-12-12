@@ -48,15 +48,15 @@ function validateSubject(subject: unknown, path: string): string | null {
 const I18N_KEY = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/i;
 const EMIT_KEYS = new Set(["subject", "label_key", "description_key", "payload_schema", "entity"]);
 
-/** `entity` pointer — `{key, entity, table}` names the payload key holding
- *  the domain-entity snapshot, its entity name and physical table. Feeds
- *  `x_semantic:"entity.*"` derivation on the callable side. */
+/** `entity` pointer — `{entity, table}` names the domain entity and physical
+ *  table. Identity derives from the governed envelope (`$.event.uuid`), never
+ *  from a caller-selected snapshot key. */
 function validateEntityPointer(entity: unknown, subject: string, code: string): string | null {
   if (typeof entity !== "object" || entity === null || Array.isArray(entity)) {
-    return `endpoints.events.emits: entity for "${subject}" must be {key, entity, table} (service "${code}")`;
+    return `endpoints.events.emits: entity for "${subject}" must be {entity, table} (service "${code}")`;
   }
   const e = entity as Record<string, unknown>;
-  for (const k of ["key", "entity"] as const) {
+  for (const k of ["entity"] as const) {
     if (typeof e[k] !== "string" || !(e[k] as string)) {
       return `endpoints.events.emits: entity.${k} for "${subject}" must be a non-empty string (service "${code}")`;
     }
@@ -66,7 +66,7 @@ function validateEntityPointer(entity: unknown, subject: string, code: string): 
   if (e["table"] !== undefined && (typeof e["table"] !== "string" || !e["table"])) {
     return `endpoints.events.emits: entity.table for "${subject}" must be a non-empty string (service "${code}")`;
   }
-  const unknown = Object.keys(e).filter((k) => !["key", "entity", "table"].includes(k));
+  const unknown = Object.keys(e).filter((k) => !["entity", "table"].includes(k));
   if (unknown.length > 0) {
     return `endpoints.events.emits: entity for "${subject}" has unknown key(s) ${unknown.join(", ")} (service "${code}")`;
   }

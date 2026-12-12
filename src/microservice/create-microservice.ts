@@ -836,7 +836,7 @@ export async function createMicroservice(
       // marks where the snapshot lives in the payload.
       label_key: `${d.meta?.entities_ns ?? "system"}.entities.${d.meta?.translation_key ?? d.entityName}.singular`,
       payload_schema: entityEventPayloadSchema(d.meta),
-      entity: { key: "after", entity: d.entityName },
+      entity: { entity: d.entityName },
     }));
     const declared = (options.events?.emits ?? []) as { subject: string }[];
     const seen = new Set(declared.map((e) => e.subject));
