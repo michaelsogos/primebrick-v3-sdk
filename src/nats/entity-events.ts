@@ -33,7 +33,7 @@ type EntityWriteAction =
   | "create" | "update" | "delete" | "restore" | "purge" | "duplicate"
   | "bulk_create" | "bulk_update" | "bulk_delete" | "bulk_restore" | "bulk_purge";
 export interface EntityEventEnvelope {
-  schema: 2;
+  schema: 3;
   service: string;
   subject: string;
   emitted_at: string;
@@ -45,7 +45,7 @@ export interface EntityEventEnvelope {
 }
 export interface EntityEvent {
   event: EntityEventEnvelope;
-  entity: {
+  entity_diff: {
     before: Record<string, unknown> | null;
     after: Record<string, unknown> | null;
     delta: Record<string, { old: unknown; new: unknown }> | null;
@@ -61,7 +61,7 @@ export interface EntityEvent {
 }
 export interface EntityEventDraft {
   event: Omit<EntityEventEnvelope, "service" | "subject">;
-  entity: EntityEvent["entity"];
+  entity_diff: EntityEvent["entity_diff"];
   entities?: EntityEvent["entities"];
 }
 export interface EntityEventPort {
@@ -116,7 +116,7 @@ export const ENTITY_EVENT_PAYLOAD_SCHEMA: Record<string, unknown> = {
       x_label_key: "app.entity_events.event",
       required: ["schema", "service", "subject", "emitted_at", "emitted_by", "action", "entity", "uuid"],
       properties: {
-        schema: { const: 2 },
+        schema: { const: 3 },
         service: { type: "string", x_label_key: "app.entity_events.event.service" },
         subject: { type: "string", x_label_key: "app.entity_events.event.subject" },
         emitted_at: { type: "string", format: "date-time", x_label_key: "app.entity_events.event.emitted_at" },
@@ -133,14 +133,14 @@ export const ENTITY_EVENT_PAYLOAD_SCHEMA: Record<string, unknown> = {
         version: { type: "integer", x_label_key: "app.entity_events.event.version" },
       },
     },
-    entity: {
+    entity_diff: {
       type: "object",
-      x_label_key: "app.entity_events.entity",
+      x_label_key: "app.entity_events.entity_diff",
       required: ["before", "after", "delta"],
       properties: {
-        before: { type: ["object", "null"], x_label_key: "app.entity_events.entity.before" },
-        after: { type: ["object", "null"], x_label_key: "app.entity_events.entity.after" },
-        delta: { type: ["object", "null"], x_label_key: "app.entity_events.entity.delta" },
+        before: { type: ["object", "null"], x_label_key: "app.entity_events.entity_diff.before" },
+        after: { type: ["object", "null"], x_label_key: "app.entity_events.entity_diff.after" },
+        delta: { type: ["object", "null"], x_label_key: "app.entity_events.entity_diff.delta" },
       },
     },
     entities: {
@@ -264,23 +264,23 @@ export function entityEventPayloadSchema(meta?: EntityMeta): Record<string, unkn
     deltaProps[col.key] = {
       type: "object",
       properties: {
-        old: { ...leaf, x_label_key: "app.entity_events.entity.delta.old" },
-        new: { ...leaf, x_label_key: "app.entity_events.entity.delta.new" },
+        old: { ...leaf, x_label_key: "app.entity_events.entity_diff.delta.old" },
+        new: { ...leaf, x_label_key: "app.entity_events.entity_diff.delta.new" },
       },
       ...(leaf.x_label_key ? { x_label_key: leaf.x_label_key } : {}),
     };
   }
-  const baseEntity = (ENTITY_EVENT_PAYLOAD_SCHEMA.properties as Record<string, any>).entity;
+  const baseEntityDiff = (ENTITY_EVENT_PAYLOAD_SCHEMA.properties as Record<string, any>).entity_diff;
   return {
     ...ENTITY_EVENT_PAYLOAD_SCHEMA,
     properties: {
       ...(ENTITY_EVENT_PAYLOAD_SCHEMA.properties as Record<string, unknown>),
-      entity: {
-        ...baseEntity,
+      entity_diff: {
+        ...baseEntityDiff,
         properties: {
-          before: { type: ["object", "null"], properties: snapshot, x_label_key: "app.entity_events.entity.before" },
-          after: { type: ["object", "null"], properties: snapshot, x_label_key: "app.entity_events.entity.after" },
-          delta: { type: ["object", "null"], properties: deltaProps, x_label_key: "app.entity_events.entity.delta" },
+          before: { type: ["object", "null"], properties: snapshot, x_label_key: "app.entity_events.entity_diff.before" },
+          after: { type: ["object", "null"], properties: snapshot, x_label_key: "app.entity_events.entity_diff.after" },
+          delta: { type: ["object", "null"], properties: deltaProps, x_label_key: "app.entity_events.entity_diff.delta" },
         },
       },
     },
