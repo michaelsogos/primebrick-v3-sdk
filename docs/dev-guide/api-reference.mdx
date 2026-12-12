@@ -767,6 +767,19 @@ Write a value to the cache.
   during invalidation. Recommended starting point for mutable data: `300_000` (5 min).
   There is NO implicit default — omitting `ttl` means "no TTL, immutable". |
 
+#### `RedisCachePort.setIfAbsent(key, value, ttl): Promise<boolean>`
+
+Atomically write a bounded lease/gate only when the key is absent.
+Returns true when this caller acquired the key, false when another writer
+already owns it. `ttl` is mandatory and must be positive: business gates
+are leases, never permanent keys.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| key | `string` |  |
+| value | `T` |  |
+| ttl | `number` |  |
+
 #### `RedisCachePort.del(key): Promise<void>`
 
 Delete a single key. No-op if the key does not exist.

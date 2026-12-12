@@ -373,6 +373,18 @@ NATS™ broadcaster to stay consistent across pods, and Redis latency is not
 measurably painful at fewer than 5 pods. If L1 becomes needed, it will be a
 separate plan.
 
+## Atomic lease gates
+
+`CachePort.setIfAbsent(key, value, ttl)` is the platform primitive for
+business-onset gates and short-lived ownership leases. It performs one atomic
+compare-and-set write: the caller gets `true` only when it acquired the absent
+key, `false` when another writer already owns it. The TTL is mandatory and
+must be positive — gates are leases, never permanent keys.
+
+Use it for business idempotency that transport dedupe cannot know, for example
+“emit this security event once per lockout episode”. Do not use it as a cache
+write shortcut; normal cache population remains `set()`.
+
 ## Under the hood (for contributors)
 
 - The cache module lives entirely in `@primebrick/sdk` (`src/cache/`). The DAL
