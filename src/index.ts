@@ -222,6 +222,40 @@ export {
   type MessageEnvelope,
 } from "./nats/message-envelope.js";
 export { peekEnvelopeGeneration } from "./nats/message-codec.js";
+// Field-level encryption crypto core (FLE, M1) — envelope encryption with
+// DEK per data subject wrapped by a KMS-held KEK. Consumers wire the query
+// executor (never a pg dependency here) and the KMS config at boot; the
+// DAL write/read paths consume sessions — business code never seals by hand.
+export {
+  type KmsProvider,
+  VaultTransitKmsProvider,
+  KmsUnavailableError,
+  KmsOperationError,
+  type VaultTransitConfig,
+} from "./crypto/kms-provider.js";
+export {
+  sealFieldValue,
+  openFieldValue,
+  isFieldCiphertext,
+  parseFieldCiphertext,
+  ERASED_SENTINEL,
+  FIELD_CRYPTO_VERSION,
+  FieldIntegrityViolationError,
+  FieldCiphertextFormatError,
+  type ParsedFieldCiphertext,
+} from "./crypto/field-crypto.js";
+export {
+  cryptoKeysDdl,
+  PgCryptoKeyStore,
+  type CryptoKeyRow,
+  type QueryExecutor,
+} from "./crypto/crypto-keys.js";
+export {
+  FieldCryptoService,
+  FieldCryptoSession,
+  FieldKeyDestroyedError,
+  type FieldCryptoServiceDeps,
+} from "./crypto/field-crypto-service.js";
 export {
   ENTITY_EVENTS_FILTER,
   ENTITY_EVENTS_MAX_AGE_SECS,
