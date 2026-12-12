@@ -135,4 +135,6 @@ export interface AuthConfig {
    * it. Read from the `auth_configurations` table by the BE's `initCache()` at startup.
    */
   redis_url?: string;
+  /** Organization/platform notification-language fallback, when configured. */
+  default_language_iso?: string;
 }
