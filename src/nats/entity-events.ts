@@ -20,7 +20,7 @@
  * consumers, which the JH durable binding is what makes survivable.
  */
 
-import { HONEST_FORMAT_HINTS, type EntityMeta, type MetaColumn } from "@primebrick/core";
+import { HONEST_FORMAT_HINTS, type EntityMeta, type MetaColumn, type ModuleEventsDecl } from "@primebrick/core";
 import { NatsClient } from "./nats-client.js";
 
 // The event contract is OWNED by dal-pg (`src/entity/events.ts` — the
@@ -66,6 +66,181 @@ export interface EntityEventDraft {
 }
 export interface EntityEventPort {
   emit(event: EntityEventDraft): Promise<void>;
+}
+
+/** Structural parser boundary — consumers normally supply zod schemas, but
+ *  the SDK never imports zod or inspects zod internals. */
+export interface DomainEventParser<T> {
+  safeParse(input: unknown):
+    | { success: true; data: T }
+    | { success: false; error: unknown };
+}
+
+/** One authored semantic event entry. `payload_schema` is the consumer-side
+ *  JSON-Schema derivation of the same parser and describes domain content only
+ *  — never the platform-owned `event` envelope. */
+export interface DomainEventSource<T = any> {
+  schema: DomainEventParser<T>;
+  payload_schema: Record<string, unknown>;
+  label_key?: string;
+  description_key?: string;
+  entity: { entity: string; table?: string };
+}
+
+export type DomainEventSourceMap = Record<string, DomainEventSource<any>>;
+type ParserOutput<P> = P extends DomainEventParser<infer T> ? T : never;
+type PayloadFor<Events extends DomainEventSourceMap, Subject extends keyof Events> =
+  Events[Subject] extends { schema: infer Parser } ? ParserOutput<Parser> : never;
+
+export interface DomainEventEmitInput<Payload> {
+  actor: string;
+  entity: { uuid: string };
+  headers?: Record<string, string>;
+  payload: Payload;
+}
+
+export interface DomainEventEmitter<Events extends DomainEventSourceMap> {
+  emit<Subject extends keyof Events & string>(
+    subject: Subject,
+    input: DomainEventEmitInput<PayloadFor<Events, Subject>>,
+  ): Promise<void>;
+}
+
+const SEMANTIC_ENTITY_EVENT = /^events\.([a-z0-9_-]+)\.([a-z0-9_-]+)\.on\.([a-z0-9_-]+)$/;
+const PLATFORM_RESERVED_KEYS = new Set(["event", "entity_diff", "entities"]);
+
+function parseSemanticEntitySubject(subject: string): { service: string; entity: string; action: string } | null {
+  const match = SEMANTIC_ENTITY_EVENT.exec(subject);
+  if (!match) return null;
+  return { service: match[1]!, entity: match[2]!, action: match[3]! };
+}
+
+function domainSchemaProperties(entry: DomainEventSource): Record<string, unknown> {
+  const properties = entry.payload_schema["properties"];
+  return typeof properties === "object" && properties !== null && !Array.isArray(properties)
+    ? properties as Record<string, unknown>
+    : {};
+}
+
+function validateDomainEventSource(serviceCode: string, subject: string, entry: DomainEventSource): void {
+  const parsed = parseSemanticEntitySubject(subject);
+  if (!parsed) {
+    throw new Error(`Domain event subject "${subject}" must use events.<service>.<entity>.on.<name> grammar`);
+  }
+  if (parsed.service !== serviceCode) {
+    throw new Error(`Domain event subject "${subject}" service "${parsed.service}" does not match factory service "${serviceCode}"`);
+  }
+  if (parsed.entity !== entry.entity.entity) {
+    throw new Error(`Domain event subject "${subject}" entity "${parsed.entity}" does not match declaration entity "${entry.entity.entity}"`);
+  }
+  for (const key of Object.keys(domainSchemaProperties(entry))) {
+    if (PLATFORM_RESERVED_KEYS.has(key)) {
+      throw new Error(`Domain event subject "${subject}" declares platform-owned top-level key "${key}"`);
+    }
+  }
+}
+
+function assertWirePayloadObject(subject: string, payload: unknown): asserts payload is Record<string, unknown> {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    throw new Error(`Domain event "${subject}" parser must produce a top-level object payload`);
+  }
+  for (const key of Object.keys(payload)) {
+    if (PLATFORM_RESERVED_KEYS.has(key)) {
+      throw new Error(`Domain event "${subject}" parser produced platform-owned top-level key "${key}"`);
+    }
+  }
+}
+
+/** Factory bound to the module's closed semantic-event vocabulary. Runtime
+ *  validation is mandatory on every emission: malformed domain data never
+ *  reaches the durable ENTITY_EVENTS stream. */
+export function makeDomainEventEmitter<Events extends DomainEventSourceMap>(options: {
+  serviceCode: string;
+  events: Events;
+}): DomainEventEmitter<Events> {
+  for (const [subject, entry] of Object.entries(options.events)) {
+    validateDomainEventSource(options.serviceCode, subject, entry);
+  }
+  return {
+    async emit(subject, input) {
+      const entry = (options.events as DomainEventSourceMap)[subject];
+      if (!entry) {
+        throw new Error(`Unknown domain event subject "${String(subject)}" for service "${options.serviceCode}"`);
+      }
+      const parsedSubject = parseSemanticEntitySubject(String(subject));
+      if (!parsedSubject) {
+        throw new Error(`Domain event subject "${String(subject)}" must use events.<service>.<entity>.on.<name> grammar`);
+      }
+      if (!input?.actor) {
+        throw new Error(`Domain event "${String(subject)}" requires an explicit actor`);
+      }
+      if (!input?.entity?.uuid) {
+        throw new Error(`Domain event "${String(subject)}" requires explicit entity uuid`);
+      }
+      const parsed = entry.schema.safeParse(input.payload);
+      if (!parsed.success) {
+        const detail = parsed.error instanceof Error ? parsed.error.message : String(parsed.error);
+        throw new Error(`Domain event "${String(subject)}" payload validation failed: ${detail}`);
+      }
+      assertWirePayloadObject(String(subject), parsed.data);
+      const wire = {
+        event: {
+          schema: 3 as const,
+          service: options.serviceCode,
+          subject: String(subject),
+          emitted_at: new Date().toISOString(),
+          emitted_by: input.actor,
+          action: parsedSubject.action,
+          entity: parsedSubject.entity,
+          uuid: input.entity.uuid,
+        },
+        ...parsed.data,
+      };
+      await NatsClient.publish(String(subject), wire, input.headers);
+    },
+  };
+}
+
+function semanticEnvelopeJsonSchema(): Record<string, unknown> {
+  const base = structuredClone(ENTITY_EVENT_PAYLOAD_SCHEMA) as Record<string, any>;
+  const event = base.properties.event;
+  event.properties.action = { type: "string", x_label_key: "app.entity_events.event.action" };
+  delete event.properties.version;
+  return event;
+}
+
+/** Derive the census/registry declaration from the same subject-keyed authoring
+ *  source used by the emitter. The platform envelope schema is composed
+ *  mechanically around each event's domain-content schema; zod never enters
+ *  the registry or the SDK dependency graph. */
+export function deriveModuleEventsDecl(events: DomainEventSourceMap): ModuleEventsDecl {
+  return {
+    emits: Object.entries(events).map(([subject, entry]) => {
+      const domain = entry.payload_schema;
+      const { type: _type, properties: _properties, required: domainRequiredValue, ...domainRest } = domain;
+      const domainRequired = Array.isArray(domainRequiredValue)
+        ? domainRequiredValue.filter((key): key is string => typeof key === "string")
+        : [];
+      return {
+        subject,
+        ...(entry.label_key ? { label_key: entry.label_key } : {}),
+        ...(entry.description_key ? { description_key: entry.description_key } : {}),
+        payload_schema: {
+          ...domainRest,
+          type: "object",
+          required: ["event", ...domainRequired],
+          properties: {
+            event: semanticEnvelopeJsonSchema(),
+            ...domainSchemaProperties(entry),
+          },
+        },
+        entity: {
+          entity: entry.entity.entity,
+          ...(entry.entity.table ? { table: entry.entity.table } : {}),
+        },
+      };
+    }),
+  };
 }
 
 /** Stream all entity-domain events land on. */
