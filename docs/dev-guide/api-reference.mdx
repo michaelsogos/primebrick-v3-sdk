@@ -197,6 +197,110 @@ passes it to the FE, which translates it using the current locale.
 
 Errors raised by @primebrick/decimal.
 
+### `FieldCiphertextFormatError`
+
+Input claims the `enc:` shape but violates the format grammar.
+
+#### `FieldCiphertextFormatError(message)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+
+### `FieldCryptoService`
+
+#### `FieldCryptoService(deps)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| deps | `FieldCryptoServiceDeps` |  |
+
+#### `FieldCryptoService.session(): FieldCryptoSession`
+
+Open an operation-scoped crypto session. One session = one operation
+ (request, transaction, batch step): the DEK cache lives and dies with
+ it. Call `dispose()` when the operation ends to zeroize key material.
+
+#### `FieldCryptoService.destroySubjectKey(subject): Promise<void>`
+
+Crypto-shredding — destroy the subject's DEK. The wrapped key material
+is physically erased from the store; every ciphertext of the subject —
+live rows, backups, replicas, logs — becomes permanently unreadable and
+renders `[[erased]]` with no update anywhere. NIST SP 800-57
+cryptographic sanitization. Idempotent.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+
+### `FieldCryptoSession`
+
+#### `FieldCryptoSession(kms, keys)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| kms | `KmsProvider` |  |
+| keys | `PgCryptoKeyStore` |  |
+
+#### `FieldCryptoSession.seal(subject, plaintext): Promise<string>`
+
+Seal a plaintext field value for the subject.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+| plaintext | `string` |  |
+
+#### `FieldCryptoSession.open(value): Promise<string>`
+
+Open a field ciphertext — strict: the input MUST be a well-formed
+ciphertext. Throws FieldKeyDestroyedError when the subject was erased,
+FieldIntegrityViolationError on tampering, FieldCiphertextFormatError
+on non-ciphertext input.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| value | `string` |  |
+
+#### `FieldCryptoSession.openOrErased(value): Promise<string>`
+
+Read-path rendering helper: non-ciphertext values pass through unchanged
+(mixed migration states stay readable); ciphertext of a destroyed
+subject renders `[[erased]]`; integrity violations still throw — a
+tampered ciphertext is an anomaly, never an erasure.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| value | `string` |  |
+
+#### `FieldCryptoSession.dispose()`
+
+Best-effort zeroization of every cached DEK. Call at operation end.
+
+### `FieldIntegrityViolationError`
+
+The ciphertext failed GCM authentication — tampered, foreign, or opened
+ with the wrong key. NEVER a wrong plaintext: rejection is the contract.
+
+#### `FieldIntegrityViolationError(message, options)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+| options | `{ cause: unknown }` |  |
+
+### `FieldKeyDestroyedError`
+
+The subject's DEK was destroyed (crypto-shredding) — every ciphertext of
+ the subject is permanently unreadable. Read paths translate this into
+ the `[[erased]]` sentinel; it is a terminal state, never an error.
+
+#### `FieldKeyDestroyedError(subject)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+
 ### `GracefulShutdown`
 
 Graceful shutdown manager. Extracted from emailsender's index.ts:55-95.
@@ -293,6 +397,30 @@ Adapter for raw Node.js HTTP IncomingMessage (microservices using createHttpServ
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | name | `string` |  |
+
+### `KmsOperationError`
+
+Logical KMS failure (4xx, malformed response, missing key).
+
+#### `KmsOperationError(message, options)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+| options | `{ cause: unknown }` |  |
+
+### `KmsUnavailableError`
+
+Network/availability failure — the KMS cannot be reached or answered
+ 5xx. Distinct from logical errors because availability drives the
+ fail-closed degraded behavior.
+
+#### `KmsUnavailableError(message, options)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+| options | `{ cause: unknown }` |  |
 
 ### `MessageKeyProvider`
 
@@ -550,6 +678,44 @@ RFC 6749/7591 business error — thrown by handlers on error_format:"oauth"
 | oauth_error | `string` |  |
 | description | `string` |  |
 | status | `number` |  |
+
+### `PgCryptoKeyStore`
+
+#### `PgCryptoKeyStore(schema, execute)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| schema | `string` |  |
+| execute | `QueryExecutor` |  |
+
+#### `PgCryptoKeyStore.findBySubject(subject): Promise<CryptoKeyRow \| null>`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+
+#### `PgCryptoKeyStore.insertWrapped(subject, wrappedDek): Promise<boolean>`
+
+Insert a freshly wrapped DEK. `ON CONFLICT DO NOTHING` + RETURNING makes
+the concurrent-creation race deterministic: exactly one writer wins;
+losers get zero rows back and must re-read the winner's key.
+Returns true when THIS call inserted the row.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+| wrappedDek | `string` |  |
+
+#### `PgCryptoKeyStore.markDestroyed(subject): Promise<void>`
+
+Crypto-shredding: the key material is physically erased from the row
+(NULLed — never overwritten with a blob that could still unwrap), the
+destruction is stamped. Idempotent: re-destruction is a no-op because
+the evidence must reflect the FIRST erasure.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
 
 ### `RbacDeniedError`
 
@@ -959,6 +1125,47 @@ Cache-first; falls back to DB on miss.
 | internal_code | `string` |  |
 | extra | `Record<string, unknown>` |  |
 
+### `VaultTransitKmsProvider`
+
+Port — the contract every KMS backend implements.
+
+#### `VaultTransitKmsProvider(config)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| config | `VaultTransitConfig` |  |
+
+#### `VaultTransitKmsProvider.ensureReady(): Promise<void>`
+
+Idempotent boot-time provisioning: transit mount enabled + key present.
+ Safe on every boot — existing infrastructure is detected, never mutated.
+
+#### `VaultTransitKmsProvider.wrap(plaintextKey): Promise<string>`
+
+Encrypt key material under the KEK. Returns the self-describing
+ wrapped blob (Vault shape: `vault:v<N>:<base64>`).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| plaintextKey | `Buffer` |  |
+
+#### `VaultTransitKmsProvider.unwrap(wrappedKey): Promise<Buffer<ArrayBufferLike>>`
+
+Decrypt a wrapped blob back to raw key material.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| wrappedKey | `string` |  |
+
+#### `VaultTransitKmsProvider.rotateKey(): Promise<void>`
+
+Rotate the KEK. Old ciphertext stays decryptable (Vault keeps key
+ versions); new wraps use the new version.
+
+#### `VaultTransitKmsProvider.healthCheck(): Promise<boolean>`
+
+Liveness + key accessibility probe.
+
 ## Interfaces
 
 ### `AdvancedFilter`
@@ -1136,7 +1343,7 @@ undeclarable (enforcement over verification; no lint needed).
 | kind | `string` |  |
 | permissions | `typeOperator` |  |
 | payload_schema | `Record<string, unknown>` |  |
-| entity | `{ key: string; entity: string; table: string }` |  |
+| entity | `{ entity: string; table: string }` |  |
 
 ### `CheckEntityFieldsOptions`
 
@@ -1258,6 +1465,15 @@ Only `unsigned: true` activates unsigned behavior. |
 | msg | `string` |  |
 | meta | `Record<string, unknown>` |  |
 | at | `string` | UTC ISO-8601 timestamp of emission. |
+
+### `CryptoKeyRow`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| subject_id | `string` |  |
+| wrapped_dek | `string \| null` | NULL after destruction — the key material is gone. |
+| created_at | `Date` |  |
+| destroyed_at | `Date \| null` | Non-NULL = the subject's key was destroyed (crypto-shredding). |
 
 ### `CurrencyInfo`
 
@@ -1409,6 +1625,36 @@ One file of pack content — wire format.
 | openapi | `string` | Raw openapi.json content, when the pack carries one. |
 
 ### `DocsPgClient`
+
+### `DomainEventEmitInput`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| actor | `string` |  |
+| entity | `{ uuid: string }` |  |
+| headers | `Record<string, string>` |  |
+| payload | `Payload` |  |
+
+### `DomainEventEmitter`
+
+### `DomainEventParser`
+
+Structural parser boundary — consumers normally supply zod schemas, but
+ the SDK never imports zod or inspects zod internals.
+
+### `DomainEventSource`
+
+One authored semantic event entry. `payload_schema` is the consumer-side
+ JSON-Schema derivation of the same parser and describes domain content only
+ — never the platform-owned `event` envelope.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| schema | `DomainEventParser<T>` |  |
+| payload_schema | `Record<string, unknown>` |  |
+| label_key | `string` |  |
+| description_key | `string` |  |
+| entity | `{ entity: string; table: string }` |  |
 
 ### `EdgeVerifiedRequest`
 
@@ -1571,7 +1817,7 @@ foreign for merge/conflict purposes. |
 | Field | Type | Description |
 |-------|------|-------------|
 | event | `EntityEventEnvelope` |  |
-| entity | `{ before: Record<string, unknown> \| null; after: Record<string, unknown> \| null; delta: Record<string, { old: unknown; new: unknown }> \| null }` |  |
+| entity_diff | `{ before: Record<string, unknown> \| null; after: Record<string, unknown> \| null; delta: Record<string, { old: unknown; new: unknown }> \| null }` |  |
 | entities | `{ batch: string; uuids: string[] }` | Grouped-operation section — present on bulk-op members and
  deferred-tx commit drains: `batch` correlates the sibling events,
  `uuids` is the operation's full row outcome (each member event is
@@ -1582,7 +1828,7 @@ foreign for merge/conflict purposes. |
 | Field | Type | Description |
 |-------|------|-------------|
 | event | `Omit<EntityEventEnvelope, "service" \| "subject">` |  |
-| entity | `{ before: Record<string, unknown> \| null; after: Record<string, unknown> \| null; delta: Record<string, { old: unknown; new: unknown }> \| null }` |  |
+| entity_diff | `{ before: Record<string, unknown> \| null; after: Record<string, unknown> \| null; delta: Record<string, { old: unknown; new: unknown }> \| null }` |  |
 | entities | `{ batch: string; uuids: string[] }` |  |
 
 ### `EntityEventPort`
@@ -1876,6 +2122,13 @@ Minimum evaluated shape — matches `EntityRouteDecl`/`EntityRouterConfig`.
 | tag | `string` |  |
 | attrs | `Record<string, unknown>` |  |
 
+### `FieldCryptoServiceDeps`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| kms | `KmsProvider` |  |
+| keys | `PgCryptoKeyStore` |  |
+
 ### `FieldIssue`
 
 A single validation finding. `path` is the entity field key (or a
@@ -2062,6 +2315,10 @@ the RESULT message itself — a number that is always 1 and answers a
 question nobody asks. Same `number`-publish/`bigint`-receive contract
 as `fire_seq`. Absent on paths with no delivery budget (plain
 subscriptions) and on legacy publishers — consumers degrade gracefully. |
+
+### `KmsProvider`
+
+Port — the contract every KMS backend implements.
 
 ### `LicensingSummary`
 
@@ -2518,6 +2775,14 @@ snake_case lowercase. Sent in `service.register` → persisted in
 `name` (`primebrick-<code>` → `<code>`). This is the ONLY way a
 service may carry a code that does not derive from its package name —
 it is part of the shipped artifact, not runtime-editable config. |
+
+### `ParsedFieldCiphertext`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| version | `string` |  |
+| subject | `string` |  |
+| payload | `string` | base64url segment — iv ‖ ciphertext ‖ tag. |
 
 ### `PartitionMaintenanceJob`
 
@@ -3651,6 +3916,18 @@ is `new MessageKeyProvider(() => reader.readGenerations(ref))`.
 | scope | `string` | "global" for fleet-wide secrets, or a service/module scope. |
 | name | `string` |  |
 
+### `VaultTransitConfig`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| address | `string` | Base URL, e.g. `http://127.0.0.1:8200`. |
+| token | `string` | Vault token — a platform bootstrap secret (class `DATABASE_URL`),
+ NEVER in config_entries: config entries ship inside PG backups and
+ would defeat the custody chain this provider exists for. |
+| keyName | `string` | Transit key name — one KEK per deployment in v1. |
+| mountPath | `string` | Transit mount path. |
+| timeoutMs | `number` | Per-call timeout ms (default 5000). |
+
 ### `VerifiedProvenance`
 
 | Field | Type | Description |
@@ -3905,6 +4182,10 @@ on the wire (`non_deleted` → `EXCLUDED`, `deleted` → `ONLY`,
 `EXCLUDED`).
 
 **Type:** `"non_deleted" \| "deleted" \| "all"`
+
+### `DomainEventSourceMap`
+
+**Type:** `Record<string, DomainEventSource<any>>`
 
 ### `EmitDecl`
 
@@ -4514,6 +4795,12 @@ Persistent status derived from the latest non-heartbeat signal.
 
 Queryable — same type the DAL Repository uses (Pick&#60;Pool, "query"&#62;).
 
+### `QueryExecutor`
+
+Minimal query executor port — implemented by the consumer's DAL wiring.
+
+**Type:** `(text: string, params: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>`
+
 ### `ReasonValue`
 
 The polymorphic value of a graph row — what happens when the row matches:
@@ -4948,6 +5235,14 @@ Retention: per-instance (`...<uuid>` subject) history bound.
 Stream all entity-domain events land on.
 
 **Type:** `"ENTITY_EVENTS"`
+
+### `ERASED_SENTINEL`
+
+**Type:** `"[[erased]]"`
+
+### `FIELD_CRYPTO_VERSION`
+
+**Type:** `"v1"`
 
 ### `FILTER_OPERATOR_ICON`
 
@@ -6681,6 +6976,16 @@ for sending an initial `snapshot` event and setting up keep-alive + cleanup.
 |-----------|------|-------------|
 | res | `ServerResponse` |  |
 
+### `cryptoKeysDdl(schema): string`
+
+Canonical DDL for a schema-owned crypto_keys table. This is THE artifact:
+consumer signed patches are generated from this same constant — the spec
+lifecycle schema and the production table can never drift apart.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| schema | `string` |  |
+
 ### `currencyDecimals(code): number`
 
 Get the number of decimal places for a currency code (e.g. "EUR" → 2, "JPY" → 0). Falls back to 2.
@@ -6805,6 +7110,17 @@ Group name → participant column keys (members + equality-predicate
 | partA | `string` |  |
 | partB | `string` |  |
 | generation | `number` |  |
+
+### `deriveModuleEventsDecl(events): ModuleEventsDecl`
+
+Derive the census/registry declaration from the same subject-keyed authoring
+ source used by the emitter. The platform envelope schema is composed
+ mechanically around each event's domain-content schema; zod never enters
+ the registry or the SDK dependency graph.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| events | `DomainEventSourceMap` |  |
 
 ### `derivePeriodKey(kind, at, tz): string`
 
@@ -7747,6 +8063,14 @@ refuses to mount anything else at startup.
 |-----------|------|-------------|
 | h | `unknown` |  |
 
+### `isFieldCiphertext(value): value is string`
+
+Type guard — the value is a well-formed v1 field ciphertext.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| value | `unknown` |  |
+
 ### `isIsoDate(v): boolean`
 
 `YYYY-MM-DD` with real calendar semantics.
@@ -8017,6 +8341,16 @@ identically — validation of existence is the remote build's job.
 | boot | `DbMigrationBootOptions` |  |
 | state | `MigrationBootState` |  |
 | onRecovered | `() => Promise<void>` | Fired once when a remediation run flips degraded → clean (e.g. deferred onReady). |
+
+### `makeDomainEventEmitter(options): DomainEventEmitter<Events>`
+
+Factory bound to the module's closed semantic-event vocabulary. Runtime
+ validation is mandatory on every emission: malformed domain data never
+ reaches the durable ENTITY_EVENTS stream.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| options | `{ serviceCode: string; events: Events }` |  |
 
 ### `makeEntityRouter(config): RouteHandler`
 
@@ -8313,6 +8647,17 @@ roles path. Throws on empty payload or missing `sub` claim.
 | envelope | `MessageEnvelope` |  |
 | keyResolver | `(generation: number) => Buffer<ArrayBufferLike> \| null` |  |
 
+### `openFieldValue(dek, value): string`
+
+Open a sealed field value. Authentication failure ALWAYS throws
+FieldIntegrityViolationError — a tampered or foreign ciphertext is never
+silently mis-decrypted.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| dek | `Buffer` |  |
+| value | `string` |  |
+
 ### `operationIdFor(method, path): string`
 
 operationId from method + path, snake_case:
@@ -8366,6 +8711,15 @@ Scale is preserved as written (`"1.230"` → scale 3).
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | raw | `unknown` |  |
+
+### `parseFieldCiphertext(value): ParsedFieldCiphertext`
+
+Parse a ciphertext value into its self-describing segments.
+ Throws FieldCiphertextFormatError on malformed input.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| value | `string` |  |
 
 ### `parseGraceSpec(text): ReviveSpec \| null`
 
@@ -9048,6 +9402,18 @@ Seal payload + sensitive headers into the wire envelope string.
 | payload | `unknown` |  |
 | headers | `Record<string, string>` |  |
 
+### `sealFieldValue(dek, subject, plaintext): string`
+
+Seal a plaintext field value under the subject's DEK.
+`subject` must never contain `:` — the format grammar forbids it
+(uuids satisfy this by construction).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| dek | `Buffer` |  |
+| subject | `string` |  |
+| plaintext | `string` |  |
+
 ### `searchableTextColumns(columns): MetaColumn[]`
 
 Text-searchable columns — the scope selector + default "all fields"
@@ -9078,7 +9444,7 @@ never masquerade as user edits.
 |-----------|------|-------------|
 | targetSchema | `Record<string, unknown> \| undefined` |  |
 | sourceSchema | `Record<string, unknown> \| undefined` |  |
-| sourceEntity | `{ key: string; entity: string; table: string } \| undefined` |  |
+| sourceEntity | `{ entity: string; table: string } \| undefined` |  |
 | map | `PayloadMap` |  |
 
 ### `sequencePartitionKey(_pattern, partitions): string`
