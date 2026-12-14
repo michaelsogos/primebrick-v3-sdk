@@ -605,3 +605,9 @@ export {
 // DB-agnostic: the BE resolves entity metadata (schema, qualified table name)
 // and passes it to the service. PG builds the dict via jsonb_object_agg.
 export * from "./translations/index.js";
+
+// ── FLE mesh custody (feature-field-security-fle M2) ────────────────────
+export { InternalKmsProvider, FleCustodyUnsealedError } from "./kms/internal-kms-provider.js";
+export type { MeshRootStore } from "./kms/internal-kms-provider.js";
+export { RedisMeshRootStore, KMS_MESH_RENDEZVOUS_KEY } from "./kms/redis-mesh-root-store.js";
+export { parseWrappedBlob, buildWrappedBlob, WrappedBlobFormatError } from "./kms/mesh-blob-format.js";
