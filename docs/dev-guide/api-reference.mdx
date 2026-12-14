@@ -317,6 +317,21 @@ Custody fail-closed violation — the durability chain is incomplete
 |-----------|------|-------------|
 | message | `string` |  |
 
+### `FleKeyDestroyedError`
+
+The subject's key was crypto-shredded — terminal evidence state, never
+ a silent re-mint. Codified for the RFC7807 surface.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| code | `"FLE_KEY_DESTROYED"` |  |
+
+#### `FleKeyDestroyedError(message)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+
 ### `GracefulShutdown`
 
 Graceful shutdown manager. Extracted from emailsender's index.ts:55-95.
@@ -473,6 +488,24 @@ Network/availability failure — the KMS cannot be reached or answered
 |-----------|------|-------------|
 | message | `string` |  |
 | options | `{ cause: unknown }` |  |
+
+### `MeshDekCustody`
+
+#### `MeshDekCustody(mesh)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| mesh | `MeshRootStore` |  |
+
+#### `MeshDekCustody.resolveDek(input): Promise<Buffer<ArrayBufferLike>>`
+
+Get-or-create the subject's DEK. The same call serves create and
+ update: get-or-create returns the row-lifetime key when present and
+ legitimately mints on first secured touch of a pre-existing row.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| input | `{ schema: string; subject: string; execute: (sql: string, params: unknown[]) => Promise<{ rows: unknown[] }> }` |  |
 
 ### `MessageKeyProvider`
 

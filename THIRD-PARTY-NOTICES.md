@@ -246,9 +246,16 @@ PrimeBrick is MIT-licensed open source. The third-party components listed below 
 | path-is-absolute@1.0.1 | MIT | permissive |
 | path-key@3.1.1 | MIT | permissive |
 | path-scurry@1.11.1 | BlueOak-1.0.0 | permissive |
+| pg-cloudflare@1.4.1 | MIT | permissive |
+| pg-connection-string@2.14.1 | MIT | permissive |
+| pg-cursor@2.22.1 | MIT | permissive |
 | pg-int8@1.0.1 | ISC | permissive |
+| pg-pool@3.14.0 | MIT | permissive |
 | pg-protocol@1.16.1 | MIT | permissive |
+| pg-query-stream@4.17.1 | MIT | permissive |
 | pg-types@2.2.0 | MIT | permissive |
+| pg@8.23.1 | MIT | permissive |
+| pgpass@1.0.5 | MIT | permissive |
 | pluralize@8.0.0 | MIT | permissive |
 | postgres-array@2.0.0 | MIT | permissive |
 | postgres-bytea@1.0.1 | MIT | permissive |
@@ -274,6 +281,7 @@ PrimeBrick is MIT-licensed open source. The third-party components listed below 
 | shebang-regex@3.0.0 | MIT | permissive |
 | signal-exit@4.1.0 | ISC | permissive |
 | source-map@0.6.1 | BSD-3-Clause | permissive |
+| split2@4.2.0 | ISC | permissive |
 | string_decoder@1.1.1 | MIT | permissive |
 | string_decoder@1.3.0 | MIT | permissive |
 | string-width@4.2.3 | MIT | permissive |
