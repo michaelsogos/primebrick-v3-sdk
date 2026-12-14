@@ -301,6 +301,22 @@ The subject's DEK was destroyed (crypto-shredding) — every ciphertext of
 |-----------|------|-------------|
 | subject | `string` |  |
 
+### `FleCustodyUnsealedError`
+
+Custody fail-closed violation — the durability chain is incomplete
+ (no root in mesh, or anchor not yet sealed). Machine-readable `code`
+ for the RFC7807 surface (piece 11 F11.3 binding).
+
+| Property | Type | Description |
+|----------|------|-------------|
+| code | `"FLE_CUSTODY_UNSEALED"` |  |
+
+#### `FleCustodyUnsealedError(message)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+
 ### `GracefulShutdown`
 
 Graceful shutdown manager. Extracted from emailsender's index.ts:55-95.
@@ -397,6 +413,42 @@ Adapter for raw Node.js HTTP IncomingMessage (microservices using createHttpServ
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | name | `string` |  |
+
+### `InternalKmsProvider`
+
+Port — the contract every KMS backend implements.
+
+#### `InternalKmsProvider(mesh)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| mesh | `MeshRootStore` |  |
+
+#### `InternalKmsProvider.wrap(plaintextKey): Promise<string>`
+
+Encrypt key material under the KEK. Returns the self-describing
+ wrapped blob (Vault shape: `vault:v<N>:<base64>`).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| plaintextKey | `Buffer` |  |
+
+#### `InternalKmsProvider.unwrap(wrappedKey): Promise<Buffer<ArrayBufferLike>>`
+
+Decrypt a wrapped blob back to raw key material.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| wrappedKey | `string` |  |
+
+#### `InternalKmsProvider.rotateKey(): Promise<void>`
+
+Rotate the KEK. Old ciphertext stays decryptable (Vault keeps key
+ versions); new wraps use the new version.
+
+#### `InternalKmsProvider.healthCheck(): Promise<boolean>`
+
+Liveness + key accessibility probe.
 
 ### `KmsOperationError`
 
@@ -806,6 +858,47 @@ responds to a ping/echo command within the timeout.
 
 Implementations should NOT throw — return false on any error.
 
+### `RedisMeshRootStore`
+
+The mesh root contract the provider consumes — a local RAM view of the
+ fleet mesh: current generation, root material per in-window generation,
+ and the custody seal state. Sync because the mesh is memory-resident by
+ design (piece 1: steady-state custody is local, never a network op).
+
+#### `RedisMeshRootStore.currentGeneration(): number \| null`
+
+Current root generation — null when no root exists in the mesh.
+
+#### `RedisMeshRootStore.rootFor(generation): Buffer<ArrayBufferLike> \| null`
+
+Root material for an in-window generation — null when absent/retired.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| generation | `number` |  |
+
+#### `RedisMeshRootStore.anchorSealed(): boolean`
+
+Custody seal state — true only after the anchor ceremony committed.
+
+#### `RedisMeshRootStore.adoptRoot(generation, rootMaterial)`
+
+Adopt root material into the RAM view — generation arithmetic is
+ monotonic: a newer generation always wins the current pointer; older
+ generations stay in-window for unwraps of historical ciphertext.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| generation | `number` |  |
+| rootMaterial | `Buffer` |  |
+
+#### `RedisMeshRootStore.markAnchorSealed()`
+
+The custody seal flips exactly once per generation lifecycle — when
+ the anchor ceremony commits. Never flips back: unsealing would mean
+ the durability chain broke, which is a platform-fatal operator
+ procedure, not a runtime state.
+
 ### `RedisPresencePort`
 
 #### `RedisPresencePort(redis, ttlMs)`
@@ -1178,6 +1271,16 @@ Rotate the KEK. Old ciphertext stays decryptable (Vault keeps key
 #### `VaultTransitKmsProvider.healthCheck(): Promise<boolean>`
 
 Liveness + key accessibility probe.
+
+### `WrappedBlobFormatError`
+
+Input claims the `wrapped:` shape but violates the format grammar.
+
+#### `WrappedBlobFormatError(message)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
 
 ## Interfaces
 
@@ -2164,7 +2267,7 @@ Gateway configuration (GATEWAY mode).
 | secret_header_name | `string` |  |
 | public_secret | `string` |  |
 | public_secret_header_name | `string` |  |
-| headers | `{ user_id: string; email: string; name: string; roles: string; idp_code: string; idp_org: string; idp_username: string; permissions: string; is_admin: string; is_system: string; locale: string }` |  |
+| headers | `{ user_id: string; email: string; name: string; roles: string; idp_code: string; idp_org: string; org_uuid: string; idp_username: string; permissions: string; is_admin: string; is_system: string; locale: string }` |  |
 
 ### `GeneratedDoc`
 
@@ -2442,6 +2545,13 @@ Structural mirror of dal-pg `AuditPort`.
 | action | `"inserted" \| "updated" \| "unchanged" \| "skipped_deleted"` |  |
 | uuid | `string` |  |
 | changed_fields | `string[]` |  |
+
+### `MeshRootStore`
+
+The mesh root contract the provider consumes — a local RAM view of the
+ fleet mesh: current generation, root material per in-window generation,
+ and the custody seal state. Sync because the mesh is memory-resident by
+ design (piece 1: steady-state custody is local, never a network op).
 
 ### `MessageEnvelope`
 
@@ -3144,9 +3254,13 @@ produce a 400 VALIDATION_ERROR (use zod's `.parse`, or a manual
 shape check). |
 | rawBody | `boolean` | Read the body as raw text instead of parsing JSON — for pass-through
 routes (e.g. webhook ingress) that must forward the payload verbatim. |
-| body_format | `"form"` | "form" = the body may arrive as application/x-www-form-urlencoded (RFC 6749
+| body_format | `"binary" \| "form"` | "form" = the body may arrive as application/x-www-form-urlencoded (RFC 6749
  token endpoint) — parsed into a plain object before the validator runs.
- JSON bodies remain accepted (ratified tolerance for existing clients). |
+ JSON bodies remain accepted (ratified tolerance for existing clients).
+ "binary" = the body is raw bytes (e.g. object-storage ticket upload) —
+ buffered byte-exact into a Buffer and handed to the validator untouched;
+ never decoded as text. Buffered by construction (the internal signing
+ contract hashes whole bodies) — size policy belongs to the validator. |
 | error_format | `"oauth"` | "oauth" = errors on this route use RFC 6749/7591 shapes (&#123;error, error_description&#125;)
  instead of RFC 7807 — OAuth clients cannot parse problem+json. |
 | streaming | `"sse"` | "sse" = governed streaming route: handler gets `ctx.sse`, owns res. |
@@ -5432,6 +5546,13 @@ Control-plane route for system-trigger materialization (primebrick-job).
 
 **Type:** `"jobs.ctl.triggers.materialize"`
 
+### `KMS_MESH_RENDEZVOUS_KEY`
+
+The rendezvous key — fleet-wide constant, pinned by the M2 live spec
+ (`kms:mesh:*` survival scan). Consumers never hardcode their own.
+
+**Type:** `"kms:mesh:root"`
+
 ### `LANG_RE`
 
 `lang` — BCP-47 language tag (`it-IT`, `en`, `zh-Hans`, `es-419`) —
@@ -6815,6 +6936,16 @@ the IDP `sub`. The mapping is performed by the UserResolverPort.
 |-----------|------|-------------|
 | opts | `BuildDocsPackOptions` |  |
 
+### `buildFieldCiphertext(subject, payload): string`
+
+Compose the frozen envelope shape from its segments — the inverse of
+ parse, for producers that already hold ciphertext bytes.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+| payload | `string` |  |
+
 ### `buildMsgHeaders(record): MsgHdrs`
 
 Build a real factory-backed `MsgHdrs` from a plain record. REQUIRED for
@@ -6854,6 +6985,16 @@ metadata for logs and traces, never consulted for trust decisions.
 |-----------|------|-------------|
 | identity | `PackageIdentity` |  |
 | capabilities | `string` |  |
+
+### `buildWrappedBlob(generation, payload): string`
+
+Compose the frozen blob shape — the inverse of parse, for producers
+ that already hold ciphertext bytes.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| generation | `number` |  |
+| payload | `string` |  |
 
 ### `builtinNavContributions(schemas): ModuleNavContribution[]`
 
@@ -8976,6 +9117,15 @@ persisted on a sequence row nor accepted on the wire.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | source | `string` |  |
+
+### `parseWrappedBlob(value): ParsedWrappedBlob`
+
+Parse a wrapped blob into its self-describing segments.
+ Throws WrappedBlobFormatError on malformed input.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| value | `string` |  |
 
 ### `pathCompatible(target, source): boolean`
 

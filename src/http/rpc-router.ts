@@ -692,6 +692,14 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
       let user: AuthUser | undefined;
       if (auth === "user") {
         user = await verifyHttpRequest(req, getAuthConfig());
+      } else if (auth === "public" && typeof req.headers["x-user-id"] === "string") {
+        // Optional-auth on capability routes (bytepath tickets): anonymous is
+        // legal, but when the edge DID authenticate a caller the signed,
+        // edge-provenanced user is honest input — tenant recording (GAP-1)
+        // must not depend on the capability being exercised anonymously.
+        // Verification failure rejects exactly like auth: "user" — a caller
+        // presenting forged edge headers is never silently downgraded.
+        user = await verifyHttpRequest(req, getAuthConfig());
       } else if (auth === "api_key") {
         const port = resolveApiKeyPort();
         if (!port) {
