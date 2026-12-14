@@ -16,7 +16,8 @@
         "translations/translations-service.ts",
         "docs-gen/service-docs.ts",
         "secrets/secret-vault.ts",
-        "crypto/crypto-keys.ts"
+        "crypto/crypto-keys.ts",
+        "kms/dek-custody.ts"
       ]
     },
     "ext-json": {

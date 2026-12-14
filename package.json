@@ -69,6 +69,7 @@
     "@opentelemetry/sdk-trace-base": "2.12.0",
     "@opentelemetry/semantic-conventions": "1.43.0",
     "@primebrick/core": "workspace:*",
+    "@primebrick/dal-pg": "workspace:*",
     "countries-list": "3.4.1",
     "exceljs": "4.4.0",
     "handlebars": "4.7.10",
