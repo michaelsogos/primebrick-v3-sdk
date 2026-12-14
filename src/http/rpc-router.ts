@@ -179,8 +179,12 @@ export interface RpcRoute<
   rawBody?: boolean;
   /** "form" = the body may arrive as application/x-www-form-urlencoded (RFC 6749
    *  token endpoint) — parsed into a plain object before the validator runs.
-   *  JSON bodies remain accepted (ratified tolerance for existing clients). */
-  body_format?: "form";
+   *  JSON bodies remain accepted (ratified tolerance for existing clients).
+   *  "binary" = the body is raw bytes (e.g. object-storage ticket upload) —
+   *  buffered byte-exact into a Buffer and handed to the validator untouched;
+   *  never decoded as text. Buffered by construction (the internal signing
+   *  contract hashes whole bodies) — size policy belongs to the validator. */
+  body_format?: "form" | "binary";
   /** "oauth" = errors on this route use RFC 6749/7591 shapes ({error, error_description})
    *  instead of RFC 7807 — OAuth clients cannot parse problem+json. */
   error_format?: "oauth";
@@ -368,6 +372,12 @@ async function readTextBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   return Buffer.concat(chunks).toString("utf-8");
+}
+
+async function readBinaryBody(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
@@ -752,7 +762,9 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
       if (route.body || route.rawBody) {
         try {
           let raw: unknown;
-        if (route.rawBody) {
+        if (route.body_format === "binary") {
+          raw = await readBinaryBody(req);
+        } else if (route.rawBody) {
           raw = await readTextBody(req);
         } else if (route.body_format === "form" && !(req.headers["content-type"] ?? "").includes("json")) {
           const text = await readTextBody(req);

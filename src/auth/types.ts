@@ -53,6 +53,11 @@ export type AuthUser = {
   isSystem: boolean;
   /** IDP organization (from `owner` or `organization` claim). */
   idp_org: string | null;
+  /** Resolved internal organization UUID — the platform tenant key. The BE
+   *  resolves it from `idp_org` at auth time; downstream services consume it
+   *  for tenant scoping without cross-schema reads. Null for org-less users
+   *  and system keys. */
+  org_uuid?: string | null;
   /** IDP username (from `name`, `username`, or `preferred_username` claim). */
   idp_username: string | null;
   /** User's preferred locale (BCP-47, e.g. `it-IT`) — resolved from the
@@ -87,6 +92,8 @@ export interface GatewayConfig {
     roles?: string;
     idp_code?: string;
     idp_org?: string;
+    /** Header name carrying the resolved internal organization UUID (tenant key). */
+    org_uuid?: string;
     idp_username?: string;
     /** Header name for the full resolved AuthUser (GATEWAY-RESOLVED mode) */
     permissions?: string;
