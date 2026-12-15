@@ -23,12 +23,17 @@ type SecuredMetaCarrier = {
     columns?: readonly {
       key: string;
       secured?: boolean;
+      write_only?: boolean;
     }[];
   };
 };
 
 /** Derive the census from served entity metadata — the `secured` class fact
- *  is the single source; entities without secured columns are omitted. */
+ *  is the single source; entities without secured columns are omitted.
+ *  `write_only` columns are EXCLUDED even when secured: a never-readable
+ *  column has no legitimate read/export viewer, so the permission
+ *  vocabulary never offers the leaf — you cannot grant what does not
+ *  exist (writeMode:"only", arch-object-storage lane). */
 export function deriveFieldsecurityDeclaration(
   entityDecls: readonly SecuredMetaCarrier[],
 ): FieldsecurityDeclaration | undefined {
@@ -36,7 +41,7 @@ export function deriveFieldsecurityDeclaration(
     .map((decl) => ({
       entity: decl.entityName,
       secured_columns: (decl.meta?.columns ?? [])
-        .filter((col) => col.secured === true)
+        .filter((col) => col.secured === true && col.write_only !== true)
         .map((col) => col.key),
     }))
     .filter((entry) => entry.secured_columns.length > 0);
