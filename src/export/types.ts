@@ -34,6 +34,16 @@ export interface ExportConfig {
   fieldMapping: ExportFieldMapping;
   metadata: ExportMetadata;
   data: AsyncIterable<Record<string, unknown>> | Array<Record<string, unknown>>;
+  /** Columns appended AFTER the template layout, in order — the engine's
+   *  generic dynamic-column mechanism (FLE secured export appendix is the
+   *  caller-visible use). Each entry is a fieldMapping key: the column gets
+   *  the next free position right of the template's rightmost tag, the
+   *  header resolves through the usual `col_<key>` translation contract,
+   *  and the value formatting follows `metadata.fields` exactly like a
+   *  template column. Templates must NEVER carry `{#<appendix field>}`
+   *  tags — a collision is an explicit construction error, not a silent
+   *  duplication. */
+  appendix_columns?: string[];
 }
 
 export interface ExportOutputPaths {

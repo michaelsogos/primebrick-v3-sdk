@@ -147634,7 +147634,8 @@
 						{
 							"fileName": "primebrick-v3-sdk/src/service/fieldsecurity-declaration.ts",
 							"line": 14,
-							"character": 2
+							"character": 2,
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/fieldsecurity-declaration.ts#L14"
 						}
 					],
 					"type": {
@@ -147658,7 +147659,8 @@
 											{
 												"fileName": "primebrick-v3-sdk/src/service/fieldsecurity-declaration.ts",
 												"line": 15,
-												"character": 4
+												"character": 4,
+												"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/fieldsecurity-declaration.ts#L15"
 											}
 										],
 										"type": {
@@ -147676,7 +147678,8 @@
 											{
 												"fileName": "primebrick-v3-sdk/src/service/fieldsecurity-declaration.ts",
 												"line": 16,
-												"character": 4
+												"character": 4,
+												"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/fieldsecurity-declaration.ts#L16"
 											}
 										],
 										"type": {
@@ -147714,7 +147717,8 @@
 				{
 					"fileName": "primebrick-v3-sdk/src/service/fieldsecurity-declaration.ts",
 					"line": 13,
-					"character": 17
+					"character": 17,
+					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/fieldsecurity-declaration.ts#L13"
 				}
 			]
 		},
@@ -147728,7 +147732,8 @@
 				{
 					"fileName": "primebrick-v3-sdk/src/service/fieldsecurity-declaration.ts",
 					"line": 32,
-					"character": 16
+					"character": 16,
+					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/fieldsecurity-declaration.ts#L32"
 				}
 			],
 			"signatures": [
@@ -147758,7 +147763,8 @@
 						{
 							"fileName": "primebrick-v3-sdk/src/service/fieldsecurity-declaration.ts",
 							"line": 32,
-							"character": 16
+							"character": 16,
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/fieldsecurity-declaration.ts#L32"
 						}
 					],
 					"parameters": [
@@ -147815,7 +147821,8 @@
 				{
 					"fileName": "primebrick-v3-sdk/src/service/fieldsecurity-declaration.ts",
 					"line": 49,
-					"character": 16
+					"character": 16,
+					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/fieldsecurity-declaration.ts#L49"
 				}
 			],
 			"signatures": [
@@ -147845,7 +147852,8 @@
 						{
 							"fileName": "primebrick-v3-sdk/src/service/fieldsecurity-declaration.ts",
 							"line": 49,
-							"character": 16
+							"character": 16,
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/fieldsecurity-declaration.ts#L49"
 						}
 					],
 					"parameters": [
@@ -147898,7 +147906,8 @@
 				{
 					"fileName": "primebrick-v3-sdk/src/service/fieldsecurity-declaration.ts",
 					"line": 100,
-					"character": 16
+					"character": 16,
+					"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/fieldsecurity-declaration.ts#L100"
 				}
 			],
 			"signatures": [
@@ -147920,7 +147929,8 @@
 						{
 							"fileName": "primebrick-v3-sdk/src/service/fieldsecurity-declaration.ts",
 							"line": 100,
-							"character": 16
+							"character": 16,
+							"url": "https://github.com/michaelsogos/primebrick-v3-sdk/blob/main/src/service/fieldsecurity-declaration.ts#L100"
 						}
 					],
 					"parameters": [

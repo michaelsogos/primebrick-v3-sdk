@@ -148,6 +148,14 @@ export async function streamEntityExport(
     plural: cap(dict[`${ens}.entities.${entityName}.plural`] ?? `${humanize(entityName)}s`),
   };
 
+  // FLE export appendix (piece 8.5 ratified): the secured columns in the
+  // candidate set — the router already filtered them per-viewer through the
+  // `.export` leaf, so every secured key here IS grant-passed — render as
+  // dynamic positions after the template layout. Census-derived by
+  // construction: nobody hand-declares candidates anywhere, exactly like no
+  // one declares them for the ELT read channel — the permission decides.
+  const appendixColumns = cols.filter((c) => c.secured === true).map((c) => c.key);
+
   const config: ExportConfig = {
     locale,
     defaultTimezone: query.timezone || "Europe/Rome",
@@ -156,6 +164,7 @@ export async function streamEntityExport(
     fieldMapping,
     metadata: { fields },
     data: stream(query),
+    ...(appendixColumns.length > 0 ? { appendix_columns: appendixColumns } : {}),
   };
 
   const templatePath =

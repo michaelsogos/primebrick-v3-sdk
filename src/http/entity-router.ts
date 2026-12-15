@@ -539,6 +539,39 @@ function stripSecuredForUser(
 }
 
 /**
+ * FLE wire guard for the audit surface (piece 8 doctrine extended to the
+ * version-history read chain) — same rules as `stripSecuredForUser`,
+ * delta-aware: the fact-of-change KEY survives (the viewer sees WHICH
+ * secured field changed) while every value companion collapses to an empty
+ * change object — never null, never a sentinel, and never ciphertext (the
+ * service edge has already opened or erased-collapsed it upstream). Same
+ * anti-passpartout rule: the bare `*` never honors the fieldsecurity
+ * namespace.
+ */
+function stripSecuredAuditDeltasForUser(
+  entries: Array<{ delta?: Record<string, unknown> }>,
+  meta: { columns?: Array<{ key: string; secured?: boolean }> } | undefined,
+  entityName: string,
+  user: AuthUser | undefined,
+): void {
+  const secured = (meta?.columns ?? []).filter((c) => c.secured === true);
+  if (secured.length === 0 || entries.length === 0) return;
+  const raw = user?.permissions ?? new Set<string>();
+  const perms = new Set<string>([...raw].filter((p) => p !== "*"));
+  const denied = secured
+    .map((c) => ({ key: c.key, perm: `fieldsecurity.${entityName}.${c.key}.read` }))
+    .filter((x) => !isPermissionGranted(perms, x.perm));
+  if (denied.length === 0) return;
+  for (const entry of entries) {
+    const delta = entry?.delta;
+    if (!delta || typeof delta !== "object") continue;
+    for (const d of denied) {
+      if (d.key in delta) delta[d.key] = {};
+    }
+  }
+}
+
+/**
  * Effective permissions for an op — the single source for BOTH route
  * registration (`push`/`specOpsFor`) and `meta.actions` derivation.
  *
@@ -792,11 +825,17 @@ export function makeEntityRouter<TEntity = unknown>(
       // in get/list): the export shape itself excludes them.
       const rawPerms = ctx.user?.permissions ?? new Set<string>();
       const perms = new Set<string>([...rawPerms].filter((pp) => pp !== "*"));
+      // piece 8.5 verbatim: the leaf is `fieldsecurity.{entity}.{col}.export`
+      // — DATA ACCESS in the export channel, orthogonal to `.read` (the
+      // display channel). Neither implies the other: read-only viewers never
+      // exfiltrate, export-only viewers (unusual but legal) extract without
+      // display. The entity-level ACTION permission (`{entity}.export`)
+      // was already evaluated by runGuard above.
       const exportMeta = {
         ...config.meta!,
         columns: (config.meta!.columns ?? []).filter((c) => {
           if (c.secured !== true) return true;
-          return isPermissionGranted(perms, `fieldsecurity.${config.entityName}.${c.key}.read`);
+          return isPermissionGranted(perms, `fieldsecurity.${config.entityName}.${c.key}.export`);
         }),
       };
       await streamEntityExport(
@@ -1032,7 +1071,11 @@ export function makeEntityRouter<TEntity = unknown>(
             page: Math.max(1, Number(parsed.page) || 1),
             limit: Math.min(50, Math.max(1, Number(parsed.limit) || 50)),
           };
-      return service.audit(uuid, q.page, q.limit);
+      const result = (await service.audit(uuid, q.page, q.limit)) as {
+        data?: Array<{ delta?: Record<string, unknown> }>;
+      };
+      stripSecuredAuditDeltasForUser(result.data ?? [], config.meta, config.entityName, ctx.user);
+      return result;
     },
   });
 

@@ -92,6 +92,77 @@ function resolveTranslation(
 }
 
 /**
+ * Appendix column mechanics (generic dynamic-column contract — see
+ * `ExportConfig.appendix_columns`): every appendix field takes the next
+ * free position right of the template's rightmost `{#tag}` column, in
+ * declaration order. A template tag naming an appendix field is a
+ * construction error — the column would double-render (once positional,
+ * once dynamic), so it fails loudly instead of shipping a corrupt layout.
+ * Mutates `colMapping`; returns the assigned positions in appendix order.
+ */
+function applyAppendixColumns(
+  colMapping: Record<number, string>,
+  appendixColumns: string[] | undefined
+): number[] {
+  if (!appendixColumns || appendixColumns.length === 0) return [];
+  const templateFields = new Set(Object.values(colMapping));
+  for (const field of appendixColumns) {
+    if (templateFields.has(field)) {
+      throw new Error(
+        `Invalid template: appendix column "${field}" must never appear as a {#${field}} template tag — appendix columns render dynamically after the template layout`
+      );
+    }
+  }
+  const positions = Object.keys(colMapping).map(Number);
+  const maxCol = positions.length > 0 ? Math.max(...positions) : 0;
+  return appendixColumns.map((field, i) => {
+    const pos = maxCol + 1 + i;
+    colMapping[pos] = field;
+    return pos;
+  });
+}
+
+/** Minimal HTML entity escaping for engine-generated appendix markup —
+ *  values are user data landing in a document, never raw interpolation. */
+function escapeHtmlEntities(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+/**
+ * HTML appendix injection — the hand-authored template is a fixed document
+ * table with no dynamic-column mechanism, so appendix columns render as a
+ * supplementary table appended at the end of the document body. The table
+ * reuses the template's global `table`/`thead`/`tbody` styles by
+ * construction. Values come from the already-formatted record projection.
+ */
+function injectHtmlAppendix(
+  html: string,
+  appendixColumns: string[],
+  dataRecords: Array<Record<string, unknown>>,
+  translations: Record<string, string>
+): string {
+  const headerCells = appendixColumns
+    .map((field) => `<th>${escapeHtmlEntities(translations[`col_${field}`] ?? field)}</th>`)
+    .join('');
+  const bodyRows = dataRecords
+    .map(
+      (record) =>
+        `<tr>${appendixColumns.map((field) => `<td>${escapeHtmlEntities(record[field])}</td>`).join('')}</tr>`
+    )
+    .join('');
+  const appendix = `<table><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+  const bodyClose = html.toLowerCase().lastIndexOf('</body>');
+  if (bodyClose === -1) return html + appendix;
+  return html.slice(0, bodyClose) + appendix + html.slice(bodyClose);
+}
+
+/**
  * Convert row array to CSV format (RFC 4180)
  * @param arr - Row values array
  * @returns CSV formatted string
@@ -355,6 +426,7 @@ async function generateHtmlExport(
     fieldMapping,
     metadata,
     data,
+    appendix_columns,
   } = config;
 
   // Load base translations from i18n file and merge with user translations
@@ -450,8 +522,15 @@ async function generateHtmlExport(
   // Generate HTML
   const html = template(context);
 
+  // Appendix columns — the hand-authored document template carries no
+  // dynamic-column mechanism, so they render as a supplementary table at
+  // the end of the document body (same column-presence contract).
+  const finalHtml = appendix_columns && appendix_columns.length > 0
+    ? injectHtmlAppendix(html, appendix_columns, dataRecords, translations)
+    : html;
+
   // Write to output stream
-  outputStream.write(html);
+  outputStream.write(finalHtml);
   outputStream.end();
 }
 
@@ -476,6 +555,7 @@ export async function exportDataWithTemplateToStream(
     fieldMapping,
     metadata,
     data,
+    appendix_columns,
   } = config;
 
   // Load base translations from i18n file and merge with user translations
@@ -633,6 +713,18 @@ export async function exportDataWithTemplateToStream(
 
     if (dataStartRow === -1) {
       throw new Error('Invalid template: no vertical loop tag {#field} found');
+    }
+
+    // Appendix columns — dynamic positions right of the template layout;
+    // the data loop iterates colMapping generically, so extending it here
+    // is the whole value mechanism. Headers land in the row immediately
+    // above the data start row, same position contract as template columns.
+    const appendixPositions = applyAppendixColumns(colMapping, appendix_columns);
+    if (appendixPositions.length > 0) {
+      const headerRowObj = sheet.getRow(dataStartRow - 1);
+      for (const pos of appendixPositions) {
+        headerRowObj.getCell(pos).value = resolveTranslation(`col_${colMapping[pos]}`, fieldMapping, translations);
+      }
     }
 
     // Build column definitions for table if table exists
@@ -819,6 +911,16 @@ export async function exportDataWithTemplateToStream(
 
     if (dataStartRow === -1) {
       throw new Error('Invalid template: no vertical loop tag {#field} found');
+    }
+
+    // Appendix columns — same dynamic-position contract as xlsx; headers
+    // ride the static row immediately above the data start row.
+    const appendixPositions = applyAppendixColumns(colMapping, appendix_columns);
+    if (appendixPositions.length > 0) {
+      const headerRowValues = staticRows[dataStartRow - 1] ?? [];
+      for (const pos of appendixPositions) {
+        headerRowValues[pos] = resolveTranslation(`col_${colMapping[pos]}`, fieldMapping, translations);
+      }
     }
 
     // Write static rows to CSV
