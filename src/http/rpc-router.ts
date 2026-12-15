@@ -54,7 +54,7 @@ import { logger } from "../lifecycle/logger.js";
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export type RpcAuthKind = "user" | "api_key" | "public";
-export type RpcMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+export type RpcMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
 
 /**
  * Extraction context handed to the traffic `user_key` extractor.
