@@ -44,6 +44,8 @@
  */
 
 import { extJsonStringify } from "../json/ext-json.js";
+import type { AuthUser } from "../auth/types.js";
+import { isPermissionGranted } from "../auth/permissions.js";
 import { STANDARD_OPS, validateActionChrome, resolveDisplayTemplate, type ActionColor, type ActionVariant, type EntityMeta } from "@primebrick/core";
 import {
   streamEntityExport,
@@ -501,6 +503,41 @@ const BULK_PARENT: Partial<Record<EntityAction, EntityAction>> = {
   bulkUpdate: "update",
 };
 
+
+/**
+ * FLE wire guard (piece 8 ratified) — the ONE stripping point for secured
+ * columns at the owner-service wire boundary. The guard knows nothing about
+ * crypto: rows arrive already hydrated (post-decrypt, piece 5) and it only
+ * evaluates presence/absence of the `fieldsecurity.{entity}.{column}.read`
+ * grant. Grant absent → the property is REMOVED (never null, never sentinel —
+ * the NO-PROP wire contract). `isAdmin` is deliberately never consulted:
+ * admin is not passpartout on the fieldsecurity namespace — bootstrap is an
+ * explicit, audited grant (piece 8.4).
+ */
+function stripSecuredForUser(
+  rows: Array<Record<string, unknown>>,
+  meta: { columns?: Array<{ key: string; secured?: boolean }> } | undefined,
+  entityName: string,
+  user: AuthUser | undefined,
+): void {
+  const secured = (meta?.columns ?? []).filter((c) => c.secured === true);
+  if (secured.length === 0 || rows.length === 0) return;
+  // piece 8.3: the bare `*` super-wildcard and the is_admin bypass NEVER
+  // honor the fieldsecurity namespace — only explicit in-branch grants count
+  // (`fieldsecurity.customer.*` / `fieldsecurity.*` are explicit in-branch).
+  const raw = user?.permissions ?? new Set<string>();
+  const perms = new Set<string>([...raw].filter((p) => p !== "*"));
+  const denied = secured
+    .map((c) => ({ key: c.key, perm: `fieldsecurity.${entityName}.${c.key}.read` }))
+    .filter((x) => !isPermissionGranted(perms, x.perm));
+  if (denied.length === 0) return;
+  for (const row of rows) {
+    for (const d of denied) {
+      if (d.key in row) delete row[d.key];
+    }
+  }
+}
+
 /**
  * Effective permissions for an op — the single source for BOTH route
  * registration (`push`/`specOpsFor`) and `meta.actions` derivation.
@@ -726,7 +763,14 @@ export function makeEntityRouter<TEntity = unknown>(
       const q = config.schemas?.listQuery
         ? runValidator(config.schemas.listQuery, parsed)
         : parsed;
-      return service.list(q);
+      const result = (await service.list(q)) as { rows?: unknown[] };
+      stripSecuredForUser(
+        (result.rows ?? []) as unknown as Array<Record<string, unknown>>,
+        config.meta,
+        config.entityName,
+        ctx.user,
+      );
+      return result;
     },
   });
 
@@ -742,10 +786,23 @@ export function makeEntityRouter<TEntity = unknown>(
       if (q.file_type !== "csv" && q.file_type !== "xlsx" && q.file_type !== "html") {
         throw new ValidationError("Query param 'file_type' must be csv|xlsx|html");
       }
+      // piece 8.5 export guard: secured columns the caller is not granted
+      // for are absent ENTIRELY — never a header, never a cell, never a
+      // ciphertext leak. Column-level contract (unlike row-level stripping
+      // in get/list): the export shape itself excludes them.
+      const rawPerms = ctx.user?.permissions ?? new Set<string>();
+      const perms = new Set<string>([...rawPerms].filter((pp) => pp !== "*"));
+      const exportMeta = {
+        ...config.meta!,
+        columns: (config.meta!.columns ?? []).filter((c) => {
+          if (c.secured !== true) return true;
+          return isPermissionGranted(perms, `fieldsecurity.${config.entityName}.${c.key}.read`);
+        }),
+      };
       await streamEntityExport(
         {
           entityName: config.entityName,
-          meta: config.meta!,
+          meta: exportMeta as typeof config.meta & object,
           stream: (qq) => service.stream(qq),
           export: config.export,
         },
@@ -900,7 +957,11 @@ export function makeEntityRouter<TEntity = unknown>(
   push("get", {
     method: "GET",
     path: `${base}/:uuid`,
-    handler: async (ctx) => service.get(requireUuidParam(ctx)),
+    handler: async (ctx) => {
+      const row = await service.get(requireUuidParam(ctx));
+      stripSecuredForUser([row as unknown as Record<string, unknown>], config.meta, config.entityName, ctx.user);
+      return row;
+    },
   });
 
   push("update", {
