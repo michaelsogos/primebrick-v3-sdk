@@ -44,6 +44,7 @@ import {
 } from "./rpc-router.js";
 import { validateActionChrome, resolveDisplayTemplate, type BulkCustomAction, type RowCustomAction } from "@primebrick/core";
 import { builtinEntityDecls, builtinRpcRoutes } from "./builtin-entities.js";
+import { deriveFieldsecurityDeclaration, type FieldsecurityDeclaration } from "../service/fieldsecurity-declaration.js";
 
 /** Entity declaration for `makeServiceRoutes`. `spec` only shapes the
  *  generated OpenAPI block — the router ignores it. Operation set is
@@ -70,6 +71,9 @@ export interface EntityRouteDecl<TEntity = unknown> extends EntityRouterConfig<T
 export type ServiceRoutesHandler = RouteHandler & {
   readonly spec: Record<string, unknown>;
   readonly entityDecls: EntityRouteDecl[];
+  /** Secured-column census derived from the same entity declarations —
+   *  fed into `endpoints.fieldsecurity` on service.register. */
+  readonly fieldsecurity?: FieldsecurityDeclaration;
 };
 
 export interface ServiceRoutesInput {
@@ -334,5 +338,9 @@ export function makeServiceRoutes(input: ServiceRoutesInput): ServiceRoutesHandl
   });
   handlers.push(makeOpenApiHandler(spec));
 
-  return Object.assign(composeRouteHandlers(...handlers), { spec, entityDecls });
+  return Object.assign(composeRouteHandlers(...handlers), {
+    spec,
+    entityDecls,
+    ...(deriveFieldsecurityDeclaration(entityDecls) ? { fieldsecurity: deriveFieldsecurityDeclaration(entityDecls) } : {}),
+  });
 }

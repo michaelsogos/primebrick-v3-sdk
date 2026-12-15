@@ -65,6 +65,7 @@ import { mergeBuiltinNav, builtinNavContributions } from "../http/builtin-entiti
 import { deriveEntityNav } from "../http/derive-entity-nav.js";
 import { entityEventPayloadSchema } from "../nats/entity-events.js";
 import type { EntityRouteDecl } from "../http/service-routes.js";
+import type { FieldsecurityDeclaration } from "../service/fieldsecurity-declaration.js";
 import { docsPackRouteHandler } from "../docs-pack/serve-docs-pack.js";
 import { docsPackStale, emitServiceDocs } from "../docs-gen/emit.js";
 import {
@@ -686,7 +687,7 @@ export async function createMicroservice(
   const emitFlag = process.argv.includes("--emit-docs");
   const emitCheck = process.argv.includes("--check");
   const branded = options.routeHandler as
-    | (RouteHandler & { entityDecls?: EntityRouteDecl[]; spec?: Record<string, unknown> })
+    | (RouteHandler & { entityDecls?: EntityRouteDecl[]; spec?: Record<string, unknown>; fieldsecurity?: FieldsecurityDeclaration })
     | undefined;
   if (emitFlag || emitCheck || docsPackStale(process.cwd(), docsPackDir)) {
     const emitResult = await emitServiceDocs({
@@ -853,6 +854,13 @@ export async function createMicroservice(
   // from the discovery document — never a hand-maintained map.
   if (branded?.entityDecls?.length) {
     registrarEndpoints.entities = branded.entityDecls.map((d) => d.entityName);
+  }
+
+  // Field-security census — same construction source as endpoints.entities.
+  // Facts only (entity + secured column names); the BE derives the governed
+  // fieldsecurity.{entity}.{column}.{read|export} permission family.
+  if (branded?.fieldsecurity) {
+    registrarEndpoints.fieldsecurity = branded.fieldsecurity;
   }
 
   // Docs pack dir — shared between the registrar (capability) and the

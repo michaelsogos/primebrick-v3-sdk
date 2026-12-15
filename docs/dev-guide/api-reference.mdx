@@ -2290,6 +2290,12 @@ A single validation finding. `path` is the entity field key (or a
 | code | `"required" \| "invalid_type" \| "too_small" \| "too_big" \| "invalid_string" \| "invalid_json" \| "schema_mismatch" \| "not_in_vocab" \| "immutable" \| "write_once" \| "incomplete_pair"` |  |
 | message | `string` |  |
 
+### `FieldsecurityDeclaration`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| entities | `{ entity: string; secured_columns: string[] }[]` |  |
+
 ### `GatewayConfig`
 
 Gateway configuration (GATEWAY mode).
@@ -5146,7 +5152,7 @@ The composed route handler returned by `makeServiceRoutes` — carries
  ownership document `/modules` serves and the FE resolves api bases
  from.
 
-**Type:** `RouteHandler & { spec: Record<string, unknown>; entityDecls: EntityRouteDecl[] }`
+**Type:** `RouteHandler & { spec: Record<string, unknown>; entityDecls: EntityRouteDecl[]; fieldsecurity: FieldsecurityDeclaration }`
 
 ### `SnakeCaseSingular`
 
@@ -7478,6 +7484,15 @@ Group name → participant column keys (members + equality-predicate
 | nav | `ModuleNavDeclaration \| undefined` |  |
 | opts | `DeriveEntityNavOpts` |  |
 
+### `deriveFieldsecurityDeclaration(entityDecls): FieldsecurityDeclaration \| undefined`
+
+Derive the census from served entity metadata — the `secured` class fact
+ is the single source; entities without secured columns are omitted.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| entityDecls | `typeOperator` |  |
+
 ### `deriveMessageKey(partA, partB, generation): Buffer`
 
 | Parameter | Type | Description |
@@ -7982,6 +7997,14 @@ harmless (same trace context).
 | input | `string \| URL \| Request` |  |
 | init | `RequestInit` |  |
 
+### `fieldsecurityPermissionsForDeclaration(decl): string[]`
+
+Derive the exact dynamic permission leaves for a validated census.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| decl | `FieldsecurityDeclaration` |  |
+
 ### `filterNavTree(nodes, isLeafVisible): { visible: ModuleNavNode[]; hidden: ModuleNavNode[] }`
 
 Filter the tree by leaf visibility into TWO parallel forests (parent B4):
@@ -8445,6 +8468,18 @@ Type guard — the value is a well-formed v1 field ciphertext.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | value | `unknown` |  |
+
+### `isFieldsecurityPermission(value): boolean`
+
+Dynamic fieldsecurity permission leaf shape —
+`fieldsecurity.{entity}.{column}.{read|export}`.
+
+The family is census-derived at runtime (never enum members): this helper
+is the closed grammar gate used by convention/validation surfaces.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| value | `string` |  |
 
 ### `isIsoDate(v): boolean`
 
@@ -10279,6 +10314,17 @@ Pure process.env — no DB dependency.
 | schema | `EnvSchema` |  |
 
 ### `validateEventsDeclaration(code, decl): string \| null`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| code | `string` |  |
+| decl | `unknown` |  |
+
+### `validateFieldsecurityDeclaration(code, decl): string \| null`
+
+Validate an `endpoints.fieldsecurity` declaration — returns an error
+ string or null. Called at service.register enrollment so malformed census
+ data never reaches service_registry.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|

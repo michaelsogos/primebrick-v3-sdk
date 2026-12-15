@@ -732,3 +732,21 @@ export async function expandPermissions(
 
   return { patterns: Array.from(patterns), isAdmin };
 }
+
+/**
+ * Dynamic fieldsecurity permission leaf shape —
+ * `fieldsecurity.{entity}.{column}.{read|export}`.
+ *
+ * The family is census-derived at runtime (never enum members): this helper
+ * is the closed grammar gate used by convention/validation surfaces.
+ */
+export function isFieldsecurityPermission(value: string): boolean {
+  const parts = value.split(".");
+  if (parts.length !== 4) return false;
+  const [root, entity, column, axis] = parts;
+  const apiName = /^[a-z][a-z0-9_]*$/;
+  return root === "fieldsecurity"
+    && apiName.test(entity)
+    && apiName.test(column)
+    && (axis === "read" || axis === "export");
+}

@@ -154,6 +154,28 @@ import { validateNavDeclaration } from "@primebrick/sdk";
 expect(validateNavDeclaration("crm", CRM_NAV, "crm")).toBeNull();
 ```
 
+## Field-security census — validated at enrollment
+
+When `makeServiceRoutes` serves entity metadata whose columns carry the
+derived `secured` class fact, the same branded handler also carries a
+`fieldsecurity` census. `createMicroservice` publishes it as
+`endpoints.fieldsecurity` in `service.register`:
+
+```json
+{
+  "entities": [
+    { "entity": "customer", "secured_columns": ["email", "tax_code"] }
+  ]
+}
+```
+
+The declaration is facts-only: entity names plus secured column keys, derived
+from the same entity declarations that produce the routes — never a
+hand-maintained permission list. The BE validates it at enrollment with
+`validateFieldsecurityDeclaration` and derives the governed dynamic RBAC
+leaves `fieldsecurity.{entity}.{column}.{read|export}` from the registered
+inventory.
+
 ## Health checks
 
 The `healthCheckFn` (third constructor argument) is called on each heartbeat to

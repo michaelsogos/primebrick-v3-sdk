@@ -88,6 +88,12 @@ export {
 export { validateEventsDeclaration } from "./service/events-declaration.js";
 export { validateCallablesDeclaration } from "./service/callables-declaration.js";
 export { validateEntitiesDeclaration } from "./service/entities-declaration.js";
+export {
+  deriveFieldsecurityDeclaration,
+  fieldsecurityPermissionsForDeclaration,
+  validateFieldsecurityDeclaration,
+  type FieldsecurityDeclaration,
+} from "./service/fieldsecurity-declaration.js";
 export type { CallableDecl } from "./service/callables-declaration.js";
 export {
   DOCS_PACK_CAPABILITY,
