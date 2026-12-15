@@ -611,4 +611,5 @@ export { InternalKmsProvider, FleCustodyUnsealedError } from "./kms/internal-kms
 export type { MeshRootStore } from "./kms/internal-kms-provider.js";
 export { RedisMeshRootStore, KMS_MESH_RENDEZVOUS_KEY } from "./kms/redis-mesh-root-store.js";
 export { MeshDekCustody, FleKeyDestroyedError } from "./kms/dek-custody.js";
+export { syncMeshFromInfra, anchorExistsPg, type MeshSyncPorts, type MeshSyncOutcome } from "./kms/mesh-client-sync.js";
 export { parseWrappedBlob, buildWrappedBlob, WrappedBlobFormatError } from "./kms/mesh-blob-format.js";

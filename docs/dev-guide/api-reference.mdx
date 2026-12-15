@@ -2586,6 +2586,22 @@ The mesh root contract the provider consumes — a local RAM view of the
  and the custody seal state. Sync because the mesh is memory-resident by
  design (piece 1: steady-state custody is local, never a network op).
 
+### `MeshSyncOutcome`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| action | `"adopted" \| "mesh-empty"` |  |
+| generation | `number \| null` |  |
+| anchor_sealed | `boolean` |  |
+
+### `MeshSyncPorts`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| redisGet | `(key: string) => Promise<string \| null>` | Redis GET on the rendezvous key — null when absent. |
+| anchorExists | `() => Promise<boolean>` | PG-metadata probe: true when the anchor row exists (ceremony committed).
+ Metadata-only — the query is an existence check, never key material. |
+
 ### `MessageEnvelope`
 
 | Field | Type | Description |
@@ -6782,6 +6798,15 @@ own namespace plus the CORE vocabularies (`app`, `system`).
 |-----------|------|-------------|
 | moduleCode | `string` |  |
 
+### `anchorExistsPg(execute): Promise<boolean>`
+
+Canonical PG-metadata anchor probe — existence only, never key material.
+ Wired by the consumer with its own dal pool executor.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| execute | `(sql: string, params: unknown[]) => Promise<{ rows: unknown[] }>` |  |
+
 ### `apiKeyCacheKey(hash): string`
 
 | Parameter | Type | Description |
@@ -10075,6 +10100,16 @@ Example:
     return &#123; redis_url: cfg.redis_url &#125;;
   &#125;); |
 | verify | `NatsRouteVerify` |  |
+
+### `syncMeshFromInfra(store, ports): Promise<MeshSyncOutcome>`
+
+Boot/hint sync — pull the mesh rendezvous into the RAM store and pin the
+ custody-seal fact. Idempotent and monotonic: safe on every hint event.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| store | `RedisMeshRootStore` |  |
+| ports | `MeshSyncPorts` |  |
 
 ### `systemAuthUser(initiator): AuthUser`
 
