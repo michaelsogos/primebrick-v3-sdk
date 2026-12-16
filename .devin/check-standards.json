@@ -18,7 +18,8 @@
         "secrets/secret-vault.ts",
         "crypto/crypto-keys.ts",
         "kms/dek-custody.ts",
-        "kms/mesh-client-sync.ts"
+        "kms/mesh-client-sync.ts",
+        "vault/vault-secrets.ts"
       ]
     },
     "ext-json": {
