@@ -25,18 +25,14 @@
  */
 
 import { randomBytes } from "node:crypto";
-import type { FieldKeyCustodyPort } from "@primebrick/dal-pg";
+import { FleKeyDestroyedError, type FieldKeyCustodyPort } from "@primebrick/dal-pg";
 import { InternalKmsProvider } from "./internal-kms-provider.js";
 
 /** The subject's key was crypto-shredded — terminal evidence state, never
- *  a silent re-mint. Codified for the RFC7807 surface. */
-export class FleKeyDestroyedError extends Error {
-  readonly code = "FLE_KEY_DESTROYED";
-  constructor(message: string) {
-    super(message);
-    this.name = "FleKeyDestroyedError";
-  }
-}
+ *  a silent re-mint. The class is owned by the dal custody-port contract
+ *  (the port owner defines destruction semantics); re-exported here so
+ *  existing consumers keep one import surface. */
+export { FleKeyDestroyedError };
 
 const IDENTIFIER_RE = /^[a-z_][a-z0-9_]*$/;
 
