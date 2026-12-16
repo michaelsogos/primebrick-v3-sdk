@@ -105,6 +105,8 @@ export const Permission = {
   CUSTOMER_RESTORE_BULK: "customer.restore.bulk",
   CUSTOMER_DUPLICATE_SINGLE: "customer.duplicate.single",
   CUSTOMER_DUPLICATE_BULK: "customer.duplicate.bulk",
+  CUSTOMER_ANONYMIZE_SINGLE: "customer.anonymize.single",
+  CUSTOMER_PURGE_SINGLE: "customer.purge.single",
 
   // --- crm.customer_type (dictionary) ---
   CRM_CUSTOMER_TYPE_READ_ALL: "crm.customer_type.read.all",
