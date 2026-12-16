@@ -786,8 +786,6 @@ export async function exportDataWithTemplateToStream(
         rowData[index] = value !== undefined && value !== null ? value : '';
       });
 
-      logger.info('Row data:', { tags: ["export"], error: rowData });
-      
       let newRow;
       if (firstRecord) {
         // Modify the template row in place for the first record
