@@ -487,9 +487,49 @@ export async function ensureEntityEventsStream(): Promise<void> {
  * with a settable `eventPort`.
  */
 export async function wireEntityEventEmission(
-  dal: { eventPort?: EntityEventPort },
+  dal: {
+    eventPort?: EntityEventPort;
+    /** Structural port optionally exposed by dal-pg's `Dal` — the RAM query
+     *  index coherence handler (piece 6.9). The dependency direction is
+     *  dal → sdk: this contract is structural, never an import. */
+    ramIndexEventHandler?: (event: {
+      entity: string;
+      uuid: string;
+      action: string;
+      version?: bigint;
+    }) => Promise<void>;
+  },
   serviceCode: string,
 ): Promise<void> {
   await ensureEntityEventsStream();
   dal.eventPort = makeNatsEntityEventPort(serviceCode);
+
+  // RAM query index cross-instance coherence (piece 6.9 ratified): every
+  // replica aligns its volatile index from the entity events of its OWN
+  // service. Broadcast WITHOUT queue group — every instance must receive
+  // each event (the NatsClient doc sanctions exactly this class: lifecycle
+  // events, cache invalidation). Ciphertext-clean events carry no plaintext
+  // (piece 4.8): the handler refetches + re-opens inside its own trust
+  // domain, version-stamped so out-of-order replays discard themselves.
+  // Local writes never wait on this — the write-through updates the local
+  // index synchronously in the same operation.
+  if (typeof dal.ramIndexEventHandler === "function") {
+    const handler = dal.ramIndexEventHandler;
+    await NatsClient.subscribe<EntityEvent>(`events.${serviceCode}.>`, async (event) => {
+      try {
+        const envelope = event?.event;
+        if (!envelope?.entity || !envelope.uuid || !envelope.action) return;
+        await handler({
+          entity: envelope.entity,
+          uuid: envelope.uuid,
+          action: envelope.action,
+          version: envelope.version,
+        });
+      } catch {
+        // coherence is best-effort across instances — a failed alignment
+        // never breaks the consumer loop; the next event re-aligns, and
+        // cold indexes self-heal at warm by construction
+      }
+    });
+  }
 }

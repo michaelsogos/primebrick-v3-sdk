@@ -1881,6 +1881,16 @@ unavailable for everyone (route missing or product-disabled).
  e.g. soft-delete-as-disable → "disattivare" + reversible note. |
 | busy_key | `string` | In-flight confirm-button label override (default `app.common.
  {deleting,restoring}`) — e.g. "Disattivazione…" while disabling. |
+| result_sheet | `string` | Display-once result channel (recovery-codes pattern) — the op's
+ success response is a one-time reveal (credential secrets, KMS
+ passphrases). Names a remote sheet declared in the owning module's
+ `nav.sheets[]` (`<module>.<name>`): after a successful dispatch the
+ host opens it passing the response verbatim as sheet props — the
+ reveal never renders anywhere else. Rides the action because the
+ reveal is a property of the op's RESPONSE, never of the surface
+ that triggered it — every surface consumes the same contract with
+ zero per-page wiring. Source: `entity_op.result_sheet` on the
+ backing RPC route. |
 
 ### `EntityActionEndpoint`
 
@@ -1920,6 +1930,13 @@ Backing route of an `EntityAction` — emitted by the BE route scan.
 | confirm_key | `string` | Confirm-dialog message template override (`{entity}`/`{name}` single,
  `{count}`/`{entity}` bulk) — see `EntityAction.confirm_key`. |
 | busy_key | `string` | In-flight confirm-button label override — see `EntityAction.busy_key`. |
+| result_sheet | `string` | Display-once result channel — the op's success response is a
+ one-time reveal (recovery-codes pattern: credential secrets, KMS
+ passphrases). Names a remote sheet declared in the owning module's
+ `nav.sheets[]` (`<module>.<name>`): after a successful dispatch the
+ host opens it passing the response verbatim as sheet props — the
+ sheet content is the ONLY surface the reveal ever renders on.
+ Merged from `entity_op.result_sheet` — never authored by hand. |
 
 ### `EntityCaps`
 
@@ -2208,6 +2225,15 @@ Minimum evaluated shape — matches `EntityRouteDecl`/`EntityRouterConfig`.
 | fieldMapping | `ExportFieldMapping` |  |
 | metadata | `ExportMetadata` |  |
 | data | `Record<string, unknown>[] \| AsyncIterable<Record<string, unknown>, any, any>` |  |
+| appendix_columns | `string[]` | Columns appended AFTER the template layout, in order — the engine's
+ generic dynamic-column mechanism (FLE secured export appendix is the
+ caller-visible use). Each entry is a fieldMapping key: the column gets
+ the next free position right of the template's rightmost tag, the
+ header resolves through the usual `col_<key>` translation contract,
+ and the value formatting follows `metadata.fields` exactly like a
+ template column. Templates must NEVER carry `{#<appendix field>}`
+ tags — a collision is an explicit construction error, not a silent
+ duplication. |
 
 ### `ExportFieldMapping`
 
@@ -3328,7 +3354,7 @@ the BE via `auth.mfa.consume`. Missing/invalid → 403 with
 this route in the service's auto-generated `/api/v1/openapi.json`.
 Routes without it are still documented (path+method+security derived),
 but `summary`/`description`/schemas make them first-class. |
-| entity_op | `{ entity: string; op: string; cta: EntityOpCta; crud_action: string }` | Entity-op binding — declares this route as a custom entity action.
+| entity_op | `{ entity: string; op: string; cta: EntityOpCta; crud_action: string; result_sheet: string }` | Entity-op binding — declares this route as a custom entity action.
 `makeServiceRoutes` emits `op` into `<entity>`'s `meta.actions` with
 this route's `method`/`path` as the declared endpoint, so consumers
 dispatch writes on the endpoint contract (row/bulk custom CTAs).
@@ -3341,7 +3367,17 @@ standard action entry keeps its CTA position/gating but dispatches to
 this endpoint, inheriting `cta` chrome (translation_key→label_key,
 icon, color). No custom action is synthesized. The companion
 entity-route for that op MUST be disabled explicitly in the entity
-router config — overrides are deliberate, never implicit. |
+router config — overrides are deliberate, never implicit.
+
+`result_sheet` — DISPLAY-ONCE RESULT CHANNEL (recovery-codes
+pattern): the op's success response is a one-time reveal (credential
+secrets, KMS passphrases). Names a remote sheet declared in the
+module's `nav.sheets[]` (`<module>.<name>`). After a successful
+dispatch the host opens that sheet passing the response verbatim as
+sheet props — the reveal never renders anywhere else. The
+declaration rides `meta.actions` (`result_sheet` on the op's entry),
+so every surface — form create flow, row/bulk custom CTAs — consumes
+the same contract with zero per-page wiring. |
 | handler | `(ctx: RpcRouteContext<TBody, TParams>) => Promise<unknown>` | The ONE service call — business logic lives behind it, not here. |
 
 ### `RpcRouteContext`
@@ -4562,7 +4598,24 @@ COLUMN (`MetaColumn.options_source`), never on a form placement:
 the same contract feeds forms, list filters and docs generation.
 Closed union on purpose — an unknown source is a construction error.
 
-**Type:** `"census.emits" \| "census.callables" \| "audit.actors" \| "system.roles" \| "iana.tzones"`
+ENTITY-BACKED CLIENT DICTIONARY shape — `{entity, value_field, label_field?}`:
+the options are the DISTINCT values of `value_field` across the rows of
+the served entity `entity`, resolved CLIENT-side (the complete dict-sized
+vocabulary is fetched once and cached — never server-paged). Distinct
+semantics are intrinsic: a vocabulary of duplicated values is a
+non-information. `label_field` overrides the option label with another
+source-row column; absent, the label IS the value itself (self-describing
+— the truthful presentation of natural-key vocabularies like `dtype`).
+Unlike `type:"ref"` (server-paged, `/list`-filtered — the shape for large
+vocabularies), this shape declares a CLIENT-COMPLETE vocabulary: when the
+column also carries `depends_on.filter_field`, the scoping filter applies
+client-side over the cached rows — zero refetch on pivot change — with
+the same governed cascade semantics (disabled-until-pivot,
+reset-on-pivot-change, auto-select when exactly one scoped option
+survives). First consumer: `ai_cerebellum.dtype` scoped by
+`ai_cerebellum.model_id` over the `ai_model` catalog.
+
+**Type:** `"census.emits" \| "census.callables" \| "audit.actors" \| "system.roles" \| "iana.tzones" \| { entity: string; value_field: string; label_field: string }`
 
 ### `MetaColumnType`
 
@@ -7488,6 +7541,10 @@ Group name → participant column keys (members + equality-predicate
 
 Derive the census from served entity metadata — the `secured` class fact
  is the single source; entities without secured columns are omitted.
+ `write_only` columns are EXCLUDED even when secured: a never-readable
+ column has no legitimate read/export viewer, so the permission
+ vocabulary never offers the leaf — you cannot grant what does not
+ exist (writeMode:"only", arch-object-storage lane).
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -8419,6 +8476,15 @@ Column is visible by default — opt-out (`default_visible: false`)
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | v | `unknown` |  |
+
+### `isEntityBackedOptionsSource(source): source is { entity: string; value_field: string; label_field: string }`
+
+Type guard — the entity-backed client-dictionary member of
+ MetaColumnOptionsSource (object shape vs the string literals).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| source | `MetaColumnOptionsSource \| undefined` |  |
 
 ### `isEntityCached(ctor): boolean`
 
@@ -10517,7 +10583,7 @@ with a settable `eventPort`.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| dal | `{ eventPort: EntityEventPort }` |  |
+| dal | `{ eventPort: EntityEventPort; ramIndexEventHandler: (event: { entity: string; uuid: string; action: string; version: bigint }) => Promise<void> }` |  |
 | serviceCode | `string` |  |
 
 ### `withCache(repo, port, logger): R`
