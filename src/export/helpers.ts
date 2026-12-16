@@ -84,31 +84,50 @@ export function getExcelPercentagePattern(precision: number): string {
 }
 
 /**
- * Apply timezone to a date value
+ * Apply timezone to a date value — wall-clock anchoring, process-tz independent.
+ *
+ * The xlsx serial is tz-naive by format: what the Excel user SEES is the wall
+ * clock encoded in it, and the writer downstream (exceljs) serializes the UTC
+ * wall of whatever Date it receives. This function therefore returns a
+ * UTC-anchored instant whose UTC wall IS the target-zone wall — the only
+ * construction that makes the displayed clock correct on every machine.
+ *
+ * NEVER reparse locale-formatted strings here: `new Date(str)` interprets in
+ * the PROCESS zone, so the old implementation corrupted the instant by
+ * (target-wall reanchored in process-tz) — correct-by-accident on UTC machines,
+ * wrong everywhere else (xlsx-tz lane, 2026-12-16).
+ *
  * @param dateValue - Date value to convert
  * @param timezone - Target timezone (IANA format, e.g., 'Europe/Rome')
  * @param defaultTimezone - Fallback timezone if none provided
- * @returns Date object converted to target timezone
+ * @returns UTC-anchored Date whose UTC wall-clock equals the target-zone wall-clock
  */
 export function applyTimezone(dateValue: Date | string, timezone: string | undefined, defaultTimezone: string): Date {
   const tz = timezone || defaultTimezone;
-  
+
   // Parse the date if it's a string
   const date = typeof dateValue === 'string' ? new Date(dateValue) : dateValue;
-  
-  // Convert to target timezone
-  const options: Intl.DateTimeFormatOptions = {
+
+  // Wall-clock components in the target zone — hourCycle h23 avoids the
+  // midnight-as-24 quirk of some ICU versions.
+  const parts = new Intl.DateTimeFormat('en-US', {
     year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+    hourCycle: 'h23',
     timeZone: tz
-  };
-  
-  const formatted = new Intl.DateTimeFormat('en-US', options).format(date);
-  return new Date(formatted);
+  }).formatToParts(date);
+
+  const part = (type: Intl.DateTimeFormatPartTypes): number =>
+    Number(parts.find((p) => p.type === type)?.value);
+
+  // Rebuild as a UTC-anchored instant: process tz never enters the math.
+  return new Date(
+    Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'))
+  );
 }
 
 /**
