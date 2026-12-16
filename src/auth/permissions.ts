@@ -450,6 +450,43 @@ export const Permission = {
   EMAILSENDER_SEND: "emailsender.send",
   EMAILSENDER_LOG_CREATE_SINGLE: "emailsender.log.create.single",
 
+
+  // --- herald.provider (microservice entity — module-prefixed scope) ---
+  HERALD_PROVIDER_READ_ALL: "herald.provider.read.all",
+  HERALD_PROVIDER_READ_SINGLE: "herald.provider.read.single",
+  HERALD_PROVIDER_READ_AUDIT: "herald.provider.read.audit",
+  HERALD_PROVIDER_EXPORT: "herald.provider.export",
+  HERALD_PROVIDER_CREATE_SINGLE: "herald.provider.create.single",
+  HERALD_PROVIDER_CREATE_BULK: "herald.provider.create.bulk",
+  HERALD_PROVIDER_UPDATE_SINGLE: "herald.provider.update.single",
+  HERALD_PROVIDER_UPDATE_BULK: "herald.provider.update.bulk",
+  HERALD_PROVIDER_DELETE_SINGLE: "herald.provider.delete.single",
+  HERALD_PROVIDER_DELETE_BULK: "herald.provider.delete.bulk",
+  HERALD_PROVIDER_RESTORE_SINGLE: "herald.provider.restore.single",
+  HERALD_PROVIDER_RESTORE_BULK: "herald.provider.restore.bulk",
+  HERALD_PROVIDER_DUPLICATE_SINGLE: "herald.provider.duplicate.single",
+  HERALD_PROVIDER_DUPLICATE_BULK: "herald.provider.duplicate.bulk",
+
+  // --- herald.email_template (microservice entity — module-prefixed scope) ---
+  HERALD_EMAIL_TEMPLATE_READ_ALL: "herald.email_template.read.all",
+  HERALD_EMAIL_TEMPLATE_READ_SINGLE: "herald.email_template.read.single",
+  HERALD_EMAIL_TEMPLATE_READ_AUDIT: "herald.email_template.read.audit",
+  HERALD_EMAIL_TEMPLATE_EXPORT: "herald.email_template.export",
+  HERALD_EMAIL_TEMPLATE_CREATE_SINGLE: "herald.email_template.create.single",
+  HERALD_EMAIL_TEMPLATE_CREATE_BULK: "herald.email_template.create.bulk",
+  HERALD_EMAIL_TEMPLATE_UPDATE_SINGLE: "herald.email_template.update.single",
+  HERALD_EMAIL_TEMPLATE_UPDATE_BULK: "herald.email_template.update.bulk",
+  HERALD_EMAIL_TEMPLATE_DELETE_SINGLE: "herald.email_template.delete.single",
+  HERALD_EMAIL_TEMPLATE_DELETE_BULK: "herald.email_template.delete.bulk",
+  HERALD_EMAIL_TEMPLATE_RESTORE_SINGLE: "herald.email_template.restore.single",
+  HERALD_EMAIL_TEMPLATE_RESTORE_BULK: "herald.email_template.restore.bulk",
+  HERALD_EMAIL_TEMPLATE_DUPLICATE_SINGLE: "herald.email_template.duplicate.single",
+  HERALD_EMAIL_TEMPLATE_DUPLICATE_BULK: "herald.email_template.duplicate.bulk",
+
+  // --- herald action permissions (Category-2 verbs — per-channel send grammar) ---
+  HERALD_SEND_EMAIL: "herald.send.email",
+  HERALD_LOG_CREATE_SINGLE: "herald.log.create.single",
+
   // --- storage action permissions (Category-2 verbs — arch-object-storage T3) ---
   STORAGE_UPLOAD: "storage.upload",
   STORAGE_DOWNLOAD: "storage.download",
