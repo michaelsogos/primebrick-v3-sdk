@@ -177,6 +177,14 @@ export interface EntityActionMeta {
   confirm_key?: string;
   /** In-flight confirm-button label override — see `EntityAction.busy_key`. */
   busy_key?: string;
+  /** Display-once result channel — the op's success response is a
+   *  one-time reveal (recovery-codes pattern: credential secrets, KMS
+   *  passphrases). Names a remote sheet declared in the owning module's
+   *  `nav.sheets[]` (`<module>.<name>`): after a successful dispatch the
+   *  host opens it passing the response verbatim as sheet props — the
+   *  sheet content is the ONLY surface the reveal ever renders on.
+   *  Merged from `entity_op.result_sheet` — never authored by hand. */
+  result_sheet?: string;
 }
 
 /** A custom entity op bound to an RPC route via `RpcRoute.entity_op` —
@@ -197,6 +205,10 @@ export interface EntityCustomOp {
   variant?: ActionVariant;
   confirm_key?: string;
   busy_key?: string;
+  /** Display-once result channel — see `EntityActionMeta.result_sheet`.
+   *  Inherited by the claimed standard action (`crud_action`) or carried
+   *  by the custom op's own entry. */
+  result_sheet?: string;
 }
 
 const SENTINEL_RE = /^_(public|authenticated_user|authenticated_admin)$/;
@@ -628,6 +640,7 @@ function deriveActions(
       if (replacer.color) entry.color = replacer.color;
       if (replacer.confirm_key) entry.confirm_key = replacer.confirm_key;
       if (replacer.busy_key) entry.busy_key = replacer.busy_key;
+      if (replacer.result_sheet) entry.result_sheet = replacer.result_sheet;
       if (replacer.permissions.length) entry.permissions = replacer.permissions.filter((p) => !SENTINEL_RE.test(p));
       // The override's own permissions gate the op even when the standard
       // entity route was disabled — the RPC is now the backing route.
@@ -693,6 +706,7 @@ function deriveActions(
         ...(c.variant ? { variant: c.variant } : {}),
         ...(c.confirm_key ? { confirm_key: c.confirm_key } : {}),
         ...(c.busy_key ? { busy_key: c.busy_key } : {}),
+        ...(c.result_sheet ? { result_sheet: c.result_sheet } : {}),
       };
     });
   return [...standard, ...custom];

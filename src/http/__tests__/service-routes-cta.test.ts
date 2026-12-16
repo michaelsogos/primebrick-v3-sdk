@@ -326,6 +326,57 @@ describe("entity_op → served meta CTA synthesis", () => {
     });
   });
 
+  it("entity_op.result_sheet reaches meta.actions — on the custom op and on the crud_action-claimed standard entry", async () => {
+    const decl = entityDecl();
+    const rpc: RpcRoute[] = [
+      {
+        method: "POST",
+        path: "/api/v1/actions/issue-schedule-secret",
+        entity_op: {
+          entity: "job_schedule",
+          op: "issue",
+          crud_action: "create.single",
+          result_sheet: "job.schedule_secret",
+        },
+        permissions: ["p"],
+        handler: async () => ({}),
+      },
+      {
+        method: "POST",
+        path: "/api/v1/actions/rotate-schedule-secret",
+        entity_op: {
+          entity: "job_schedule",
+          op: "rotate",
+          result_sheet: "job.schedule_secret",
+        },
+        permissions: ["p"],
+        handler: async () => ({}),
+      },
+    ];
+    const h = makeServiceRoutes({
+      schemas: ["test"],
+      info: { title: "T", version: "0.0.0" },
+      entities: [decl],
+      rpc: [rpc],
+    });
+    const meta = await servedMeta(h, "job_schedule");
+    const actions = meta.actions as {
+      op: string;
+      result_sheet?: string;
+      endpoint?: { path: string };
+    }[];
+    // The display-once channel rides the ACTION — the claimed standard
+    // entry (form create flow) and the custom row op alike, so every
+    // surface consumes the same contract with zero per-page wiring.
+    expect(actions.find((a) => a.op === "create.single")).toMatchObject({
+      result_sheet: "job.schedule_secret",
+      endpoint: { path: "/api/v1/actions/issue-schedule-secret" },
+    });
+    expect(actions.find((a) => a.op === "rotate")).toMatchObject({
+      result_sheet: "job.schedule_secret",
+    });
+  });
+
   it("a resolved-pair divergence (crud_action icon + override color) fails at CONSTRUCTION", () => {
     const decl = entityDecl();
     decl.permissions = { ...decl.permissions, delete: ["p"] };

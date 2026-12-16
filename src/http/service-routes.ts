@@ -168,7 +168,7 @@ export function makeServiceRoutes(input: ServiceRoutesInput): ServiceRoutesHandl
     const routes = Array.isArray(entry) ? entry : entry.routes;
     for (const r of routes) {
       if (!r.entity_op) continue;
-      const { entity, op, cta, crud_action } = r.entity_op;
+      const { entity, op, cta, crud_action, result_sheet } = r.entity_op;
       if (!entityDecls.some((d) => d.entityName === entity)) {
         throw new Error(
           `makeServiceRoutes: route ${r.method} ${r.path} declares entity_op ` +
@@ -185,6 +185,7 @@ export function makeServiceRoutes(input: ServiceRoutesInput): ServiceRoutesHandl
       list.push({
         op, method: r.method, path: r.path, permissions: r.permissions ?? [],
         ...(crud_action ? { crud_action } : {}),
+        ...(result_sheet ? { result_sheet } : {}),
         ...(cta?.translation_key ? { label_key: cta.translation_key } : {}),
         ...(cta?.icon ? { icon: cta.icon } : {}),
         ...(cta?.color ? { color: cta.color } : {}),

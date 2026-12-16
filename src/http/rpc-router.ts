@@ -220,8 +220,18 @@ export interface RpcRoute<
    * icon, color). No custom action is synthesized. The companion
    * entity-route for that op MUST be disabled explicitly in the entity
    * router config — overrides are deliberate, never implicit.
+   *
+   * `result_sheet` — DISPLAY-ONCE RESULT CHANNEL (recovery-codes
+   * pattern): the op's success response is a one-time reveal (credential
+   * secrets, KMS passphrases). Names a remote sheet declared in the
+   * module's `nav.sheets[]` (`<module>.<name>`). After a successful
+   * dispatch the host opens that sheet passing the response verbatim as
+   * sheet props — the reveal never renders anywhere else. The
+   * declaration rides `meta.actions` (`result_sheet` on the op's entry),
+   * so every surface — form create flow, row/bulk custom CTAs — consumes
+   * the same contract with zero per-page wiring.
    */
-  entity_op?: { entity: string; op: string; cta?: EntityOpCta; crud_action?: string };
+  entity_op?: { entity: string; op: string; cta?: EntityOpCta; crud_action?: string; result_sheet?: string };
   /** The ONE service call — business logic lives behind it, not here. */
   handler: (ctx: RpcRouteContext<TBody, TParams>) => Promise<unknown>;
 }
