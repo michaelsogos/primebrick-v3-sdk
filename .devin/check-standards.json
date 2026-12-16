@@ -8,7 +8,8 @@
     "raw-query": {
       "allowPaths": [
         "translations/translations-service.ts",
-        "secrets/secret-vault.ts"
+        "secrets/secret-vault.ts",
+        "microservice/vault-boot.ts"
       ]
     },
     "raw-sql": {
@@ -19,7 +20,8 @@
         "crypto/crypto-keys.ts",
         "kms/dek-custody.ts",
         "kms/mesh-client-sync.ts",
-        "vault/vault-secrets.ts"
+        "vault/vault-secrets.ts",
+        "microservice/vault-boot.ts"
       ]
     },
     "ext-json": {

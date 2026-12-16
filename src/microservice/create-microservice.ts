@@ -56,6 +56,7 @@
 
 import { logger } from "../lifecycle/logger.js";
 import { SecretVaultReader, MESSAGE_KEY_MATERIAL_REF, VAULT_SUBJECTS, type SqlPoolPort } from "../secrets/secret-vault.js";
+import { bootVaultSecrets, type VaultSecretDeclaration } from "./vault-boot.js";
 import { MessageKeyProvider, setMessageKeyProvider } from "../nats/message-key-provider.js";
 import type { IncomingMessage, ServerResponse, Server } from "node:http";
 import { existsSync } from "node:fs";
@@ -149,6 +150,13 @@ export interface MicroserviceOptions {
    * silently bifurcates the database.
    */
   schemas: readonly string[];
+  /** Vault secrets the service consumes (arch-vault-kms — custody migration
+   *  M10). Drives just-in-time migration out of the service's own
+   *  config_entries (plaintext is erased after sealing) and fail-closed
+   *  boot enforcement: a missing required secret kills the boot. Services
+   *  read values at runtime via getVaultSecrets().require(key) — never via
+   *  ConfigLoader, never via env. */
+  vaultSecrets?: readonly VaultSecretDeclaration[];
   /** Human-readable name shown in service registry (e.g. "Email Sender"). */
   serviceDisplayName?: string;
   /** Service description for service registry. */
@@ -800,6 +808,20 @@ export async function createMicroservice(
   } catch (error) {
     logger.error("init failed (non-fatal)", { tags: ["core"], error: error });
   }
+
+  // 6c/6d. Mesh sync + VaultSecretLoader (arch-vault-kms binding #8): after
+  // Redis cache init — the mesh rendezvous is Redis, the root is unreachable
+  // before it — and before service wiring. The loader migrates declared
+  // secrets out of config_entries just-in-time, enforces required presence
+  // fail-closed (throwing here propagates to main() → exit 1, the NATS
+  // precedent), and wires the vault.rotated hint for rotation convergence.
+  await bootVaultSecrets({
+    pool: options.dalPool(),
+    ownSchema: schemas[0],
+    serviceName: options.serviceName,
+    secrets: options.vaultSecrets ?? [],
+    nats: NatsClient,
+  });
 
   // 7. ServiceRegistrar — serviceCode/baseUrl/serviceVersion resolved above.
   const healthCheckPort = options.healthCheckPort();
