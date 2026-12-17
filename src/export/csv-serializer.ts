@@ -26,10 +26,22 @@
  */
 
 /** Canonical ISO-UTC instant form: always exactly 3 millis digits, Z suffix.
- *  Naive inputs (no offset in the string) are read as UTC — the platform's
- *  storage zone is UTC by construction. */
+ *  Naive date-time inputs (no offset designator) are read as UTC — the
+ *  platform's storage zone is UTC by construction. JS would otherwise parse
+ *  them as PROCESS-LOCAL (verified empirically 2026-12-17: `new Date(
+ *  '2026-06-15T10:00:00')` under TZ=Europe/Rome yields 08:00Z), smuggling
+ *  process-tz dependence back into the canonical path. Date-only forms need
+ *  no guard: JS already reads them as UTC. */
 export function canonicalIsoUtc(value: Date | string): string | null {
-  const date = value instanceof Date ? value : new Date(value);
+  let date: Date;
+  if (value instanceof Date) {
+    date = value;
+  } else {
+    const trimmed = value.trim();
+    const hasOffset = /([zZ]|[+-]\d{2}:?\d{2})$/.test(trimmed);
+    const hasTime = /[T ]\d{2}/.test(trimmed);
+    date = new Date(hasTime && !hasOffset ? `${trimmed}Z` : trimmed);
+  }
   if (Number.isNaN(date.getTime())) return null;
   return date.toISOString();
 }
@@ -50,6 +62,14 @@ export function serializeCsvValue(value: unknown, hints?: CsvSerializeHints): st
     // Verbatim passthrough on unparseable temporals — never data corruption,
     // never a hidden transformation: the bytes carry what the record carried.
     if (canonical !== null) return canonical;
+    return String(value);
+  }
+
+  if (hints?.type === "dateonly") {
+    // A civil calendar date — YYYY-MM-DD, never an instant. Strings pass
+    // verbatim; a hydrated Date is stripped to its UTC calendar day (never
+    // zone-shifted, never midnight-instant-ized — ratified F2-a).
+    if (value instanceof Date) return value.toISOString().slice(0, 10);
     return String(value);
   }
 

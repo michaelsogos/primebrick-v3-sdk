@@ -131,6 +131,21 @@ export function applyTimezone(dateValue: Date | string, timezone: string | undef
 }
 
 /**
+ * Parse a civil calendar date to its face-value midnight-UTC instant.
+ * The result is NEVER zone-shifted downstream: a civil date is not an
+ * instant, so the xlsx serial carries exactly YYYY-MM-DD 00:00 and every
+ * reader sees the same calendar day regardless of their zone.
+ * @param dateValue - `YYYY-MM-DD` string (any time part is stripped) or a hydrated Date
+ * @returns Midnight-UTC Date of the same calendar day
+ */
+export function parseCivilDate(dateValue: Date | string): Date {
+  if (dateValue instanceof Date) {
+    return new Date(Date.UTC(dateValue.getUTCFullYear(), dateValue.getUTCMonth(), dateValue.getUTCDate()));
+  }
+  return new Date(`${dateValue.slice(0, 10)}T00:00:00.000Z`);
+}
+
+/**
  * Format date for HTML using Intl
  * @param dateValue - Date value to format
  * @param locale - ISO locale string (e.g., 'it-IT', 'en-GB')

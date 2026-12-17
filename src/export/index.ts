@@ -21,6 +21,7 @@ import {
   getExcelCurrencyPattern,
   getExcelPercentagePattern,
   applyTimezone,
+  parseCivilDate,
   formatHtmlDate,
   formatHtmlNumber,
   formatHtmlCurrency,
@@ -352,6 +353,17 @@ export async function exportDataWithTemplate(
               value = applyTimezone(value as Date | string, timezone, defaultTimezone);
             }
             break;
+          case 'dateonly':
+            // Civil calendar date — face-value midnight-UTC, applyTimezone
+            // NEVER runs: the day is the value, not an instant.
+            if (value) {
+              value = parseCivilDate(value as Date | string);
+            }
+            break;
+          case 'boolean':
+            // Typed boolean cell — exceljs writes the native type; Excel
+            // itself localizes the display for the reader.
+            break;
           case 'number':
             // Keep as number, formatting will be applied via numFmt
             break;
@@ -385,6 +397,7 @@ export async function exportDataWithTemplate(
         
         switch (fieldMetadata.type) {
           case 'date':
+          case 'dateonly':
             cell.numFmt = getExcelDatePattern(locale);
             break;
           case 'datetime':
@@ -511,6 +524,27 @@ async function generateHtmlExport(
               locale,
               typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2
             );
+            break;
+          case 'boolean':
+            // Canonical lowercase true/false — ratified F1-a: never localized.
+            // (Naive String(bool) coincides in JS; the explicit form is the
+            // cross-language contract — python str(bool) would diverge.)
+            if (value !== null && value !== undefined) {
+              value = value === true || value === 'true' ? 'true' : 'false';
+            }
+            break;
+          case 'dateonly':
+            // Civil calendar date — formatted in fixed UTC so the locale
+            // rendering can never shift the day across a zone boundary.
+            if (value) {
+              value = formatHtmlDate(
+                value as Date | string,
+                locale,
+                'UTC',
+                'UTC',
+                false
+              );
+            }
             break;
           default:
             // string or other: keep as is
@@ -790,6 +824,12 @@ export async function exportDataWithTemplateToStream(
                 value = applyTimezone(value as Date | string, timezone, defaultTimezone);
               }
               break;
+            case 'dateonly':
+              // Civil calendar date — face-value midnight-UTC, never shifted.
+              if (value) {
+                value = parseCivilDate(value as Date | string);
+              }
+              break;
           }
         }
 
@@ -818,6 +858,41 @@ export async function exportDataWithTemplateToStream(
           if (newCell) {
             newCell.style = extJsonParse(extJsonStringify(cell.style));
           }
+        }
+      });
+
+      // Apply number formats AFTER the style copy (the copy would overwrite
+      // numFmt — it is part of the cell style). Same derivation consumption
+      // as the file-based path: the streaming writer is the production
+      // surface and must render the meta-derived types identically.
+      Object.keys(colMapping).forEach(colNum => {
+        const colNumber = parseInt(colNum, 10);
+        const fieldName = colMapping[colNumber];
+        const mappedFieldName = resolveFieldName(fieldName, fieldMapping);
+        const cellMetadata = metadata.fields[mappedFieldName];
+        if (!cellMetadata) return;
+        const cell = newRow.getCell(colNumber);
+        switch (cellMetadata.type) {
+          case 'date':
+          case 'dateonly':
+            cell.numFmt = getExcelDatePattern(locale);
+            break;
+          case 'datetime':
+            cell.numFmt = getExcelDateTimePattern(locale);
+            break;
+          case 'number':
+            cell.numFmt = getExcelNumberPattern(typeof cellMetadata.precision === 'number' ? cellMetadata.precision : 2);
+            break;
+          case 'currency': {
+            const currencyCode = cellMetadata.currencyField
+              ? (record[cellMetadata.currencyField] as string)
+              : 'EUR';
+            cell.numFmt = getExcelCurrencyPattern(locale, currencyCode, typeof cellMetadata.precision === 'number' ? cellMetadata.precision : 2);
+            break;
+          }
+          case 'percentage':
+            cell.numFmt = getExcelPercentagePattern(typeof cellMetadata.precision === 'number' ? cellMetadata.precision : 2);
+            break;
         }
       });
     }

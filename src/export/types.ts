@@ -5,7 +5,18 @@ export interface ExportFieldMapping {
 export type ExportFileType = 'xlsx' | 'csv' | 'html';
 
 export interface ExportFieldMetadata {
-  type: 'string' | 'number' | 'date' | 'datetime' | 'currency' | 'percentage';
+  /** Export type vocabulary — meta-derived, never dev-declared for facts the
+   *  meta already knows:
+   *  - `date`/`datetime` — an INSTANT: wall-converted in xlsx/html
+   *    (record-iana or default zone), verbatim ISO-UTC in csv.
+   *  - `dateonly` — a CIVIL calendar date (`type:"date"` in meta): never an
+   *    instant, never zone-shifted in ANY format; csv carries `YYYY-MM-DD`
+   *    verbatim, xlsx a face-value date cell, html the locale calendar date.
+   *  - `boolean` — csv/html canonical lowercase `true`/`false` (ratified:
+   *    never localized); xlsx a typed boolean cell (Excel localizes itself).
+   *  - `currency`/`percentage` — from `uom` linkage; the canonical value is
+   *    the raw number (percentage is a fraction: 0.2 = 20%). */
+  type: 'string' | 'number' | 'date' | 'datetime' | 'currency' | 'percentage' | 'boolean' | 'dateonly';
   precision?: number | 'seconds';
   timezoneField?: string;
   currencyField?: string;

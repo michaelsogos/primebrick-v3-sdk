@@ -75,16 +75,41 @@ export function defaultExportColumns(meta: EntityMeta): MetaColumn[] {
     .sort((a, b) => a.order - b.order);
 }
 
+/** Scale extraction from the physical pg_type — `numeric(p,s)` carries the
+ *  decimal scale as a fact of the column; every other form carries none. */
+function numericScale(pgType: string | undefined): number | undefined {
+  const match = /^numeric\(\d+,(\d+)\)$/.exec(pgType ?? "");
+  return match ? parseInt(match[1], 10) : undefined;
+}
+
 export function exportFieldMetadata(col: MetaColumn): ExportFieldMetadata {
   const tzField = (col as { datetime_iana_toggle?: { record_iana_field?: string } })
     .datetime_iana_toggle?.record_iana_field;
+  const uom = (col as { uom?: { kind: string; field?: string } }).uom;
+  const scale = numericScale((col as { pg_type?: string }).pg_type);
+  const precision = scale !== undefined ? { precision: scale } : {};
   switch (col.type) {
     case "datetime":
       return tzField
         ? { type: "date", timezoneField: tzField }
         : { type: "datetime", precision: "seconds" };
+    case "date":
+      // A civil calendar date — never an instant, never zone-shifted in any
+      // format. (Time-of-day — meta `format:"time"` — is deliberately NOT
+      // derived here: zero real consumers exist and its persistence shape is
+      // unproven; it will be designed on evidence when the first consumer
+      // lands. Ratified scope exclusion, export-formatting-engine Fase 2 F3.)
+      return { type: "dateonly" };
+    case "boolean":
+      return { type: "boolean" };
     case "number":
-      return { type: "number" };
+      if (uom?.kind === "currency" && uom.field) {
+        return { type: "currency", currencyField: uom.field, ...precision };
+      }
+      if (uom?.kind === "percent") {
+        return { type: "percentage", ...precision };
+      }
+      return { type: "number", ...precision };
     default:
       return { type: "string" };
   }
