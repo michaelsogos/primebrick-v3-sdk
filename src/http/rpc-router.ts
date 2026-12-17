@@ -753,6 +753,23 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
         enforceHttpRbac(user!, route.permissions, route.rbacMode);
       }
 
+      if (route.streaming === "sse") {
+        // Accept guard (ai-module-vertical-stream D2): a streaming route is
+        // streaming BY CONSTRUCTION — a client whose Accept carries no
+        // explicit `text/event-stream` token cannot consume the answer
+        // honestly, so the request is refused before any work starts. `*/*`
+        // does NOT qualify: honesty means knowing what you are asking for.
+        const accept = String(req.headers["accept"] ?? "");
+        const acceptsSse = accept.split(",").map((t) => t.trim().split(";")[0]).includes("text/event-stream");
+        if (!acceptsSse) {
+          sendRfcError(res, 406, "Not Acceptable", "This route streams Server-Sent Events — send 'Accept: text/event-stream'.", {
+            internal_code: "SSE_ACCEPT_REQUIRED",
+            instance: path,
+          });
+          return true;
+        }
+      }
+
       if (route.mfa) {
         const consume = deps.mfaConsume ?? consumeMfaActionAuthorization;
         try {
