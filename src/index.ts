@@ -627,6 +627,7 @@ export { parseWrappedBlob, buildWrappedBlob, WrappedBlobFormatError } from "./km
 export { encodeMeshWindow, decodeMeshWindow } from "./kms/mesh-payload.js";
 export { sweepCryptoKeys, type SweepPorts, type SweepOutcome } from "./kms/sweep-crypto-keys.js";
 export { readActiveRotation, schemaHasStaleRows, type ActiveRotation } from "./kms/rotation-state.js";
+export { wireRotationSweep, type RotationSweepWiringPorts } from "./kms/rotation-sweep-wiring.js";
 
 // ─── Vault (config-secret custody — arch-vault-kms lane M10-slice) ──────────
 export { VaultSecrets, VaultSecretMissingError, vaultSubject } from "./vault/vault-secrets.js";
