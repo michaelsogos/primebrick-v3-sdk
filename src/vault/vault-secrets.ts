@@ -174,6 +174,22 @@ export class VaultSecrets {
     return value;
   }
 
+  /** Seal a plaintext for a governed write — the sealing half of `write()`,
+   *  without the INSERT. The governed write surface (arch-vault-kms V3)
+   *  rides the DAL entity create so the @AuditTrail machinery produces the
+   *  fact-of-change audit row; the sealing itself — DEK resolution, subject
+   *  derivation, envelope format — must remain THIS class's single source
+   *  of truth or the custody invariants fork. The plaintext never leaves
+   *  the caller's memory: what comes back is the envelope ciphertext only. */
+  async sealForWrite(input: { key: string; plaintext: string; scope?: string }): Promise<{ scope: string; key: string; ciphertext: string }> {
+    const scope = input.scope ?? "global";
+    VaultSecrets.assertKey(input.key);
+    VaultSecrets.assertScope(scope);
+    const subject = vaultSubject(scope, input.key);
+    const dek = await this.resolveDek({ schema: this.schema, subject, execute: this.execute });
+    return { scope, key: input.key, ciphertext: sealFieldValue(dek, subject, input.plaintext) };
+  }
+
   /** Write a new revision of a secret — rotation IS a new row (versioning
    *  IS rotation, the ratified surface doctrine). The plaintext is sealed
    *  BEFORE touching the store: the value at rest is always the envelope
