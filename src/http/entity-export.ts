@@ -32,6 +32,7 @@ import type { EntityMeta, MetaColumn } from "@primebrick/core";
 
 import { exportDataWithTemplateToStream } from "../export/index.js";
 import type { ExportConfig, ExportFieldMetadata, ExportFileType } from "../export/types.js";
+import { parseLdmlPattern, validateLdmlForColumn } from "../export/ldml.js";
 
 export interface EntityExportQuery {
   file_type: ExportFileType;
@@ -53,6 +54,12 @@ export interface EntityExportConfig {
    *  `TranslationsService` (module-qualified table) here. Return `null`
    *  for "no dictionary" (labels fall back to humanized keys). */
   dictResolver?: (locale: string) => Promise<Record<string, string> | null>;
+  /** Dev pattern overrides — layer-2 dev voice (Fase 3a ratified design):
+   *  per-column LDML datetime patterns with optional `:{zone}` conversion
+   *  suffix. The pattern wins over every meta-derived rendering, in every
+   *  format. Malformed patterns are loud construction errors at export
+   *  start — never silent degradation, never mid-stream failure. */
+  formats?: { fields?: Record<string, { pattern?: string }> };
 }
 
 const NEVER_EXPORTED = new Set(["version", "deleted_at", "created_by", "updated_by", "deleted_by"]);
@@ -135,6 +142,21 @@ export async function streamEntityExport(
   const { file_type } = query;
   const locale = query.locale || "en-GB";
 
+  // --- meta-derived column set + pattern validation FIRST — before any
+  // response header: a malformed dev pattern is a loud construction error
+  // that must surface as a refusal, never as a 200 with a broken stream.
+  const cols = cfg.columns
+    ? meta.columns.filter((c) => cfg.columns!.includes(c.key))
+        .sort((a, b) => cfg.columns!.indexOf(a.key) - cfg.columns!.indexOf(b.key))
+    : defaultExportColumns(meta);
+  for (const c of cols) {
+    const devPattern = cfg.formats?.fields?.[c.key]?.pattern;
+    if (devPattern !== undefined) {
+      const derived = exportFieldMetadata(c);
+      validateLdmlForColumn(parseLdmlPattern(devPattern, c.key), derived.type, derived.timezoneField, c.key);
+    }
+  }
+
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const filename = `${entityName}-export-${timestamp}.${file_type}`;
   const contentType =
@@ -146,12 +168,6 @@ export async function streamEntityExport(
   res.setHeader("Content-Type", contentType);
   res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
 
-  // --- meta-derived column set ---------------------------------------------
-  const cols = cfg.columns
-    ? meta.columns.filter((c) => cfg.columns!.includes(c.key))
-        .sort((a, b) => cfg.columns!.indexOf(a.key) - cfg.columns!.indexOf(b.key))
-    : defaultExportColumns(meta);
-
   // --- label resolution via the injected dictionary resolver ----------------
   const dict = (await cfg.dictResolver?.(locale).catch(() => null)) ?? {};
 
@@ -160,7 +176,19 @@ export async function streamEntityExport(
   const fields: Record<string, ExportFieldMetadata> = {};
   for (const c of cols) {
     fieldMapping[c.key] = c.key;
-    fields[c.key] = exportFieldMetadata(c);
+    const derived = exportFieldMetadata(c);
+    // Dev pattern override (Fase 3a): validated HERE — before the first
+    // response byte — so a malformed pattern is a loud construction error,
+    // never a mid-stream failure. The overlay wins over meta derivation in
+    // every consumption layer.
+    const devPattern = cfg.formats?.fields?.[c.key]?.pattern;
+    if (devPattern !== undefined) {
+      const parsed = parseLdmlPattern(devPattern, c.key);
+      validateLdmlForColumn(parsed, derived.type, derived.timezoneField, c.key);
+      fields[c.key] = { ...derived, pattern: devPattern };
+    } else {
+      fields[c.key] = derived;
+    }
     translations[`col_${c.key}`] = dict[c.label_key] ?? humanize(c.key);
   }
 

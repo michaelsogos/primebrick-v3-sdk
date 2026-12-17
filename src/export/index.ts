@@ -14,12 +14,15 @@ import type {
   ExportMetadata,
 } from './types.js';
 import { makeCsvWriter, serializeCsvValue } from './csv-serializer.js';
+import { cachedParseLdml, resolveWallComponents, ldmlToExcelNumFmt, formatPatternValue, formatPatternCivilValue } from './ldml.js';
 import {
   getExcelDatePattern,
   getExcelDateTimePattern,
   getExcelNumberPattern,
   getExcelCurrencyPattern,
   getExcelPercentagePattern,
+  displayDecimalCap,
+  currencyDecimalWidth,
   applyTimezone,
   parseCivilDate,
   formatHtmlDate,
@@ -179,6 +182,8 @@ function buildCsvDataRow(
   colMapping: Record<number, string>,
   fieldMapping: ExportFieldMapping,
   metadata: ExportMetadata,
+  locale: string,
+  defaultTimezone: string,
 ): string[] {
   const row: string[] = [];
   Object.keys(colMapping).forEach(colNum => {
@@ -186,7 +191,14 @@ function buildCsvDataRow(
     const fieldName = colMapping[colNumber];
     const mappedFieldName = resolveFieldName(fieldName, fieldMapping);
     const fieldMetadata = metadata.fields[mappedFieldName];
-    row[colNumber] = serializeCsvValue(record[mappedFieldName], { type: fieldMetadata?.type });
+    row[colNumber] = serializeCsvValue(record[mappedFieldName], {
+      type: fieldMetadata?.type,
+      pattern: fieldMetadata?.pattern,
+      locale,
+      record: record as Record<string, unknown>,
+      timezoneField: fieldMetadata?.timezoneField,
+      defaultTimezone,
+    });
   });
   return row.slice(1);
 }
@@ -347,10 +359,25 @@ export async function exportDataWithTemplate(
           case 'date':
           case 'datetime':
             if (value) {
+              if (fieldMetadata.pattern) {
+                // Dev pattern wins (Fase 3a): the serial bakes the wall-clock
+                // of the DECLARED zone resolution — never the ambient toggle.
+                const wall = resolveWallComponents(
+                  value as Date | string,
+                  cachedParseLdml(fieldMetadata.pattern, mappedFieldName),
+                  record as Record<string, unknown>,
+                  fieldMetadata.timezoneField,
+                  defaultTimezone,
+                );
+                if (wall) {
+                  value = new Date(Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second));
+                }
+              } else {
               const timezone = fieldMetadata.timezoneField 
                 ? (record[fieldMetadata.timezoneField] as string)
                 : undefined;
               value = applyTimezone(value as Date | string, timezone, defaultTimezone);
+              }
             }
             break;
           case 'dateonly':
@@ -398,23 +425,27 @@ export async function exportDataWithTemplate(
         switch (fieldMetadata.type) {
           case 'date':
           case 'dateonly':
-            cell.numFmt = getExcelDatePattern(locale);
+            cell.numFmt = fieldMetadata.pattern
+              ? ldmlToExcelNumFmt(cachedParseLdml(fieldMetadata.pattern, mappedFieldName), locale)
+              : getExcelDatePattern(locale);
             break;
           case 'datetime':
-            cell.numFmt = getExcelDateTimePattern(locale);
+            cell.numFmt = fieldMetadata.pattern
+              ? ldmlToExcelNumFmt(cachedParseLdml(fieldMetadata.pattern, mappedFieldName), locale)
+              : getExcelDateTimePattern(locale);
             break;
           case 'number':
-            cell.numFmt = getExcelNumberPattern(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2);
+            cell.numFmt = getExcelNumberPattern(displayDecimalCap(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined));
             break;
           case 'currency': {
             const currencyCode = fieldMetadata.currencyField
               ? (record[fieldMetadata.currencyField] as string)
               : 'EUR';
-            cell.numFmt = getExcelCurrencyPattern(locale, currencyCode, typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2);
+            cell.numFmt = getExcelCurrencyPattern(locale, currencyCode, currencyDecimalWidth(currencyCode, typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined, locale));
             break;
           }
           case 'percentage':
-            cell.numFmt = getExcelPercentagePattern(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2);
+            cell.numFmt = getExcelPercentagePattern(displayDecimalCap(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined));
             break;
         }
       }
@@ -424,7 +455,7 @@ export async function exportDataWithTemplate(
 
     // Write same row to CSV — from the RAW record, never the tz-shifted
     // xlsx-oriented row array: csv carries canonical machine forms.
-    csvWriter.writeRow(buildCsvDataRow(record as Record<string, unknown>, colMapping, fieldMapping, metadata));
+    csvWriter.writeRow(buildCsvDataRow(record as Record<string, unknown>, colMapping, fieldMapping, metadata, locale, defaultTimezone));
   }
 
   // Close and save final files
@@ -480,6 +511,23 @@ async function generateHtmlExport(
       
       // Apply formatting based on field metadata
       if (fieldMetadata) {
+        // Dev pattern override (Fase 3a) — wins over every default rendering:
+        // byte-exact LDML output in the request culture, zone conversion
+        // only where the pattern declares it.
+        if (fieldMetadata.pattern && value !== null && value !== undefined && value !== '') {
+          const parsed = cachedParseLdml(fieldMetadata.pattern, mappedFieldName);
+          const rendered = fieldMetadata.type === 'dateonly'
+            ? formatPatternCivilValue(value as Date | string, parsed, locale)
+            : formatPatternValue(
+                value as Date | string,
+                parsed,
+                locale,
+                record as Record<string, unknown>,
+                fieldMetadata.timezoneField,
+                defaultTimezone,
+              );
+          if (rendered !== null) value = rendered;
+        } else
         switch (fieldMetadata.type) {
           case 'date':
             value = formatHtmlDate(
@@ -503,7 +551,7 @@ async function generateHtmlExport(
             value = formatHtmlNumber(
               value as number,
               locale,
-              typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2
+              displayDecimalCap(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined)
             );
             break;
           case 'currency': {
@@ -514,7 +562,7 @@ async function generateHtmlExport(
               value as number,
               locale,
               currencyCode,
-              typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2
+              currencyDecimalWidth(currencyCode, typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined, locale)
             );
             break;
           }
@@ -522,7 +570,7 @@ async function generateHtmlExport(
             value = formatHtmlPercentage(
               value as number,
               locale,
-              typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2
+              displayDecimalCap(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined)
             );
             break;
           case 'boolean':
@@ -818,10 +866,24 @@ export async function exportDataWithTemplateToStream(
             case 'date':
             case 'datetime':
               if (value) {
+                if (fieldMetadata.pattern) {
+                  // Dev pattern wins (Fase 3a) — see the streaming twin.
+                  const wall = resolveWallComponents(
+                    value as Date | string,
+                    cachedParseLdml(fieldMetadata.pattern, mappedFieldName),
+                    record as Record<string, unknown>,
+                    fieldMetadata.timezoneField,
+                    defaultTimezone,
+                  );
+                  if (wall) {
+                    value = new Date(Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second));
+                  }
+                } else {
                 const timezone = fieldMetadata.timezoneField 
                   ? (record[fieldMetadata.timezoneField] as string)
                   : undefined;
                 value = applyTimezone(value as Date | string, timezone, defaultTimezone);
+                }
               }
               break;
             case 'dateonly':
@@ -875,23 +937,27 @@ export async function exportDataWithTemplateToStream(
         switch (cellMetadata.type) {
           case 'date':
           case 'dateonly':
-            cell.numFmt = getExcelDatePattern(locale);
+            cell.numFmt = cellMetadata.pattern
+              ? ldmlToExcelNumFmt(cachedParseLdml(cellMetadata.pattern, mappedFieldName), locale)
+              : getExcelDatePattern(locale);
             break;
           case 'datetime':
-            cell.numFmt = getExcelDateTimePattern(locale);
+            cell.numFmt = cellMetadata.pattern
+              ? ldmlToExcelNumFmt(cachedParseLdml(cellMetadata.pattern, mappedFieldName), locale)
+              : getExcelDateTimePattern(locale);
             break;
           case 'number':
-            cell.numFmt = getExcelNumberPattern(typeof cellMetadata.precision === 'number' ? cellMetadata.precision : 2);
+            cell.numFmt = getExcelNumberPattern(displayDecimalCap(typeof cellMetadata.precision === 'number' ? cellMetadata.precision : undefined));
             break;
           case 'currency': {
             const currencyCode = cellMetadata.currencyField
               ? (record[cellMetadata.currencyField] as string)
               : 'EUR';
-            cell.numFmt = getExcelCurrencyPattern(locale, currencyCode, typeof cellMetadata.precision === 'number' ? cellMetadata.precision : 2);
+            cell.numFmt = getExcelCurrencyPattern(locale, currencyCode, currencyDecimalWidth(currencyCode, typeof cellMetadata.precision === 'number' ? cellMetadata.precision : undefined, locale));
             break;
           }
           case 'percentage':
-            cell.numFmt = getExcelPercentagePattern(typeof cellMetadata.precision === 'number' ? cellMetadata.precision : 2);
+            cell.numFmt = getExcelPercentagePattern(displayDecimalCap(typeof cellMetadata.precision === 'number' ? cellMetadata.precision : undefined));
             break;
         }
       });
@@ -1020,7 +1086,7 @@ export async function exportDataWithTemplateToStream(
     // canonical serializer. applyTimezone never runs in the csv path: csv
     // carries the instant, wall-clock conversion is xlsx/html rendering.
     for await (const record of data) {
-      csvWriter.writeRow(buildCsvDataRow(record as Record<string, unknown>, colMapping, fieldMapping, metadata));
+      csvWriter.writeRow(buildCsvDataRow(record as Record<string, unknown>, colMapping, fieldMapping, metadata, locale, defaultTimezone));
     }
 
     outputStream.end();

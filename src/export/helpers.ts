@@ -42,10 +42,37 @@ export function getExcelDateTimePattern(locale: string): string {
  * @param precision - Number of decimal places
  * @returns Excel number format pattern (e.g., '#,##0.00')
  */
-export function getExcelNumberPattern(precision: number): string {
-  if (precision === 0) return '#,##0';
-  const decimals = '0'.repeat(precision);
-  return `#,##0.${decimals}`;
+/** Display cap resolution — ratified F5 quality-preserving standard:
+ *  never fewer than 5 decimal digits available, extended by the physical
+ *  pg scale when the column stores more. Padding is NEVER added for plain
+ *  numbers — quality is preserved, noise never invented. */
+export function displayDecimalCap(scale: number | undefined): number {
+  return Math.max(5, scale ?? 0);
+}
+
+/** ISO 4217 minor units for a currency code — the fiscal decimal width is
+ *  a fact of the currency carried by ICU/CLDR, never reimplemented.
+ *  Falls back to 2 for unknown codes (matching the platform FE helper). */
+export function currencyMinorUnits(currencyCode: string, locale: string = 'en-US'): number {
+  try {
+    const resolved = new Intl.NumberFormat(locale, { style: 'currency', currency: currencyCode }).resolvedOptions();
+    return typeof resolved.maximumFractionDigits === 'number' ? resolved.maximumFractionDigits : 2;
+  } catch {
+    return 2;
+  }
+}
+
+/** Money decimal width — ratified F5 Q2: max(fiscal minor units, physical
+ *  scale). Never below the fiscal standard, never truncating stored quality. */
+export function currencyDecimalWidth(currencyCode: string, scale: number | undefined, locale?: string): number {
+  return Math.max(currencyMinorUnits(currencyCode, locale), scale ?? 0);
+}
+
+export function getExcelNumberPattern(cap: number): string {
+  if (cap === 0) return '#,##0';
+  // `#` digits are OPTIONAL in numFmt — quality preserved up to the cap,
+  // zero padding noise. Ratified F5 Q1.
+  return `#,##0.${'#'.repeat(cap)}`;
 }
 
 /**
@@ -66,7 +93,9 @@ export function getExcelCurrencyPattern(locale: string, currencyCode: string, pr
   const currencySymbol = parts.find(p => p.type === 'currency')?.value || currencyCode;
   const isSymbolFirst = parts[0].type === 'currency';
   
-  const numberPattern = getExcelNumberPattern(precision);
+  // Money is the ONLY padded surface — fiscal fixed width, ratified F5:
+  // trailing zeros carry fiscal meaning here and nowhere else.
+  const numberPattern = precision === 0 ? '#,##0' : `#,##0.${'0'.repeat(precision)}`;
   
   return isSymbolFirst 
     ? `"${currencySymbol}"${numberPattern}` 
@@ -78,8 +107,8 @@ export function getExcelCurrencyPattern(locale: string, currencyCode: string, pr
  * @param precision - Number of decimal places
  * @returns Excel percentage format pattern (e.g., '0.00%')
  */
-export function getExcelPercentagePattern(precision: number): string {
-  const decimals = precision > 0 ? '.' + '0'.repeat(precision) : '';
+export function getExcelPercentagePattern(cap: number): string {
+  const decimals = cap > 0 ? '.' + '#'.repeat(cap) : '';
   return `0${decimals}%`;
 }
 
@@ -196,9 +225,16 @@ export function formatHtmlNumber(
 ): string {
   if (value === null || value === undefined) return '';
   
+  // Ratified F5: up to `precision` (the display cap) decimals, zero padding —
+  // the caller passes displayDecimalCap(scale), never a fixed width.
   return new Intl.NumberFormat(locale, {
-    minimumFractionDigits: precision,
-    maximumFractionDigits: precision
+    minimumFractionDigits: 0,
+    maximumFractionDigits: precision,
+    // Ratified GROUP (2026-12-17): grouping-always (useGrouping true = 'always'), never CLDR-sparse —
+    // Excel/fiscal/user expectation wins over the it-IT minimumGroupingDigits
+    // default. Uniform by construction across every locale; xlsx already
+    // groups always by format.
+    useGrouping: true
   }).format(value);
 }
 
@@ -222,7 +258,8 @@ export function formatHtmlCurrency(
     style: 'currency',
     currency: currencyCode,
     minimumFractionDigits: precision,
-    maximumFractionDigits: precision
+    maximumFractionDigits: precision,
+    useGrouping: true
   }).format(value);
 }
 
@@ -242,7 +279,8 @@ export function formatHtmlPercentage(
   
   return new Intl.NumberFormat(locale, {
     style: 'percent',
-    minimumFractionDigits: precision,
-    maximumFractionDigits: precision
+    minimumFractionDigits: 0,
+    maximumFractionDigits: precision,
+    useGrouping: true
   }).format(value);
 }

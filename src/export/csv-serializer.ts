@@ -51,11 +51,43 @@ export interface CsvSerializeHints {
    *  datetime arrives as an ISO STRING in the record, indistinguishable
    *  from plain text without this hint. */
   type?: string;
+  /** Dev pattern override (Fase 3a) — when present the datetime-family value
+   *  renders through the LDML pattern in the request culture, never the
+   *  canonical machine form. Zone conversion is dev-declared in the pattern
+   *  itself (F6). Requires locale + record context + defaultTimezone. */
+  pattern?: string;
+  locale?: string;
+  record?: Record<string, unknown>;
+  timezoneField?: string;
+  defaultTimezone?: string;
 }
 
 /** Serialize ONE value to its canonical csv string form. Pure — zero I/O. */
 export function serializeCsvValue(value: unknown, hints?: CsvSerializeHints): string {
   if (value === null || value === undefined) return "";
+
+  if (hints?.pattern && (hints.type === "date" || hints.type === "datetime")) {
+    // Dev pattern wins (Fase 3a): byte-exact LDML rendering in the request
+    // culture — conversion ONLY where the pattern declares it. Unparseable
+    // input keeps the canonical doctrine: verbatim passthrough, never
+    // hidden corruption.
+    const parsed = cachedParseLdml(hints.pattern, hints.timezoneField ?? "");
+    const rendered = formatPatternValue(
+      value as Date | string,
+      parsed,
+      hints.locale ?? "en-GB",
+      hints.record ?? {},
+      hints.timezoneField,
+      hints.defaultTimezone ?? "UTC",
+    );
+    return rendered ?? String(value);
+  }
+
+  if (hints?.pattern && hints.type === "dateonly") {
+    const parsed = cachedParseLdml(hints.pattern, "");
+    const rendered = formatPatternCivilValue(value as Date | string, parsed, hints.locale ?? "en-GB");
+    return rendered ?? String(value);
+  }
 
   if (hints?.type === "date" || hints?.type === "datetime") {
     const canonical = canonicalIsoUtc(value as Date | string);
@@ -83,6 +115,8 @@ export function serializeCsvValue(value: unknown, hints?: CsvSerializeHints): st
 // ---------------------------------------------------------------------------
 // dialect engine — csv-stringify wrapper
 // ---------------------------------------------------------------------------
+
+import { cachedParseLdml, formatPatternValue, formatPatternCivilValue } from "./ldml.js";
 
 import { stringify as stringifySync } from "csv-stringify/sync";
 

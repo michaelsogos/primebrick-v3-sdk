@@ -20,6 +20,12 @@ export interface ExportFieldMetadata {
   precision?: number | 'seconds';
   timezoneField?: string;
   currencyField?: string;
+  /** Dev pattern override (Fase 3a — ratified F6/F7): LDML datetime subset
+   *  with optional `:{zone}` suffix. When present the pattern wins over every
+   *  meta-derived rendering in all three formats — the dev defines THEIR
+   *  exporter. Validated at export construction: malformed patterns are loud
+   *  errors, never silent degradation. */
+  pattern?: string;
 }
 
 export interface ExportMetadata {
