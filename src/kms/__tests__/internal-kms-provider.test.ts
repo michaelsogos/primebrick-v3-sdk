@@ -12,10 +12,15 @@
  *   `wrapped:v1:<gen>:<base64url(iv‖ct‖tag)>` — never a generation column.
  * - piece 1/windowed-generations (fabric precedent): new wraps always use
  *   the CURRENT generation; unwraps accept ANY generation still in-window.
- * - piece 11 F11.3 ratificata: fail-closed until anchor sealed — wrap/unwrap
+ * - piece 11 F11.3 ratificata: fail-closed until anchor sealed — WRITES
  *   refuse with a codified error while the durability chain is incomplete,
  *   because ciphertext written pre-anchor would violate the key law
- *   (keys must die exactly when the data dies, never before).
+ *   (keys must die exactly when the data dies, never before). Reads are
+ *   gated on root presence ONLY — the ratified doctrine is write-path
+ *   blocking ("mai write parziale", "il resto della piattaforma vive
+ *   normale", "KMS spento non blocca nulla in lettura"); corrected
+ *   2026-12-17 after the first empirically-observed pre-anchor boot showed
+ *   the uniform gate making the ceremony itself circularly impossible.
  * - crypto anatomy inherited from piece 6.5/7.7: AES-256-GCM, 12B random iv
  *   per wrap, 16B tag — same envelope physics as field sealing.
  */
@@ -125,11 +130,23 @@ describe("InternalKmsProvider — mesh-local wrap/unwrap, port-shaped", () => {
     await expect(provider.wrap(randomBytes(32))).rejects.toThrow(FleCustodyUnsealedError);
   });
 
-  it("FAIL-CLOSED pre-anchor: unwrap refuses too — the illegal state is never serviced", async () => {
+  it("pre-anchor unwrap with a LIVE mesh root SUCCEEDS — reads are never seal-gated (ratified doctrine: the fail-closed block is the write path only)", async () => {
+    // same root material in both stores — the seal state is the only variable:
+    // a failure here could only ever come from the gate, never from AEAD.
+    const shared = root();
+    const sealing = new InternalKmsProvider(storeOf({ roots: new Map([[1, shared]]), currentGeneration: 1, anchorSealed: true }));
+    const plaintext = randomBytes(32);
+    const blob = await sealing.wrap(plaintext);
+    const unsealed = new InternalKmsProvider(storeOf({ roots: new Map([[1, shared]]), currentGeneration: 1, anchorSealed: false }));
+    const opened = await unsealed.unwrap(blob);
+    expect(Buffer.compare(opened, plaintext)).toBe(0);
+  });
+
+  it("pre-anchor unwrap with NO root in the mesh still refuses — root presence is the physical precondition", async () => {
     const sealing = new InternalKmsProvider(storeOf({ roots: new Map([[1, root()]]), currentGeneration: 1, anchorSealed: true }));
     const blob = await sealing.wrap(randomBytes(32));
-    const unsealed = new InternalKmsProvider(storeOf({ roots: new Map([[1, root()]]), currentGeneration: 1, anchorSealed: false }));
-    await expect(unsealed.unwrap(blob)).rejects.toThrow(FleCustodyUnsealedError);
+    const rootless = new InternalKmsProvider(storeOf({ roots: new Map(), currentGeneration: null, anchorSealed: false }));
+    await expect(rootless.unwrap(blob)).rejects.toThrow(FleCustodyUnsealedError);
   });
 
   it("FAIL-CLOSED root absent from mesh: same codified error — never a silent degenerate path", async () => {

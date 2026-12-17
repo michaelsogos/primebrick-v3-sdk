@@ -60,20 +60,28 @@ export class InternalKmsProvider implements KmsProvider {
     this.mesh = mesh;
   }
 
-  /** The fail-closed gate — every custody operation passes through here.
-   *  The illegal state (ciphertext without a complete durability chain)
-   *  is impossible to service, by construction. */
+  /** The fail-closed write gate — ciphertext birth requires the complete
+   *  durability chain (root in mesh AND anchor sealed). The ratified law
+   *  (piece 1/F11.3) is about WRITES: ciphertext born unsealed would be
+   *  undurable. Reads never are — see unwrap. */
   private requireSealedRoot(): { generation: number; root: Buffer } {
+    const { generation, root } = this.requireRoot();
+    if (!this.mesh.anchorSealed()) {
+      throw new FleCustodyUnsealedError(
+        "FLE custody unsealed: the anchor ceremony has not committed — writing ciphertext now would violate the key-durability law (keys die exactly when data dies)",
+      );
+    }
+    return { generation, root };
+  }
+
+  /** Root presence only — the physical precondition of ANY custody operation.
+   *  Without the root nothing can be read or written, whatever the seal state. */
+  private requireRoot(): { generation: number; root: Buffer } {
     const generation = this.mesh.currentGeneration();
     const root = generation === null ? null : this.mesh.rootFor(generation);
     if (generation === null || root === null) {
       throw new FleCustodyUnsealedError(
         "FLE custody unavailable: no root key present in the memory-mesh — the platform is pre-genesis or the mesh lost coherence",
-      );
-    }
-    if (!this.mesh.anchorSealed()) {
-      throw new FleCustodyUnsealedError(
-        "FLE custody unsealed: the anchor ceremony has not committed — writing ciphertext now would violate the key-durability law (keys die exactly when data dies)",
       );
     }
     return { generation, root };
@@ -89,10 +97,18 @@ export class InternalKmsProvider implements KmsProvider {
   }
 
   async unwrap(wrappedKey: string): Promise<Buffer> {
-    // unwrap is gated identically — servicing a read pre-anchor would mean
-    // the illegal write window existed, which the state machine forbids;
-    // fail-closed is uniform, never conditional on operation direction.
-    this.requireSealedRoot();
+    // unwrap is gated on ROOT PRESENCE ONLY — never on the anchor seal.
+    // Ratified doctrine (feature-field-security-fle.md F11.3 + KMS anatomy):
+    // the fail-closed block is the WRITE path ("mai write parziale"), the
+    // platform pre-anchor "vive normale" outside FSE writes, and reads are
+    // local steady-state operations on the live mesh key ("KMS spento non
+    // blocca nulla in lettura"). Reading existing ciphertext with live keys
+    // violates no durability law — and gating it would make the anchor
+    // ceremony itself impossible whenever ciphertext pre-exists the seal
+    // (disaster/reset hybrid state: KMS boot would circularly die in
+    // vault-load). The blob generation is resolved from the mesh window
+    // below — a wrong/retired key fails AEAD-intrinsically regardless.
+    this.requireRoot();
     let parsed;
     try {
       parsed = parseWrappedBlob(wrappedKey);
