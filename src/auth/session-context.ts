@@ -61,6 +61,15 @@ export interface Session {
   /** Email verification status (email-specific). `null` for `"system"`. */
   emailVerified?: boolean;
 
+  /**
+   * Flat permission set resolved for this actor (role_mappings expansion,
+   * wildcard literals included — matching is the consumer's business, same
+   * contract as `AuthUser.permissions`). Absent for `"system"` sessions and
+   * legacy non-HTTP paths: ownership enforcement treats absence as
+   * unprivileged (fail-closed) — never as an escalation grant.
+   */
+  permissions?: ReadonlySet<string>;
+
   /** IDP issuer URL (from `iss` claim). `null` for `"system"`. */
   issuer?: string;
 
