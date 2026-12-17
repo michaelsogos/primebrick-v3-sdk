@@ -412,45 +412,6 @@ export const Permission = {
   USER_PROFILE_DUPLICATE_SINGLE: "user_profile.duplicate.single",
   USER_PROFILE_DUPLICATE_BULK: "user_profile.duplicate.bulk",
 
-  // --- emailsender.provider (microservice entity — module-prefixed scope) ---
-  EMAILSENDER_PROVIDER_READ_ALL: "emailsender.provider.read.all",
-  EMAILSENDER_PROVIDER_READ_SINGLE: "emailsender.provider.read.single",
-  EMAILSENDER_PROVIDER_READ_AUDIT: "emailsender.provider.read.audit",
-  EMAILSENDER_PROVIDER_EXPORT: "emailsender.provider.export",
-  EMAILSENDER_PROVIDER_CREATE_SINGLE: "emailsender.provider.create.single",
-  EMAILSENDER_PROVIDER_CREATE_BULK: "emailsender.provider.create.bulk",
-  EMAILSENDER_PROVIDER_UPDATE_SINGLE: "emailsender.provider.update.single",
-  EMAILSENDER_PROVIDER_UPDATE_BULK: "emailsender.provider.update.bulk",
-  EMAILSENDER_PROVIDER_DELETE_SINGLE: "emailsender.provider.delete.single",
-  EMAILSENDER_PROVIDER_DELETE_BULK: "emailsender.provider.delete.bulk",
-  EMAILSENDER_PROVIDER_RESTORE_SINGLE: "emailsender.provider.restore.single",
-  EMAILSENDER_PROVIDER_RESTORE_BULK: "emailsender.provider.restore.bulk",
-  EMAILSENDER_PROVIDER_DUPLICATE_SINGLE: "emailsender.provider.duplicate.single",
-  EMAILSENDER_PROVIDER_DUPLICATE_BULK: "emailsender.provider.duplicate.bulk",
-
-  // --- emailsender.email_template (microservice entity — module-prefixed scope) ---
-  EMAILSENDER_EMAIL_TEMPLATE_READ_ALL: "emailsender.email_template.read.all",
-  EMAILSENDER_EMAIL_TEMPLATE_READ_SINGLE: "emailsender.email_template.read.single",
-  EMAILSENDER_EMAIL_TEMPLATE_READ_AUDIT: "emailsender.email_template.read.audit",
-  EMAILSENDER_EMAIL_TEMPLATE_EXPORT: "emailsender.email_template.export",
-  EMAILSENDER_EMAIL_TEMPLATE_CREATE_SINGLE: "emailsender.email_template.create.single",
-  EMAILSENDER_EMAIL_TEMPLATE_CREATE_BULK: "emailsender.email_template.create.bulk",
-  EMAILSENDER_EMAIL_TEMPLATE_UPDATE_SINGLE: "emailsender.email_template.update.single",
-  EMAILSENDER_EMAIL_TEMPLATE_UPDATE_BULK: "emailsender.email_template.update.bulk",
-  EMAILSENDER_EMAIL_TEMPLATE_DELETE_SINGLE: "emailsender.email_template.delete.single",
-  EMAILSENDER_EMAIL_TEMPLATE_DELETE_BULK: "emailsender.email_template.delete.bulk",
-  EMAILSENDER_EMAIL_TEMPLATE_RESTORE_SINGLE: "emailsender.email_template.restore.single",
-  EMAILSENDER_EMAIL_TEMPLATE_RESTORE_BULK: "emailsender.email_template.restore.bulk",
-  EMAILSENDER_EMAIL_TEMPLATE_DUPLICATE_SINGLE: "emailsender.email_template.duplicate.single",
-  EMAILSENDER_EMAIL_TEMPLATE_DUPLICATE_BULK: "emailsender.email_template.duplicate.bulk",
-
-  // --- Action permissions (non-entity, module-scoped verbs) ---
-  // Service action (Category-2 endpoint) — verb-form scope, qualifier-free
-  // by grammar extension: a bare `{scope}.{action}` is legal only when
-  // `action` is NOT a reserved entity op (read/create/update/delete/restore/
-  // duplicate/export) — those always require a qualifier.
-  EMAILSENDER_SEND: "emailsender.send",
-  EMAILSENDER_LOG_CREATE_SINGLE: "emailsender.log.create.single",
 
   // --- kms action permissions (Category-2 verbs — feature-field-security-fle
   // piece 11 ratified family kms.rotate/initialize/recover/import; members
