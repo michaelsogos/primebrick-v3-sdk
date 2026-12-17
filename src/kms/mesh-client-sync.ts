@@ -18,35 +18,15 @@
  * never key material — through the consumer's own PG executor. F11.3 binds
  * the equivalence: anchor-not-sealed ≡ root-unavailable for write purposes.
  *
- * Anti-stale reseed (ratified piece 1): the RAM copy is authoritative for
- * the service lifetime; callers re-invoke this sync at boot and on hint
- * events — adoption arithmetic is monotonic, a re-pull never regresses the
- * generation window.
+ * Anti-stale reseed (ratified piece 1): the RAM copy converges to the
+ * rendezvous at boot and on hint events. Rotation-window adoption is
+ * monotonic-additive; retirement convergence is window-replace — the
+ * rendezvous is authoritative (feature-field-security-fle D9.13), safe
+ * because retirement happens only when zero stale rows exist fleet-wide.
  */
 
-import { extJsonParse } from "../json/ext-json.js";
 import { RedisMeshRootStore, KMS_MESH_RENDEZVOUS_KEY } from "./redis-mesh-root-store.js";
-
-interface MeshPayload {
-  generation: number;
-  root_material_b64: string;
-}
-
-function decodeMeshPayload(raw: string): MeshPayload {
-  const parsed = extJsonParse(raw) as MeshPayload;
-  // ext-json wire codec: integer fields may arrive as bigint (cross-boundary
-  // doctrine — the M2 lesson). Normalize before validating.
-  const generation = typeof parsed.generation === "bigint" ? Number(parsed.generation) : parsed.generation;
-  if (!Number.isSafeInteger(generation) || generation < 1) {
-    throw new Error("mesh rendezvous corrupt: generation is not a positive integer");
-  }
-  parsed.generation = generation;
-  const root = Buffer.from(parsed.root_material_b64 ?? "", "base64");
-  if (root.length !== 32) {
-    throw new Error("mesh rendezvous corrupt: root material is not 32 bytes");
-  }
-  return parsed;
-}
+import { decodeMeshWindow } from "./mesh-payload.js";
 
 export interface MeshSyncPorts {
   /** Redis GET on the rendezvous key — null when absent. */
@@ -76,9 +56,19 @@ export async function syncMeshFromInfra(
   if (raw === null) {
     return { action: "mesh-empty", generation: null, anchor_sealed: sealed };
   }
-  const mesh = decodeMeshPayload(raw);
-  store.adoptRoot(mesh.generation, Buffer.from(mesh.root_material_b64, "base64"));
-  return { action: "adopted", generation: mesh.generation, anchor_sealed: sealed };
+  // Window-replace semantics (feature-field-security-fle D9.13): the
+  // rendezvous payload IS the authoritative window — adoption is monotonic
+  // for rotation joins, but retirement can only converge through replace.
+  // A generation absent from the payload dies from RAM; nothing physical
+  // can reference it because retirement happens only at total sweep
+  // completion.
+  const window = decodeMeshWindow(raw);
+  store.replaceWindow(window);
+  let current: number | null = null;
+  for (const generation of window.keys()) {
+    if (current === null || generation > current) current = generation;
+  }
+  return { action: "adopted", generation: current, anchor_sealed: sealed };
 }
 
 /** Canonical PG-metadata anchor probe — existence only, never key material.

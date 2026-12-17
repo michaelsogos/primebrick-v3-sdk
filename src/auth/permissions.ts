@@ -415,8 +415,10 @@ export const Permission = {
 
   // --- kms action permissions (Category-2 verbs — feature-field-security-fle
   // piece 11 ratified family kms.rotate/initialize/recover/import; members
-  // land with their milestone — M8 implements the genesis ceremony). ---
+  // land with their milestone — M8 implements the genesis ceremony, M9 the
+  // rotation ceremony). ---
   KMS_INITIALIZE: "kms.initialize",
+  KMS_ROTATE: "kms.rotate",
 
 
   // --- herald.provider (microservice entity — module-prefixed scope) ---

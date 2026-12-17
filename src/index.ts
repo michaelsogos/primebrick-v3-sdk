@@ -624,6 +624,9 @@ export { RedisMeshRootStore, KMS_MESH_RENDEZVOUS_KEY } from "./kms/redis-mesh-ro
 export { MeshDekCustody, FleKeyDestroyedError } from "./kms/dek-custody.js";
 export { syncMeshFromInfra, anchorExistsPg, type MeshSyncPorts, type MeshSyncOutcome } from "./kms/mesh-client-sync.js";
 export { parseWrappedBlob, buildWrappedBlob, WrappedBlobFormatError } from "./kms/mesh-blob-format.js";
+export { encodeMeshWindow, decodeMeshWindow } from "./kms/mesh-payload.js";
+export { sweepCryptoKeys, type SweepPorts, type SweepOutcome } from "./kms/sweep-crypto-keys.js";
+export { readActiveRotation, schemaHasStaleRows, type ActiveRotation } from "./kms/rotation-state.js";
 
 // ─── Vault (config-secret custody — arch-vault-kms lane M10-slice) ──────────
 export { VaultSecrets, VaultSecretMissingError, vaultSubject } from "./vault/vault-secrets.js";

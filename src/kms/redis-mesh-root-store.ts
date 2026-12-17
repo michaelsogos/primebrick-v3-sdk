@@ -53,4 +53,33 @@ export class RedisMeshRootStore implements MeshRootStore {
   markAnchorSealed(): void {
     this.sealed = true;
   }
+
+  /** The full in-window generation set — the sweep executor and the mesh
+   *  payload encoder need the complete picture, never just current. */
+  windowGenerations(): number[] {
+    return [...this.roots.keys()].sort((a, b) => a - b);
+  }
+
+  /** Authoritative window replacement (feature-field-security-fle D9.13):
+   *  the rendezvous payload IS the truth — generations absent from it are
+   *  retired and die from RAM. adoptRoot is monotonic-additive by design
+   *  and can never express retirement; the rotation state machine's
+   *  retirement step and the consumer boot-sync converge through this.
+   *  Safety: retirement only happens when zero stale-generation live rows
+   *  exist fleet-wide, so no live ciphertext can reference a dropped
+   *  generation — and even a lagging consumer holding extra RAM material
+   *  is harmless (nothing physical references it). */
+  replaceWindow(entries: ReadonlyMap<number, Buffer> | Iterable<readonly [number, Buffer]>): void {
+    const incoming = new Map(entries);
+    this.roots.clear();
+    for (const [generation, material] of incoming) {
+      this.roots.set(generation, material);
+    }
+    this.current = null;
+    for (const generation of this.roots.keys()) {
+      if (this.current === null || generation > this.current) {
+        this.current = generation;
+      }
+    }
+  }
 }
