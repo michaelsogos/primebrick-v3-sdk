@@ -178,4 +178,47 @@ describe("generatePageDocs", () => {
     expect(report.emitted).toContain("rules.mdx");
     expect(report.skipped.some((s) => s.route === "/system/job/rules")).toBe(false);
   });
+
+  it("a page route without label_key derives its title from the nav leaf by href — the PageHeader fallback chain, never the humanized path", () => {
+    // L1.NAMING contract (2026-12-17): the host PageHeader resolves the H1
+    // as decl.label_key → nav-leaf label (href match) → entity template.
+    // The docs generator must mirror the SAME chain, or the user guide
+    // drifts from what the user sees in the app the moment a route drops
+    // its override (the agentic-assistant precedent: title degraded to the
+    // bare humanized path segment).
+    const dir = mkdtempSync(join(tmpdir(), "docsgen-"));
+    const c = ctx(dir);
+    c.routes = [
+      {
+        route: "/system/ai/assistant", kind: "page",
+        component_url: "/svc/ai/api/v1/module-assets/ai-pages.js",
+        delivery: "remote",
+      } as DocRoute,
+    ];
+    c.sheets = [];
+    c.nav_leaves = [{ href: "/system/ai/assistant", label_key: "ai.nav.assistant" }];
+    c.translations = { ...TRANSLATIONS, "ai.nav.assistant": "Agentic Assistant" };
+    const report = generatePageDocs(c);
+    expect(report.emitted).toContain("assistant.mdx");
+    const page = readFileSync(join(dir, "assistant.mdx"), "utf8");
+    expect(page).toContain("title: Agentic Assistant");
+    expect(page).not.toContain("title: Assistant\n");
+  });
+
+  it("a page route without label_key AND without a matching leaf still falls back to the humanized path", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docsgen-"));
+    const c = ctx(dir);
+    c.routes = [
+      {
+        route: "/system/ai/assistant", kind: "page",
+        component_url: "/svc/ai/api/v1/module-assets/ai-pages.js",
+        delivery: "remote",
+      } as DocRoute,
+    ];
+    c.sheets = [];
+    c.nav_leaves = [];
+    const report = generatePageDocs(c);
+    const page = readFileSync(join(dir, "assistant.mdx"), "utf8");
+    expect(page).toContain("title: Assistant");
+  });
 });

@@ -24,7 +24,7 @@
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import type { ModuleNavDeclaration } from "@primebrick/core";
+import { flattenNavLeaves, type ModuleNavDeclaration } from "@primebrick/core";
 import { buildDocsPack } from "../docs-pack/build-docs-pack.js";
 import type { EntityRouteDecl } from "../http/service-routes.js";
 import {
@@ -213,6 +213,7 @@ export async function emitServiceDocs(input: EmitServiceDocsInput): Promise<Emit
       foreign_entities: foreignEntitiesFromRegistry(db.registry, service_code),
       idp_name: db.idp_name,
       access_namespace: nav.access,
+      nav_leaves: flattenNavLeaves(nav.nav ?? []).map((l) => ({ href: l.href, label_key: l.label_key })),
       out_dir: emitDir,
     });
     result.pages_emitted = rep.emitted.length;

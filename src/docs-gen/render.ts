@@ -44,6 +44,13 @@ export interface RenderContext {
   perm_values?: Record<string, string>;
   /** Merged translation dict — own schema first (the T() source). */
   translations: Record<string, string>;
+  /**
+   * The module's flattened nav leaves — powers the SAME title fallback
+   * the host PageHeader renders: a route without `label_key` derives its
+   * title from the leaf whose href matches the route, so the user guide
+   * can never drift from what the user sees in the app (L1.NAMING).
+   */
+  nav_leaves?: { href: string; label_key: string }[];
   /** Census option vocabularies for `options_source` fields. */
   census_options?: { emits: CensusOption[]; callables: CensusOption[] };
   /**
@@ -417,9 +424,15 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
     const kind = isCreate ? "create" : isEdit ? "edit" : "list";
     const declaredLabel = T(r.label_key);
     const declaredDesc = T(r.description_key);
+    // The host PageHeader chain mirrored: decl.label_key → nav leaf by
+    // href → humanized path. A route that drops its override (the 1:1
+    // nav-leaf surfaces) keeps the ONE ratified name in the user guide too.
+    const navLeafLabel = !declaredLabel
+      ? T(ctx.nav_leaves?.find((l) => l.href === route)?.label_key)
+      : undefined;
     const pageName = r.kind === "page"
-      ? (declaredLabel ?? titleOf(route))
-      : (declaredLabel && kind === "list" ? declaredLabel : interp(pageTitleTpl(kind)));
+      ? (declaredLabel ?? navLeafLabel ?? titleOf(route))
+      : (declaredLabel && kind === "list" ? declaredLabel : navLeafLabel ?? interp(pageTitleTpl(kind)));
     const purpose = declaredDesc ?? (isCreate
       ? pick(`system.settings.${leaf}.createSubtitle`, `system.settings.${leaf}.create.subtitle`, `system.entities.${tkey}.create.description`, `${ctx.service_code}.entities.${tkey}.create.description`) ?? `Create a new ${entSingularT.toLowerCase()}.`
       : isEdit
