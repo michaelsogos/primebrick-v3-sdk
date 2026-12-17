@@ -192,6 +192,7 @@ export function makeServiceRoutes(input: ServiceRoutesInput): ServiceRoutesHandl
         ...(cta?.variant ? { variant: cta.variant } : {}),
         ...(cta?.confirm_key ? { confirm_key: cta.confirm_key } : {}),
         ...(cta?.busy_key ? { busy_key: cta.busy_key } : {}),
+        ...(cta?.irreversible ? { irreversible: true } : {}),
       });
       customOps.set(entity, list);
       ctaByOp.set(`${entity}:${op}`, { cta, route: r });

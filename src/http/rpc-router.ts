@@ -276,7 +276,11 @@ export interface EntityOpCta {
   /** Per-row visibility gate — show the CTA only when `row[field]` is in
    *  `values` (e.g. `resume` only on `paused` rows, `enable` only when
    *  `enabled === false`). */
-  visible_on?: { field: string; values: (string | number | boolean)[] };
+  visible_on?: { field: string; values: (string | number | boolean | null)[] };
+  /** Declare when the op is irreversible (oblio-class: what it destroys can
+   *  never be recovered) — the ONE confirm dialog renders the irreversible
+   *  warning chrome. Default: purge-family ops only. */
+  irreversible?: boolean;
   /** Bulk ops only — require a selection and post `selected_uuids`.
    *  Default `false` for `*_all` global ops. */
   requires_selection?: boolean;

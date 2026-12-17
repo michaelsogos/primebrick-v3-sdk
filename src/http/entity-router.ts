@@ -205,6 +205,9 @@ export interface EntityCustomOp {
   variant?: ActionVariant;
   confirm_key?: string;
   busy_key?: string;
+  /** Irreversible operation (oblio-class) — the ONE confirm dialog renders
+   *  the irreversible warning chrome. See `EntityActionMeta.irreversible`. */
+  irreversible?: boolean;
   /** Display-once result channel — see `EntityActionMeta.result_sheet`.
    *  Inherited by the claimed standard action (`crud_action`) or carried
    *  by the custom op's own entry. */
@@ -705,6 +708,7 @@ function deriveActions(
         ...(c.color ? { color: c.color } : {}),
         ...(c.variant ? { variant: c.variant } : {}),
         ...(c.confirm_key ? { confirm_key: c.confirm_key } : {}),
+        ...(c.irreversible ? { irreversible: true } : {}),
         ...(c.busy_key ? { busy_key: c.busy_key } : {}),
         ...(c.result_sheet ? { result_sheet: c.result_sheet } : {}),
       };
