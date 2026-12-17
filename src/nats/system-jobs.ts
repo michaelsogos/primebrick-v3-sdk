@@ -80,3 +80,54 @@ export async function declareSystemJobs(
   );
   return res.results;
 }
+
+/** Control-plane routes for the dynamic cascade verbs (primebrick-job). */
+export const JOB_TRIGGERS_RETRACT_SUBJECT = "jobs.ctl.triggers.retract";
+export const JOB_TRIGGERS_REARM_SUBJECT = "jobs.ctl.triggers.rearm";
+export interface RetractRearmResult {
+  key: string;
+  action: "retracted" | "already_retracted" | "rearmed" | "already_armed" | "not_found";
+  uuid?: string;
+}
+async function cascadeSystemJobs(
+  subject: string,
+  keys: string[],
+  opts: { timeoutMs?: number; connection?: NatsConnection } = {},
+): Promise<RetractRearmResult[]> {
+  const svc = currentServiceCode();
+  const res = await callNats<{ results: RetractRearmResult[] }>(
+    subject,
+    { keys: keys.map((k) => `${svc}.${k}`) },
+    opts,
+  );
+  return res.results;
+}
+/**
+ * Retract (soft-delete) system-keyed trigger rows — the disarm half of a
+ * dynamic arming cascade (e.g. herald notification rules). Same namespace
+ * prefixing as declareSystemJobs: the caller can only lifecycle its own
+ * `<svc>.` keys. User disablement stays supreme because the ONLY actor who
+ * can retract a key is the owner service itself, driven by its own
+ * governed surface.
+ */
+export async function retractSystemJobs(
+  keys: string[],
+  opts: { timeoutMs?: number; connection?: NatsConnection } = {},
+): Promise<RetractRearmResult[]> {
+  return cascadeSystemJobs(JOB_TRIGGERS_RETRACT_SUBJECT, keys, opts);
+}
+/**
+ * Rearm (restore) system-keyed trigger rows — the reverse cascade. This is
+ * the explicit owner-driven inverse of a retract, never a code-driven
+ * resurrection: the materialize never-resurrect guard keeps blocking
+ * re-declarations, while this verb is exactly the restore path the guard
+ * itself prescribes. A missing row reports `not_found` — pair with a
+ * declareSystemJobs pass right after so first-enable and re-enable
+ * converge.
+ */
+export async function rearmSystemJobs(
+  keys: string[],
+  opts: { timeoutMs?: number; connection?: NatsConnection } = {},
+): Promise<RetractRearmResult[]> {
+  return cascadeSystemJobs(JOB_TRIGGERS_REARM_SUBJECT, keys, opts);
+}

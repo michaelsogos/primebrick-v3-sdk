@@ -305,9 +305,14 @@ export {
 } from "./nats/job-schedule.js";
 export {
   declareSystemJobs,
+  retractSystemJobs,
+  rearmSystemJobs,
   JOB_TRIGGERS_MATERIALIZE_SUBJECT,
+  JOB_TRIGGERS_RETRACT_SUBJECT,
+  JOB_TRIGGERS_REARM_SUBJECT,
   type SystemJobDecl,
   type MaterializeResult,
+  type RetractRearmResult,
 } from "./nats/system-jobs.js";
 export {
   JOB_RUN_ID_HEADER,

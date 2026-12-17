@@ -485,6 +485,22 @@ export const Permission = {
   HERALD_EMAIL_TEMPLATE_DUPLICATE_SINGLE: "herald.email_template.duplicate.single",
   HERALD_EMAIL_TEMPLATE_DUPLICATE_BULK: "herald.email_template.duplicate.bulk",
 
+  // --- herald notification_rule (S2 notification rules engine — arch-notification-system) ---
+  HERALD_NOTIFICATION_RULE_READ_ALL: "herald.notification_rule.read.all",
+  HERALD_NOTIFICATION_RULE_READ_SINGLE: "herald.notification_rule.read.single",
+  HERALD_NOTIFICATION_RULE_READ_AUDIT: "herald.notification_rule.read.audit",
+  HERALD_NOTIFICATION_RULE_EXPORT: "herald.notification_rule.export",
+  HERALD_NOTIFICATION_RULE_CREATE_SINGLE: "herald.notification_rule.create.single",
+  HERALD_NOTIFICATION_RULE_CREATE_BULK: "herald.notification_rule.create.bulk",
+  HERALD_NOTIFICATION_RULE_UPDATE_SINGLE: "herald.notification_rule.update.single",
+  HERALD_NOTIFICATION_RULE_UPDATE_BULK: "herald.notification_rule.update.bulk",
+  HERALD_NOTIFICATION_RULE_DELETE_SINGLE: "herald.notification_rule.delete.single",
+  HERALD_NOTIFICATION_RULE_DELETE_BULK: "herald.notification_rule.delete.bulk",
+  HERALD_NOTIFICATION_RULE_RESTORE_SINGLE: "herald.notification_rule.restore.single",
+  HERALD_NOTIFICATION_RULE_RESTORE_BULK: "herald.notification_rule.restore.bulk",
+  HERALD_NOTIFICATION_RULE_DUPLICATE_SINGLE: "herald.notification_rule.duplicate.single",
+  HERALD_NOTIFICATION_RULE_DUPLICATE_BULK: "herald.notification_rule.duplicate.bulk",
+
   // --- herald action permissions (Category-2 verbs — per-channel send grammar) ---
   HERALD_SEND_EMAIL: "herald.send.email",
   HERALD_LOG_CREATE_SINGLE: "herald.log.create.single",
