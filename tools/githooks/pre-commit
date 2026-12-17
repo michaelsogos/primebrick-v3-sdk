@@ -21,6 +21,24 @@ case "$branch" in
     # Resolution path can never deadlock: `gitflow finish` commits merges on
     # the base (MERGE_HEAD exempt above), never on a work branch.
     others=$(git for-each-ref --format='%(refname:short)' refs/heads/ | grep -E '^(feature|release|hotfix)/' | grep -v -x "$branch")
+    # Worktree-aware hygiene: refs/heads/ is SHARED across every worktree of
+    # the repository, but the one-branch rule guards THIS workspace. A branch
+    # checked out in another worktree belongs to that workspace's hygiene —
+    # parallel lanes living in linked worktrees are legitimate by construction
+    # and must never count as this workspace's "extra".
+    if [ -n "$others" ]; then
+      self_top=$(git rev-parse --show-toplevel)
+      elsewhere=$(git worktree list --porcelain | awk '
+        /^worktree / { wt = substr($0, 10) }
+        /^branch /   { print wt "\t" substr($0, 8) }
+      ' | grep -v "^${self_top}	" | cut -f2 | sed 's|^refs/heads/||')
+      kept=""
+      for b in $others; do
+        echo "$elsewhere" | grep -q -x "$b" || kept="$kept$b
+"
+      done
+      others=$(printf '%s' "$kept" | tr -d '\r' | sed '/^$/d')
+    fi
     if [ -n "$others" ]; then
       echo "" >&2
       echo "gitflow: *** COMMIT BLOCKED — more than one LOCAL work branch ***" >&2
