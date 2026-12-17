@@ -629,4 +629,5 @@ export { parseWrappedBlob, buildWrappedBlob, WrappedBlobFormatError } from "./km
 export { VaultSecrets, VaultSecretMissingError, vaultSubject } from "./vault/vault-secrets.js";
 export type { VaultSecretsDeps, VaultSqlExecutor, VaultDekResolver, VaultEntryRow } from "./vault/vault-secrets.js";
 export { setVaultSecrets, getVaultSecrets, peekVaultSecrets } from "./vault/vault-holder.js";
-export type { VaultSecretDeclaration } from "./microservice/vault-boot.js";
+export { bootVaultSecrets, migrateAndEnforceDeclarations, VAULT_ROTATED_SUBJECT } from "./microservice/vault-boot.js";
+export type { VaultSecretDeclaration, VaultBootDeps, VaultBootNatsPort } from "./microservice/vault-boot.js";

@@ -98,6 +98,19 @@ function isUndefinedTable(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { code?: string }).code === UNDEFINED_TABLE;
 }
 
+/** The audit twin `<schema>.config_entries_audit` exists only where the
+ *  entity carries @AuditTrail — system schema does (V2 finding: 3 rows
+ *  trapped plaintext deltas), us-v3 schemas do not. Probe once per boot:
+ *  to_regclass is the cheapest existence oracle, never throws. */
+async function auditTwinExists(execute: VaultSqlExecutor, schema: string): Promise<boolean> {
+  try {
+    const { rows } = await execute(`SELECT to_regclass($1) AS reg`, [`${schema}.config_entries_audit`]);
+    return (rows[0] as { reg?: unknown } | undefined)?.reg != null;
+  } catch {
+    return false;
+  }
+}
+
 export async function bootVaultSecrets(deps: VaultBootDeps): Promise<VaultSecrets | null> {
   const { pool, ownSchema, serviceName, nats } = deps;
   assertIdentifier(ownSchema, "schema");
@@ -241,17 +254,37 @@ export async function migrateAndEnforceDeclarations(
   // when pass 1 migrated nothing — a boot crashing between migrate and
   // delete must not immortalize the plaintext; the next boot completes the
   // erasure because existence in the vault is re-judged after the reload.
+  // The sweep is UNCONDITIONAL on migrate_from_config: generate-pure keys
+  // (mfa/notification class — fresh material generated, never copied) must
+  // see their well-known plaintext die exactly like copy-migrated keys —
+  // PIENA is universal, custody existing anywhere condemns plaintext
+  // everywhere (V2 design, arch-vault-kms).
+  const auditTwin = await auditTwinExists(execute, ownSchema);
   for (const d of declarations) {
-    if (d.migrate_from_config === false) continue;
     if (vault.get(d.key, d.scope ?? "global") === null) continue;
     const { rows } = await execute(
-      `SELECT COUNT(*) AS n FROM ${ownSchema}.config_entries WHERE key = $1`,
+      `SELECT uuid FROM ${ownSchema}.config_entries WHERE key = $1`,
       [d.key],
     );
-    const n = Number((rows[0] as { n?: unknown } | undefined)?.n ?? 0);
-    if (n === 0) continue;
+    if (rows.length === 0) continue;
+    // Audit scrub BEFORE the delete — the entity_uuid join dies with the
+    // rows (V2 design: redact-in-place, never delete-row — the audit EVENT
+    // survives governance-immutable, the secret MATERIAL dies). The delta
+    // shape is nested {field: {old, new}}; the scrub replaces the whole
+    // `value` node with the redaction marker, self-describing in audit UX.
+    if (auditTwin) {
+      const uuids = rows.map((r) => String((r as { uuid?: unknown }).uuid));
+      const { rows: scrubbed } = await execute(
+        `UPDATE ${ownSchema}.config_entries_audit SET delta = jsonb_set(delta, '{value}', '"<vault-migrated>"'::jsonb) ` +
+          `WHERE entity_uuid::text = ANY($1) AND delta ? 'value' AND coalesce(delta->'value'->>'new', '') NOT IN ('', '<vault-migrated>') RETURNING entity_uuid`,
+        [uuids],
+      );
+      if (scrubbed.length > 0) {
+        logger.done(`vault migration: ${d.key} audit deltas scrubbed (${scrubbed.length} rows — event survives, material dies)`, { tags: ["core"] });
+      }
+    }
     await execute(`DELETE FROM ${ownSchema}.config_entries WHERE key = $1`, [d.key]);
-    logger.done(`vault migration: ${d.key} plaintext erased from config_entries (${n} rows)`, { tags: ["core"] });
+    logger.done(`vault migration: ${d.key} plaintext erased from config_entries (${rows.length} rows)`, { tags: ["core"] });
   }
 
   // Enforcement — fail-closed naming every missing key, one error.
