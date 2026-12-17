@@ -59,12 +59,30 @@ export interface CsvSerializeHints {
   locale?: string;
   record?: Record<string, unknown>;
   timezoneField?: string;
+  /** currency-meta sibling field (Fase 2) — the row's own currency code
+   *  source for per-row ¤ resolution in numeric patterns (Fase 3b). */
+  currencyField?: string;
   defaultTimezone?: string;
 }
 
 /** Serialize ONE value to its canonical csv string form. Pure — zero I/O. */
 export function serializeCsvValue(value: unknown, hints?: CsvSerializeHints): string {
   if (value === null || value === undefined) return "";
+
+  if (
+    hints?.pattern &&
+    (hints.type === "number" || hints.type === "currency" || hints.type === "percentage") &&
+    typeof value === "number"
+  ) {
+    // Dev numeric pattern wins (Fase 3b): culture resolution is F8 — naked
+    // renders culture-INVARIANT on this data surface, the suffix pins
+    // explicitly; ¤ resolves per-row from the row's own currency data.
+    const parsed = cachedParseNumeric(hints.pattern, "");
+    return renderNumericValue(parsed, value, {
+      cultureKey: resolveNumericCultureKey(parsed, "csv", hints.locale ?? "en-GB"),
+      currencyCode: hints.currencyField ? (hints.record?.[hints.currencyField] as string | undefined) : undefined,
+    });
+  }
 
   if (hints?.pattern && (hints.type === "date" || hints.type === "datetime")) {
     // Dev pattern wins (Fase 3a): byte-exact LDML rendering in the request
@@ -117,6 +135,7 @@ export function serializeCsvValue(value: unknown, hints?: CsvSerializeHints): st
 // ---------------------------------------------------------------------------
 
 import { cachedParseLdml, formatPatternValue, formatPatternCivilValue } from "./ldml.js";
+import { cachedParseNumeric, renderNumericValue, resolveNumericCultureKey } from "./numeric-pattern.js";
 
 import { stringify as stringifySync } from "csv-stringify/sync";
 

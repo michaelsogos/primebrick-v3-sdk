@@ -221,8 +221,8 @@ export function validateLdmlForColumn(
 ): void {
   if (exportType !== 'datetime' && exportType !== 'date' && exportType !== 'dateonly') {
     throw new Error(
-      `export pattern for column "${columnKey}" declared on type "${exportType}" — ` +
-      'datetime-family patterns are the Fase-3a surface (numeric patterns arrive with Fase 3b)',
+      `export pattern for column "${columnKey}": datetime-family pattern on type "${exportType}" — ` +
+      'the pattern family must match the column type family (datetime patterns apply to datetime/date/dateonly)',
     );
   }
   if (exportType === 'dateonly') {

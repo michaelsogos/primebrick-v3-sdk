@@ -15,6 +15,7 @@ import type {
 } from './types.js';
 import { makeCsvWriter, serializeCsvValue } from './csv-serializer.js';
 import { cachedParseLdml, resolveWallComponents, ldmlToExcelNumFmt, formatPatternValue, formatPatternCivilValue } from './ldml.js';
+import { cachedParseNumeric, renderNumericValue, resolveNumericCultureKey, numericToExcelNumFmt, classifyExportPattern } from './numeric-pattern.js';
 import {
   getExcelDatePattern,
   getExcelDateTimePattern,
@@ -197,6 +198,7 @@ function buildCsvDataRow(
       locale,
       record: record as Record<string, unknown>,
       timezoneField: fieldMetadata?.timezoneField,
+      currencyField: fieldMetadata?.currencyField,
       defaultTimezone,
     });
   });
@@ -435,17 +437,35 @@ export async function exportDataWithTemplate(
               : getExcelDateTimePattern(locale);
             break;
           case 'number':
-            cell.numFmt = getExcelNumberPattern(displayDecimalCap(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined));
+            cell.numFmt = fieldMetadata.pattern
+              ? numericToExcelNumFmt(
+                  cachedParseNumeric(fieldMetadata.pattern, mappedFieldName),
+                  resolveNumericCultureKey(cachedParseNumeric(fieldMetadata.pattern, mappedFieldName), 'xlsx', locale),
+                  undefined,
+                )
+              : getExcelNumberPattern(displayDecimalCap(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined));
             break;
           case 'currency': {
             const currencyCode = fieldMetadata.currencyField
               ? (record[fieldMetadata.currencyField] as string)
               : 'EUR';
-            cell.numFmt = getExcelCurrencyPattern(locale, currencyCode, currencyDecimalWidth(currencyCode, typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined, locale));
+            cell.numFmt = fieldMetadata.pattern
+              ? numericToExcelNumFmt(
+                  cachedParseNumeric(fieldMetadata.pattern, mappedFieldName),
+                  resolveNumericCultureKey(cachedParseNumeric(fieldMetadata.pattern, mappedFieldName), 'xlsx', locale),
+                  currencyCode,
+                )
+              : getExcelCurrencyPattern(locale, currencyCode, currencyDecimalWidth(currencyCode, typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined, locale));
             break;
           }
           case 'percentage':
-            cell.numFmt = getExcelPercentagePattern(displayDecimalCap(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined));
+            cell.numFmt = fieldMetadata.pattern
+              ? numericToExcelNumFmt(
+                  cachedParseNumeric(fieldMetadata.pattern, mappedFieldName),
+                  resolveNumericCultureKey(cachedParseNumeric(fieldMetadata.pattern, mappedFieldName), 'xlsx', locale),
+                  undefined,
+                )
+              : getExcelPercentagePattern(displayDecimalCap(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined));
             break;
         }
       }
@@ -515,6 +535,20 @@ async function generateHtmlExport(
         // byte-exact LDML output in the request culture, zone conversion
         // only where the pattern declares it.
         if (fieldMetadata.pattern && value !== null && value !== undefined && value !== '') {
+          if (classifyExportPattern(fieldMetadata.pattern) === 'numeric') {
+            // Dev numeric pattern wins (Fase 3b) — html is the human surface:
+            // naked renders in the REQUEST culture, :{raw} pins invariant
+            // even here. ¤ resolves per-row from the row's own currency data.
+            if (typeof value === 'number') {
+              const parsedNum = cachedParseNumeric(fieldMetadata.pattern, mappedFieldName);
+              value = renderNumericValue(parsedNum, value, {
+                cultureKey: resolveNumericCultureKey(parsedNum, 'html', locale),
+                currencyCode: fieldMetadata.currencyField
+                  ? (record[fieldMetadata.currencyField] as string | undefined)
+                  : undefined,
+              });
+            }
+          } else {
           const parsed = cachedParseLdml(fieldMetadata.pattern, mappedFieldName);
           const rendered = fieldMetadata.type === 'dateonly'
             ? formatPatternCivilValue(value as Date | string, parsed, locale)
@@ -527,6 +561,7 @@ async function generateHtmlExport(
                 defaultTimezone,
               );
           if (rendered !== null) value = rendered;
+          }
         } else
         switch (fieldMetadata.type) {
           case 'date':
@@ -947,17 +982,35 @@ export async function exportDataWithTemplateToStream(
               : getExcelDateTimePattern(locale);
             break;
           case 'number':
-            cell.numFmt = getExcelNumberPattern(displayDecimalCap(typeof cellMetadata.precision === 'number' ? cellMetadata.precision : undefined));
+            cell.numFmt = cellMetadata.pattern
+              ? numericToExcelNumFmt(
+                  cachedParseNumeric(cellMetadata.pattern, mappedFieldName),
+                  resolveNumericCultureKey(cachedParseNumeric(cellMetadata.pattern, mappedFieldName), 'xlsx', locale),
+                  undefined,
+                )
+              : getExcelNumberPattern(displayDecimalCap(typeof cellMetadata.precision === 'number' ? cellMetadata.precision : undefined));
             break;
           case 'currency': {
             const currencyCode = cellMetadata.currencyField
               ? (record[cellMetadata.currencyField] as string)
               : 'EUR';
-            cell.numFmt = getExcelCurrencyPattern(locale, currencyCode, currencyDecimalWidth(currencyCode, typeof cellMetadata.precision === 'number' ? cellMetadata.precision : undefined, locale));
+            cell.numFmt = cellMetadata.pattern
+              ? numericToExcelNumFmt(
+                  cachedParseNumeric(cellMetadata.pattern, mappedFieldName),
+                  resolveNumericCultureKey(cachedParseNumeric(cellMetadata.pattern, mappedFieldName), 'xlsx', locale),
+                  currencyCode,
+                )
+              : getExcelCurrencyPattern(locale, currencyCode, currencyDecimalWidth(currencyCode, typeof cellMetadata.precision === 'number' ? cellMetadata.precision : undefined, locale));
             break;
           }
           case 'percentage':
-            cell.numFmt = getExcelPercentagePattern(displayDecimalCap(typeof cellMetadata.precision === 'number' ? cellMetadata.precision : undefined));
+            cell.numFmt = cellMetadata.pattern
+              ? numericToExcelNumFmt(
+                  cachedParseNumeric(cellMetadata.pattern, mappedFieldName),
+                  resolveNumericCultureKey(cachedParseNumeric(cellMetadata.pattern, mappedFieldName), 'xlsx', locale),
+                  undefined,
+                )
+              : getExcelPercentagePattern(displayDecimalCap(typeof cellMetadata.precision === 'number' ? cellMetadata.precision : undefined));
             break;
         }
       });

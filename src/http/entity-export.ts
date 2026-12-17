@@ -33,6 +33,7 @@ import type { EntityMeta, MetaColumn } from "@primebrick/core";
 import { exportDataWithTemplateToStream } from "../export/index.js";
 import type { ExportConfig, ExportFieldMetadata, ExportFileType } from "../export/types.js";
 import { parseLdmlPattern, validateLdmlForColumn } from "../export/ldml.js";
+import { parseNumericPattern, validateNumericForColumn, classifyExportPattern } from "../export/numeric-pattern.js";
 
 export interface EntityExportQuery {
   file_type: ExportFileType;
@@ -153,7 +154,14 @@ export async function streamEntityExport(
     const devPattern = cfg.formats?.fields?.[c.key]?.pattern;
     if (devPattern !== undefined) {
       const derived = exportFieldMetadata(c);
-      validateLdmlForColumn(parseLdmlPattern(devPattern, c.key), derived.type, derived.timezoneField, c.key);
+      // Two disjoint grammars (Fase 3b): the digit tokens 0/# classify the
+      // numeric family; everything else routes datetime. Each family carries
+      // its own construction-error surface — misuse is loud, never silent.
+      if (classifyExportPattern(devPattern) === 'numeric') {
+        validateNumericForColumn(parseNumericPattern(devPattern, c.key), derived.type, c.key);
+      } else {
+        validateLdmlForColumn(parseLdmlPattern(devPattern, c.key), derived.type, derived.timezoneField, c.key);
+      }
     }
   }
 
@@ -183,8 +191,11 @@ export async function streamEntityExport(
     // every consumption layer.
     const devPattern = cfg.formats?.fields?.[c.key]?.pattern;
     if (devPattern !== undefined) {
-      const parsed = parseLdmlPattern(devPattern, c.key);
-      validateLdmlForColumn(parsed, derived.type, derived.timezoneField, c.key);
+      if (classifyExportPattern(devPattern) === 'numeric') {
+        validateNumericForColumn(parseNumericPattern(devPattern, c.key), derived.type, c.key);
+      } else {
+        validateLdmlForColumn(parseLdmlPattern(devPattern, c.key), derived.type, derived.timezoneField, c.key);
+      }
       fields[c.key] = { ...derived, pattern: devPattern };
     } else {
       fields[c.key] = derived;
