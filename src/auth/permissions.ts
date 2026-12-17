@@ -647,6 +647,13 @@ export const Permission = {
   STORAGE_MULTIPART_UPLOAD_RESTORE_BULK: "storage.multipart_upload.restore.bulk",
   STORAGE_MULTIPART_UPLOAD_DUPLICATE_SINGLE: "storage.multipart_upload.duplicate.single",
   STORAGE_MULTIPART_UPLOAD_DUPLICATE_BULK: "storage.multipart_upload.duplicate.bulk",
+  // --- storage.vault_entry ---
+  STORAGE_VAULT_ENTRY_READ_ALL: "storage.vault_entry.read.all",
+  STORAGE_VAULT_ENTRY_READ_SINGLE: "storage.vault_entry.read.single",
+  STORAGE_VAULT_ENTRY_READ_AUDIT: "storage.vault_entry.read.audit",
+  STORAGE_VAULT_ENTRY_CREATE_SINGLE: "storage.vault_entry.create.single",
+  STORAGE_VAULT_ENTRY_UPDATE_SINGLE: "storage.vault_entry.update.single",
+  STORAGE_VAULT_ENTRY_DELETE_SINGLE: "storage.vault_entry.delete.single",
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
