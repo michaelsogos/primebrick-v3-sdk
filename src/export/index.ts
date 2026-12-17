@@ -11,7 +11,9 @@ import type {
   ExportOutputStreams,
   ExportFieldMapping,
   ExportFieldMetadata,
+  ExportMetadata,
 } from './types.js';
+import { makeCsvWriter, serializeCsvValue } from './csv-serializer.js';
 import {
   getExcelDatePattern,
   getExcelDateTimePattern,
@@ -163,21 +165,29 @@ function injectHtmlAppendix(
 }
 
 /**
- * Convert row array to CSV format (RFC 4180)
- * @param arr - Row values array
- * @returns CSV formatted string
+ * Build one csv data row from the RAW record — never from the xlsx-oriented
+ * typed row array. csv is a data surface (ratified design 2026-12-17): values
+ * serialize in canonical machine form through serializeCsvValue, and the
+ * datetime values are the record's ORIGINAL instants — applyTimezone never
+ * runs in the csv path, so the wall-shifted Dates built for xlsx must not
+ * leak here. Column iteration covers appendix positions too (they live in
+ * colMapping by the dynamic-position contract).
  */
-function convertToCsvRow(arr: (string | number | Date | null | undefined)[]): string {
-  return arr.map(val => {
-    if (val === null || val === undefined) return '';
-    let stringVal = val.toString();
-    // Escape quotes, commas, and newlines
-    if (stringVal.includes('"') || stringVal.includes(',') || stringVal.includes('\n') || stringVal.includes('\r')) {
-      stringVal = stringVal.replace(/"/g, '""');
-      return `"${stringVal}"`;
-    }
-    return stringVal;
-  }).join(',') + '\n';
+function buildCsvDataRow(
+  record: Record<string, unknown>,
+  colMapping: Record<number, string>,
+  fieldMapping: ExportFieldMapping,
+  metadata: ExportMetadata,
+): string[] {
+  const row: string[] = [];
+  Object.keys(colMapping).forEach(colNum => {
+    const colNumber = parseInt(colNum, 10);
+    const fieldName = colMapping[colNumber];
+    const mappedFieldName = resolveFieldName(fieldName, fieldMapping);
+    const fieldMetadata = metadata.fields[mappedFieldName];
+    row[colNumber] = serializeCsvValue(record[mappedFieldName], { type: fieldMetadata?.type });
+  });
+  return row.slice(1);
 }
 
 /**
@@ -283,8 +293,10 @@ export async function exportDataWithTemplate(
   });
   const writerSheet = excelWriter.addWorksheet(targetSheetName);
 
-  // Initialize CSV stream
+  // Initialize CSV stream — the dialect engine writes through makeCsvWriter
+  // (BOM/CRLF/RFC4180 quoting); type serialization is upstream per-cell.
   const csvWriteStream = fs.createWriteStream(outputPaths.csvOutputPath, { encoding: 'utf8' });
+  const csvWriter = makeCsvWriter(csvWriteStream, config.csv);
 
   // 1. Write static rows and translated headers (common to Excel and CSV)
   for (let i = 1; i < dataStartRow; i++) {
@@ -312,8 +324,7 @@ export async function exportDataWithTemplate(
     excelRow.commit();
     
     // Write to CSV (skip index 0 which ExcelJS uses as empty)
-    const cleanCsvRow = rowValues.slice(1);
-    csvWriteStream.write(convertToCsvRow(cleanCsvRow));
+    csvWriter.writeRow(rowValues.slice(1) as (string | number | null)[]);
   }
 
   // 2. Massive loop on records (Pure streaming)
@@ -398,9 +409,9 @@ export async function exportDataWithTemplate(
     
     excelRow.commit();
 
-    // Write same row to CSV
-    const cleanCsvDataRow = rowData.slice(1);
-    csvWriteStream.write(convertToCsvRow(cleanCsvDataRow));
+    // Write same row to CSV — from the RAW record, never the tz-shifted
+    // xlsx-oriented row array: csv carries canonical machine forms.
+    csvWriter.writeRow(buildCsvDataRow(record as Record<string, unknown>, colMapping, fieldMapping, metadata));
   }
 
   // Close and save final files
@@ -866,7 +877,10 @@ export async function exportDataWithTemplateToStream(
     outputStream.write(Buffer.from(buffer));
     outputStream.end();
   } else {
-    // CSV export - scan template to get static rows
+    // CSV export — the dialect engine writes through makeCsvWriter (BOM/CRLF/
+    // RFC4180 quoting); type serialization is upstream per-cell, raw record.
+    const csvWriter = makeCsvWriter(outputStream, config.csv);
+    // scan template to get static rows
     const readerWorkbook = new ExcelJS.Workbook();
     await readerWorkbook.xlsx.readFile(templatePath);
     const originalSheet = readerWorkbook.getWorksheet(1);
@@ -924,41 +938,14 @@ export async function exportDataWithTemplateToStream(
     // Write static rows to CSV
     for (let i = 1; i < dataStartRow; i++) {
       const rowValues = staticRows[i] || [];
-      const cleanCsvRow = rowValues.slice(1);
-      outputStream.write(convertToCsvRow(cleanCsvRow));
+      csvWriter.writeRow(rowValues.slice(1) as (string | number | null)[]);
     }
 
-    // Write data rows to CSV
+    // Write data rows to CSV — straight from the RAW record through the
+    // canonical serializer. applyTimezone never runs in the csv path: csv
+    // carries the instant, wall-clock conversion is xlsx/html rendering.
     for await (const record of data) {
-      const rowData: (string | number | Date | null)[] = [];
-      
-      Object.keys(colMapping).forEach(colNum => {
-        const colNumber = parseInt(colNum, 10);
-        const fieldName = colMapping[colNumber];
-        const mappedFieldName = resolveFieldName(fieldName, fieldMapping);
-        const fieldMetadata = metadata.fields[mappedFieldName];
-        
-        let value: string | number | Date | null = record[mappedFieldName] as string | number | Date | null;
-
-        if (fieldMetadata) {
-          switch (fieldMetadata.type) {
-            case 'date':
-            case 'datetime':
-              if (value) {
-                const timezone = fieldMetadata.timezoneField 
-                  ? (record[fieldMetadata.timezoneField] as string)
-                  : undefined;
-                value = applyTimezone(value as Date | string, timezone, defaultTimezone);
-              }
-              break;
-          }
-        }
-
-        rowData[colNumber] = value !== undefined && value !== null ? value : '';
-      });
-
-      const cleanCsvDataRow = rowData.slice(1);
-      outputStream.write(convertToCsvRow(cleanCsvDataRow));
+      csvWriter.writeRow(buildCsvDataRow(record as Record<string, unknown>, colMapping, fieldMapping, metadata));
     }
 
     outputStream.end();

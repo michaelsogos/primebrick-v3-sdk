@@ -71,6 +71,7 @@
     "@primebrick/core": "workspace:*",
     "@primebrick/dal-pg": "workspace:*",
     "countries-list": "3.4.1",
+    "csv-stringify": "6.6.0",
     "exceljs": "4.4.0",
     "handlebars": "4.7.10",
     "jose": "6.2.12",

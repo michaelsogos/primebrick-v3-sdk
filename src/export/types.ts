@@ -44,6 +44,14 @@ export interface ExportConfig {
    *  tags — a collision is an explicit construction error, not a silent
    *  duplication. */
   appendix_columns?: string[];
+  /** csv dialect overrides — defaults are the ratified canonical dialect
+   *  (comma delimiter, `"` quoting, CRLF record terminators, UTF-8 BOM).
+   *  Declared here explicitly, never hardcoded in the writer. */
+  csv?: {
+    delimiter?: string;
+    bom?: boolean;
+    line_ending?: "crlf" | "lf";
+  };
 }
 
 export interface ExportOutputPaths {
