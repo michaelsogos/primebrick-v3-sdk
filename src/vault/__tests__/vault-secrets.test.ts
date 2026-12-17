@@ -4,7 +4,7 @@
  * Contract pinned here:
  * - write seals BEFORE the store: at rest the value is always `enc:v1:`
  *   envelope ciphertext, never the plaintext — in rows as in backups;
- * - rotation IS versioning: one row per version, latest wins at load;
+ * - rotation IS versioning: one row per revision, latest wins at load;
  * - consumption is load-once → cache → zero-DB get/require, and require is
  *   fail-closed with a refusal that NAMES the missing key (spec G5);
  * - just-in-time migration seals legacy plaintext as v1 exactly once.
@@ -20,7 +20,7 @@ import { VaultSecrets, VaultSecretMissingError, vaultSubject } from "../vault-se
 interface FakeRow {
   scope: string;
   key: string;
-  version: number;
+  revision: number;
   ciphertext: string;
   created_by: string | null;
   deleted_at: null;
@@ -34,9 +34,9 @@ function makeFakePg() {
       for (const row of rows) {
         const id = `${row.scope}:${row.key}`;
         const cur = latest.get(id);
-        if (!cur || row.version > cur.version) latest.set(id, row);
+        if (!cur || row.revision > cur.revision) latest.set(id, row);
       }
-      return { rows: [...latest.values()].map(({ scope, key, version, ciphertext }) => ({ scope, key, version, ciphertext })) };
+      return { rows: [...latest.values()].map(({ scope, key, revision, ciphertext }) => ({ scope, key, revision, ciphertext })) };
     }
     if (sql.includes("COUNT(*)")) {
       const [scope, key] = params as [string, string];
@@ -45,10 +45,10 @@ function makeFakePg() {
     }
     if (sql.includes("INSERT INTO")) {
       const [scope, key, ciphertext, actor] = params as [string, string, string, string | null];
-      const versions = rows.filter((r) => r.scope === scope && r.key === key).map((r) => r.version);
-      const version = versions.length === 0 ? 1 : Math.max(...versions) + 1;
-      rows.push({ scope, key, version, ciphertext, created_by: actor, deleted_at: null });
-      return { rows: [{ version }] };
+      const versions = rows.filter((r) => r.scope === scope && r.key === key).map((r) => r.revision);
+      const revision = versions.length === 0 ? 1 : Math.max(...versions) + 1;
+      rows.push({ scope, key, revision, ciphertext, created_by: actor, deleted_at: null });
+      return { rows: [{ revision }] };
     }
     throw new Error(`fake pg received unknown SQL: ${sql.slice(0, 80)}`);
   };
@@ -101,7 +101,7 @@ describe("VaultSecrets — custody round-trip", () => {
     expect(v2).toBe(2);
     expect(pg.rows).toHaveLength(2);
     // a fresh loader instance over the SAME store + SAME custody (the boot
-    // restart truth) sees only the latest version — isolated store so the
+    // restart truth) sees only the latest revision — isolated store so the
     // rows above (sealed under a different test-double custody) never mix
     const pg2 = makeFakePg();
     const sharedResolver = makeFakeDekResolver();

@@ -13,7 +13,7 @@
  *
  * Physical layout (binding #3): ciphertext rests inline in PG rows of the
  * VaultStorage surface itself — `storage.vault_entries`, ONE ROW PER VERSION
- * (fabric SecretVault precedent: current = max(version), never a duplicated
+ * (fabric SecretVault precedent: current = max(revision), never a duplicated
  * pointer that can diverge). NEVER byte-path/SeaweedFS: the payload is tiny,
  * platform-written, and already ciphertext — safe-in-backup by construction
  * (piece 10 argument). The scan pipeline never applies: this is not an
@@ -75,7 +75,7 @@ export type VaultDekResolver = (input: {
 export interface VaultEntryRow {
   scope: string;
   key: string;
-  version: number;
+  revision: number;
   ciphertext: string;
 }
 
@@ -117,14 +117,14 @@ export class VaultSecrets {
     return `${scope}:${key}`;
   }
 
-  /** Latest version of every alive entry — DISTINCT ON keeps exactly the
-   *  max-version row per (scope, key); readers never apply window policy. */
+  /** Latest revision of every alive entry — DISTINCT ON keeps exactly the
+   *  max-revision row per (scope, key); readers never apply window policy. */
   private async readLatestRows(): Promise<VaultEntryRow[]> {
     const { rows } = await this.execute(
-      `SELECT DISTINCT ON (scope, key) scope, key, version, ciphertext
+      `SELECT DISTINCT ON (scope, key) scope, key, revision, ciphertext
        FROM ${this.table()}
        WHERE deleted_at IS NULL
-       ORDER BY scope, key, version DESC`,
+       ORDER BY scope, key, revision DESC`,
       [],
     );
     return rows as unknown as VaultEntryRow[];
@@ -174,10 +174,10 @@ export class VaultSecrets {
     return value;
   }
 
-  /** Write a new version of a secret — rotation IS a new row (versioning
+  /** Write a new revision of a secret — rotation IS a new row (versioning
    *  IS rotation, the ratified surface doctrine). The plaintext is sealed
    *  BEFORE touching the store: the value at rest is always the envelope
-   *  ciphertext, in rows, in audit, in backups. Returns the version. */
+   *  ciphertext, in rows, in audit, in backups. Returns the revision. */
   async write(input: { key: string; plaintext: string; scope?: string; actor?: string | null }): Promise<number> {
     const scope = input.scope ?? "global";
     VaultSecrets.assertKey(input.key);
@@ -187,24 +187,24 @@ export class VaultSecrets {
     const ciphertext = sealFieldValue(dek, subject, input.plaintext);
 
     // Version allocation inside the INSERT's own CTE — concurrent writers
-    // race on the (scope, key, version) unique constraint; the loser retries
+    // race on the (scope, key, revision) unique constraint; the loser retries
     // once against the winner's row, exactly like the custody DEK race.
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const { rows } = await this.execute(
           `WITH cur AS (
-             SELECT COALESCE(MAX(version), 0) AS v FROM ${this.table()} WHERE scope = $1 AND key = $2
+             SELECT COALESCE(MAX(revision), 0) AS v FROM ${this.table()} WHERE scope = $1 AND key = $2
            )
-           INSERT INTO ${this.table()} (scope, key, version, ciphertext, created_by)
+           INSERT INTO ${this.table()} (scope, key, revision, ciphertext, created_by)
            SELECT $1, $2, cur.v + 1, $3, $4 FROM cur
-           RETURNING version`,
+           RETURNING revision`,
           [scope, input.key, ciphertext, input.actor ?? null],
         );
-        const version = Number((rows[0] as { version: number | bigint }).version);
+        const revision = Number((rows[0] as { revision: number | bigint }).revision);
         if (this.cache !== null) {
           this.cache.set(this.cacheKey(scope, input.key), input.plaintext);
         }
-        return version;
+        return revision;
       } catch (error) {
         const message = (error as Error).message ?? "";
         const isRace = message.includes("duplicate key") || message.includes("unique constraint");
@@ -216,7 +216,7 @@ export class VaultSecrets {
 
   /** Just-in-time migration (fabric boot-self-heal precedent): when the
    *  vault has NO row for the key but a plaintext legacy config value
-   *  exists, seal it in as version 1. Returns true when THIS call migrated.
+   *  exists, seal it in as revision 1. Returns true when THIS call migrated.
    *  The caller owns deleting the legacy config row in the same boot —
    *  migration shape PIENA: the plaintext dies, no zombie pointer. */
   async migratePlaintext(input: { key: string; plaintext: string; scope?: string; actor?: string | null }): Promise<boolean> {

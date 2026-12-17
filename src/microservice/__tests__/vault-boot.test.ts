@@ -25,7 +25,7 @@ import { migrateAndEnforceDeclarations } from "../vault-boot.js";
 interface VaultRow {
   scope: string;
   key: string;
-  version: number;
+  revision: number;
   ciphertext: string;
 }
 interface ConfigRow {
@@ -44,16 +44,16 @@ function makeFakePg() {
       for (const row of vaultRows) {
         const id = `${row.scope}:${row.key}`;
         const cur = latest.get(id);
-        if (!cur || row.version > cur.version) latest.set(id, row);
+        if (!cur || row.revision > cur.revision) latest.set(id, row);
       }
-      return { rows: [...latest.values()].map(({ scope, key, version, ciphertext }) => ({ scope, key, version, ciphertext })) };
+      return { rows: [...latest.values()].map(({ scope, key, revision, ciphertext }) => ({ scope, key, revision, ciphertext })) };
     }
     if (sql.includes("INSERT INTO")) {
       const [scope, key, ciphertext] = params as [string, string, string];
-      const versions = vaultRows.filter((r) => r.scope === scope && r.key === key).map((r) => r.version);
-      const version = versions.length === 0 ? 1 : Math.max(...versions) + 1;
-      vaultRows.push({ scope, key, version, ciphertext });
-      return { rows: [{ version }] };
+      const versions = vaultRows.filter((r) => r.scope === scope && r.key === key).map((r) => r.revision);
+      const revision = versions.length === 0 ? 1 : Math.max(...versions) + 1;
+      vaultRows.push({ scope, key, revision, ciphertext });
+      return { rows: [{ revision }] };
     }
     // config_entries statements (migration unit)
     if (sql.includes("SELECT value FROM") && sql.includes("config_entries") && sql.includes("deleted_at IS NULL")) {
@@ -138,7 +138,7 @@ describe("migrateAndEnforceDeclarations — migration shape PIENA", () => {
     await migrateAndEnforceDeclarations(vault, pg.execute, "ai", "ai-service", [{ key: "llm_api_key" }]);
 
     expect(pg.configRows).toHaveLength(0);
-    // no duplicate migration: still exactly one vault version
+    // no duplicate migration: still exactly one vault revision
     expect(pg.vaultRows).toHaveLength(1);
   });
 
