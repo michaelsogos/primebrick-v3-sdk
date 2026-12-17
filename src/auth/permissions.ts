@@ -452,6 +452,11 @@ export const Permission = {
   EMAILSENDER_SEND: "emailsender.send",
   EMAILSENDER_LOG_CREATE_SINGLE: "emailsender.log.create.single",
 
+  // --- kms action permissions (Category-2 verbs — feature-field-security-fle
+  // piece 11 ratified family kms.rotate/initialize/recover/import; members
+  // land with their milestone — M8 implements the genesis ceremony). ---
+  KMS_INITIALIZE: "kms.initialize",
+
 
   // --- herald.provider (microservice entity — module-prefixed scope) ---
   HERALD_PROVIDER_READ_ALL: "herald.provider.read.all",
