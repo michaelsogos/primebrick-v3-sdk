@@ -146,12 +146,29 @@ export function parseLdmlPattern(pattern: string, columnKey: string): ParsedLdml
         i += 2;
         continue;
       }
-      const close = body.indexOf("'", i + 1);
-      if (close === -1) {
+      // ICU quoting semantics: inside a quoted section a doubled '' is a
+      // literal apostrophe, NOT the close — the quote closes only at a
+      // single undoubled '. A naive indexOf-close would eat the escape and
+      // lose the apostrophe (measured divergence, fixed in both languages).
+      let j = i + 1;
+      let segmentClosed = false;
+      while (j < body.length) {
+        if (body[j] === "'") {
+          if (body[j + 1] === "'") {
+            literal += "'";
+            j += 2;
+            continue;
+          }
+          segmentClosed = true;
+          break;
+        }
+        literal += body[j];
+        j++;
+      }
+      if (!segmentClosed) {
         throw new Error(`export pattern for column "${columnKey}": unterminated quoted literal in "${pattern}"`);
       }
-      literal += body.slice(i + 1, close);
-      i = close + 1;
+      i = j + 1;
       continue;
     }
     const hit = TOKEN_TABLE.find(([tok]) => body.startsWith(tok, i));
