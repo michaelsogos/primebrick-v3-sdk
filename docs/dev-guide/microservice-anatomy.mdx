@@ -24,6 +24,7 @@ configureInternalClient               → every outbound internalFetch signed+se
 HTTP server (routeHandler)          → provenance verify (enforce) → auth → RBAC → validate → handler
 ServiceRegistrar.register + heartbeat → announces to the BE registry
 docs-pack manifest check            → capabilities += "docs_pack"
+mesh sync + VaultSecretLoader     → every service joins the mesh; declared vaultSecrets migrate (just-in-time, self-healing) and load into the zero-DB memory cache — see vault-secrets
 onReady(ctx)                      → service-specific wiring (subscribers, jobs)
 graceful-shutdown hooks             → reverse-order teardown (dalClose, nats drain, http close)
 ```

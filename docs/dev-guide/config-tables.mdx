@@ -27,8 +27,10 @@ labels, and a reusable admin UI for free.
 | Validation | App-level only | DB `enum_values` + BE upsert validation + FE widget validation |
 
 Env vars are still used for the **bootstrap connection** (`DATABASE_URL`,
-`NODE_ENV`) and for secrets that must never touch the DB. Everything else
-lives in a config table.
+`NODE_ENV`). Operational secrets do NOT live here anymore — they are
+sealed, versioned vault entries migrated out of config tables at boot;
+see [vault-secrets](vault-secrets). Everything else lives in a config
+table.
 
 ## Standard table shape
 
