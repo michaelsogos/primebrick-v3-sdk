@@ -39,11 +39,23 @@ import { getRedisClient } from "../cache/redis-client.js";
 import { invalidateAuthConfig, loadAuthConfig } from "../auth/auth-config-cache.js";
 import type { SqlPoolPort } from "../secrets/secret-vault.js";
 import { logger } from "../lifecycle/logger.js";
+import { NatsClient } from "../nats/nats-client.js";
 import { extJsonStringify } from "../json/ext-json.js";
 
 /** NATS subject carrying rotation hints — metadata only (scope/key/version),
  *  never key material. Pinned in arch-vault-kms.md design section. */
 export const VAULT_ROTATED_SUBJECT = "vault.rotated";
+
+/** JetStream stream carrying the vault event family — ensured at every boot
+ *  of the vault machinery, because the platform publish primitive is
+ *  JetStream-durable: publishing to a subject no stream captures never
+ *  receives its PubAck and the client times out (the exact failure observed
+ *  2026-12-17 — rotations converged through best-effort core delivery while
+ *  every publish errored). Hints are ephemeral by nature — a service down
+ *  during a rotation reloads the vault at boot anyway — so retention is a
+ *  short staleness bound, never a replay log. */
+export const VAULT_EVENTS_STREAM = "VAULT";
+const VAULT_HINTS_MAX_AGE_SECS = 3600;
 
 /** Declaration of one secret the service consumes — drives just-in-time
  *  migration from config_entries and boot-time enforcement. snake_case per
@@ -301,6 +313,15 @@ export async function migrateAndEnforceDeclarations(
 }
 
 function wireRotationHint(vault: VaultSecrets, nats: VaultBootNatsPort): void {
+  // Stream ensure first — idempotent, every boot of every service. Without
+  // it the publisher's ack never arrives (timeout noise on every rotation)
+  // and the durability the platform mandates for state-carrying traffic is
+  // absent. The subscription proceeds regardless: core delivery converges
+  // live services even if the ensure itself fails.
+  void NatsClient.ensureStream(VAULT_EVENTS_STREAM, [VAULT_ROTATED_SUBJECT], {
+    maxAgeSecs: VAULT_HINTS_MAX_AGE_SECS,
+    discard: "old",
+  }).catch((err) => logger.error("vault stream ensure failed — rotation hints lose durability", { tags: ["core"], error: err }));
   void nats
     .subscribe(VAULT_ROTATED_SUBJECT, async () => {
       try {
