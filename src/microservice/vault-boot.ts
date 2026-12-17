@@ -175,9 +175,14 @@ export async function bootVaultSecrets(deps: VaultBootDeps): Promise<VaultSecret
   // 3+4. Just-in-time migration, generation, enforcement — extracted unit.
   await migrateAndEnforceDeclarations(vault, execute, ownSchema, serviceName, declarations);
 
-  // 5. Publish + propagate.
+  // 5. Publish + propagate. The just-in-time migration may have MOVED the
+  // auth-relevant secrets out of config plaintext, so the auth cache must be
+  // reloaded, never just invalidated — an invalidate without the reload leaves
+  // getAuthConfig() throwing on every subsequent authed request (the same
+  // invalidate+reload pair the rotation hint and the config.changed handler run).
   setVaultSecrets(vault);
   invalidateAuthConfig();
+  await loadAuthConfig();
   wireRotationHint(vault, nats);
   logger.done("VaultSecretLoader ready — secrets cached, zero-DB hot path", { tags: ["core"] });
   return vault;
