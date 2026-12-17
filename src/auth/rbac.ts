@@ -53,18 +53,22 @@ export function checkRbac(
     return { allowed: true };
   }
 
-  // Sentinel: AUTHENTICATED_ADMIN → allowed only for admins.
-  // Placed AFTER the admin and system bypasses so that trusted principals
-  // (admins, system API keys) still bypass, while regular non-admin users
-  // get { allowed: false } instead of falling through to pattern matching.
-  if (requiredPermissions.includes(Permission.AUTHENTICATED_ADMIN)) {
-    return { allowed: false };
-  }
-
-  // Filter out sentinels — they were already checked above
+  // Sentinel: AUTHENTICATED_ADMIN — placed after the admin/system bypasses,
+  // so for the caller reaching this point it is unsatisfiable. In a MIXED
+  // list (OR semantics) it simply does not contribute — the real permissions
+  // still decide; in a sentinel-only list nothing survives the filter below
+  // and the caller is denied. Never an early return here: short-circuiting
+  // false would silently erase the real permissions mixed into the same
+  // list — the trap surfaced by the first mixed consumer (the M8 kms
+  // ceremony routes: `kms.initialize` holders were denied by the inert
+  // sentinel riding alongside).
   const realPerms = requiredPermissions.filter((p) => !isPermissionSentinel(p));
   if (realPerms.length === 0) {
-    return { allowed: true };
+    // Vacuous input (no requirements at all) stays vacuously allowed. A
+    // non-empty list that filters down to nothing was sentinel-only:
+    // PUBLIC/AUTHENTICATED_USER would have returned true above, so the only
+    // way to land here is unsatisfiable AUTHENTICATED_ADMIN — deny.
+    return { allowed: requiredPermissions.length === 0 };
   }
 
   if (mode === "all") {

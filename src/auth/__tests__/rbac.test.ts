@@ -75,3 +75,39 @@ describe("checkRbac — sentinel isolation", () => {
     expect(result.allowed).toBe(true);
   });
 });
+
+describe("checkRbac — mixed sentinel + real permission lists (OR semantics)", () => {
+  it("non-admin holding the real permission passes a mixed list — the inert sentinel never erases it", () => {
+    // The M8 trap: `[kms.initialize, AUTHENTICATED_ADMIN]` must allow the
+    // non-admin operator who holds kms.initialize — the sentinel is inert
+    // for them, never a veto (admins already passed via the bypass above).
+    const operator = makeUser({ isAdmin: false, permissions: new Set(["kms.initialize"]) });
+    const result = checkRbac(operator, ["kms.initialize", Permission.AUTHENTICATED_ADMIN]);
+    expect(result.allowed).toBe(true);
+  });
+
+  it("non-admin WITHOUT the real permission is denied by a mixed list", () => {
+    const plain = makeUser({ isAdmin: false });
+    const result = checkRbac(plain, ["kms.initialize", Permission.AUTHENTICATED_ADMIN]);
+    expect(result.allowed).toBe(false);
+  });
+
+  it("sentinel-only ADMIN list still denies a non-admin holding an unrelated real permission", () => {
+    // The original defensive intent is preserved: the sentinel alone is a
+    // pure admin gate — no real permission in the list means no pass.
+    const nonAdminWithUpdate = makeUser({ isAdmin: false, permissions: new Set(["users.update.single"]) });
+    const result = checkRbac(nonAdminWithUpdate, [Permission.AUTHENTICATED_ADMIN]);
+    expect(result.allowed).toBe(false);
+  });
+
+  it("admin passes a mixed list via the bypass even without the real permission", () => {
+    const admin = makeUser({ isAdmin: true });
+    const result = checkRbac(admin, ["kms.initialize", Permission.AUTHENTICATED_ADMIN]);
+    expect(result.allowed).toBe(true);
+  });
+
+  it("empty requirements stay vacuously allowed", () => {
+    const result = checkRbac(makeUser({ isAdmin: false }), []);
+    expect(result.allowed).toBe(true);
+  });
+});
