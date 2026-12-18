@@ -8,7 +8,7 @@
  * Conventions enforced mechanically — error today, error tomorrow:
  *
  * - R1 plural list leaf — `routes[].kind === 'list'` must end in a plural
- *   segment (`pluralize.isPlural`). `/system/job/job-schedules` ✓,
+ *   segment (`pluralize.isPlural`). `/system/chancellor/job-schedules` ✓,
  *   `/system/job` ✗. Entities are singular, their pages/routes plural.
  * - R2 nav leaf — a leaf nav href that resolves to a declared `list`
  *   route inherits R1; a href resolving to another kind is exempt; a href
@@ -175,7 +175,7 @@ function validateFormPage(form: unknown, path: string): string | null {
  * A module's access-axis namespace — `access.{app}.{module}` with the
  * `part_of === code` collapse (same rule as the URL prefix). Declared
  * `access` keys on the nav declaration MUST live under it: job can only
- * gate `access.system.job.*`, never `access.system.settings.*`.
+ * gate `access.system.chancellor.*`, never `access.system.settings.*`.
  */
 export function accessNamespace(code: string, partOf: string): string {
   return partOf === code ? `access.${code}` : `access.${partOf}.${code}`;

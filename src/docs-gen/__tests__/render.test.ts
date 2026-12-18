@@ -14,31 +14,31 @@ const JOB_META = {
   entity: "job_rule",
   translation_key: "job_rule",
   columns: [
-    { key: "name", type: "varchar(200)", pg_type: "varchar(200)", nullable: false, max_length: 200, default_visible: true, sortable: true, filterable: true, label_key: "job.entities.job_rule.fields.name" },
+    { key: "name", type: "varchar(200)", pg_type: "varchar(200)", nullable: false, max_length: 200, default_visible: true, sortable: true, filterable: true, label_key: "chancellor.entities.job_rule.fields.name" },
     // Control/options contract lives on the COLUMN (MetaColumn) —
     // placements only position fields.
-    { key: "event_subject", type: "varchar(200)", pg_type: "varchar(200)", nullable: false, max_length: 200, format: "nats-subject", default_visible: true, sortable: false, filterable: true, options_source: "census.emits", allow_create: false, label_key: "job.entities.job_rule.fields.event_subject" },
-    { key: "payload_map", type: "jsonb", pg_type: "jsonb", nullable: true, json_schema: {}, default_visible: false, widget: "payload_map", label_key: "job.entities.job_rule.fields.payload_map" },
+    { key: "event_subject", type: "varchar(200)", pg_type: "varchar(200)", nullable: false, max_length: 200, format: "nats-subject", default_visible: true, sortable: false, filterable: true, options_source: "census.emits", allow_create: false, label_key: "chancellor.entities.job_rule.fields.event_subject" },
+    { key: "payload_map", type: "jsonb", pg_type: "jsonb", nullable: true, json_schema: {}, default_visible: false, widget: "payload_map", label_key: "chancellor.entities.job_rule.fields.payload_map" },
   ],
 };
 
 const TRANSLATIONS = {
-  "job.entities.job_rule.plural": "Job rules",
-  "job.entities.job_rule.singular": "Job rule",
-  "job.entities.job_rule.fields.name": "Rule name",
-  "job.entities.job_rule.fields.event_subject": "Event",
-  "job.entities.job_rule.fields.payload_map": "Payload map",
+  "chancellor.entities.job_rule.plural": "Job rules",
+  "chancellor.entities.job_rule.singular": "Job rule",
+  "chancellor.entities.job_rule.fields.name": "Rule name",
+  "chancellor.entities.job_rule.fields.event_subject": "Event",
+  "chancellor.entities.job_rule.fields.payload_map": "Payload map",
   "crm.events.customerChanged.label": "Customer changed",
   "crm.events.customerChanged.description": "Published when a customer record changes.",
 };
 
 const ROUTES: DocRoute[] = [
   {
-    route: "/system/job/rules", kind: "list", entity: "job_rule",
-    label_key: "job.entities.job_rule.plural", delivery: "host-static",
+    route: "/system/chancellor/rules", kind: "list", entity: "job_rule",
+    label_key: "chancellor.entities.job_rule.plural", delivery: "host-static",
   },
   {
-    route: "/system/job/rules/create", kind: "create", entity: "job_rule",
+    route: "/system/chancellor/rules/create", kind: "create", entity: "job_rule",
     delivery: "archetype",
     form: {
       fields: [
@@ -49,19 +49,19 @@ const ROUTES: DocRoute[] = [
     },
   },
   {
-    route: "/system/job/rules/{uuid}", kind: "detail", entity: "job_rule",
+    route: "/system/chancellor/rules/{uuid}", kind: "detail", entity: "job_rule",
     delivery: "archetype",
     form: { fields: [{ key: "name" }] },
   },
 ];
 
 const SHEETS: DocSheet[] = [{
-  key: "job.runDetail",
-  label_key: "job.jobs.runDetail.title",
-  component_url: "/svc/job/api/v1/module-assets/jobs-page.js",
+  key: "chancellor.runDetail",
+  label_key: "chancellor.jobs.runDetail.title",
+  component_url: "/svc/chancellor/api/v1/module-assets/jobs-page.js",
   default_options: { side: "right", modal: true },
   facts: {
-    route: "sheet:job.runDetail", fields: {}, navigations: [], composables: [],
+    route: "sheet:chancellor.runDetail", fields: {}, navigations: [], composables: [],
     schemaVar: null, superRefines: 0, customActions: [], constUrls: {},
     widgets: [], i18nKeys: [],
     endpoints: [{ method: "GET", path: "/api/v1/entities/job_run/{uuid}" }],
@@ -71,7 +71,7 @@ const SHEETS: DocSheet[] = [{
 
 function ctx(outDir: string): RenderContext {
   return {
-    service_code: "job",
+    service_code: "chancellor",
     routes: ROUTES,
     sheets: SHEETS,
     meta_by_entity: { job_rule: JOB_META },
@@ -91,7 +91,7 @@ function ctx(outDir: string): RenderContext {
       emits: [{ subject: "crm.customer.changed", label_key: "crm.events.customerChanged.label", description_key: "crm.events.customerChanged.description", service: "crm" }],
       callables: [],
     },
-    access_namespace: "access.system.job",
+    access_namespace: "access.system.chancellor",
     out_dir: outDir,
   };
 }
@@ -118,7 +118,7 @@ describe("generatePageDocs", () => {
     // format prose from meta
     expect(create).toContain("NATS subject");
     // access grant note
-    expect(create).toContain("access.system.job");
+    expect(create).toContain("access.system.chancellor");
 
     const list = readFileSync(join(dir, "rules.mdx"), "utf8");
     expect(list).toContain("## Columns");
@@ -134,7 +134,7 @@ describe("generatePageDocs", () => {
     expect(sheet).toContain("side sheet");
     expect(sheet).toContain("run_uuid");
     // no caller → declared-surface fallback prose
-    expect(sheet).toContain("openSheet('job.runDetail')");
+    expect(sheet).toContain("openSheet('chancellor.runDetail')");
   });
 
   it("auto-deletes ghost mdx files not re-emitted", () => {
@@ -176,7 +176,7 @@ describe("generatePageDocs", () => {
     c.foreign_entities = ["job_rule"];
     const report = generatePageDocs(c);
     expect(report.emitted).toContain("rules.mdx");
-    expect(report.skipped.some((s) => s.route === "/system/job/rules")).toBe(false);
+    expect(report.skipped.some((s) => s.route === "/system/chancellor/rules")).toBe(false);
   });
 
   it("a page route without label_key derives its title from the nav leaf by href — the PageHeader fallback chain, never the humanized path", () => {

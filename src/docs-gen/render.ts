@@ -62,7 +62,7 @@ export interface RenderContext {
   foreign_entities?: string[];
   /** Identity-provider display name (config-derived). */
   idp_name?: string;
-  /** Access namespace of the module — nav.access (e.g. `access.system.job`). */
+  /** Access namespace of the module — nav.access (e.g. `access.system.chancellor`). */
   access_namespace?: string;
   /**
    * Output directory — pipeline-owned by THIS generator alone; any `.mdx`

@@ -3,7 +3,7 @@
  * transport middleware enforces on every consumer.
  *
  * A producer correlates a unit of work by stamping `x-job-run-id` (a
- * `job.job_runs` row the publisher already recorded) and/or
+ * `chancellor.job_runs` row the publisher already recorded) and/or
  * `x-job-schedule-subject` (the `jobs.schedule.*` declaration that caused
  * the fire). `NatsClient.subscribe` and `NatsClient.jetstreamSubscribe`
  * then publish the handler outcome on `jobs.result.<…>` automatically —
@@ -17,7 +17,7 @@
  *     sweeper marks it `lost`
  */
 
-/** Correlation header — the `job.job_runs` row this work belongs to. */
+/** Correlation header — the `chancellor.job_runs` row this work belongs to. */
 export const JOB_RUN_ID_HEADER = "x-job-run-id";
 
 /** Correlation header — the `jobs.schedule.*` declaration that fired it. */
@@ -33,7 +33,7 @@ export const JOB_TRIGGER_ID_HEADER = "x-job-trigger-id";
 export interface JobResultMessage {
   /**
    * Run-row status vocabulary — `succeeded`/`failed` are the SAME words the
-   * `job.job_runs` row and the admin stats/sparkline surfaces use: the
+   * `chancellor.job_runs` row and the admin stats/sparkline surfaces use: the
    * recorder folds this value verbatim, no mapping layer.
    */
   status: "succeeded" | "failed";

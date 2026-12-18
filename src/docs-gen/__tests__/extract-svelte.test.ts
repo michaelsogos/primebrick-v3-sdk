@@ -60,13 +60,13 @@ const REMOTE_PAGE = `
   let spec = $state('@every 1h');
   async function submit() {
     await ctx.api('/api/v1/actions/schedule-job', { method: 'POST' });
-    openSheet('job.runDetail');
+    openSheet('chancellor.runDetail');
     notifyParentAndClose();
   }
 </script>
 <TextInput id="name" bind:value={name} />
 <TextInput id="spec" bind:value={spec} />
-<h1>{t('job.jobs.scheduleDialog.title')}</h1>
+<h1>{t('chancellor.jobs.scheduleDialog.title')}</h1>
 `;
 
 const REMOTE_SHEET = `
@@ -77,7 +77,7 @@ const REMOTE_SHEET = `
   const status = $derived(ctx.sheet.props.status);
   async function load() { await ctx.api('/api/v1/entities/job_run/' + ctx.sheet.props.run_uuid); }
 </script>
-<h2>{t('job.jobs.runDetail.title')}</h2>
+<h2>{t('chancellor.jobs.runDetail.title')}</h2>
 `;
 
 const DISPATCH_ENTRY = `
@@ -117,24 +117,24 @@ describe("extract-svelte", () => {
   it("extracts remote facts: ctx.api, t() keys, openSheet, sheet props", async () => {
     const svelte = await loadSvelte();
     if (!svelte) return;
-    const f = extractRemoteFacts(REMOTE_PAGE, "/system/job/job-schedules/create", { svelte, ts });
+    const f = extractRemoteFacts(REMOTE_PAGE, "/system/chancellor/job-schedules/create", { svelte, ts });
     expect(f.endpoints).toContainEqual({ method: "POST", path: "/api/v1/actions/schedule-job" });
     expect(f.fields.name).toBeDefined();
     expect(f.fields.spec?.default).toBe("'@every 1h'");
-    expect(f.sheetOpenings).toContain("job.runDetail");
-    expect(f.i18nKeys).toContain("job.jobs.scheduleDialog.title");
-    const s = extractRemoteFacts(REMOTE_SHEET, "sheet:job.runDetail", { svelte, ts });
+    expect(f.sheetOpenings).toContain("chancellor.runDetail");
+    expect(f.i18nKeys).toContain("chancellor.jobs.scheduleDialog.title");
+    const s = extractRemoteFacts(REMOTE_SHEET, "sheet:chancellor.runDetail", { svelte, ts });
     expect(s.sheetProps).toContain("run_uuid");
     expect(s.sheetProps).toContain("status");
   });
 
   it("parses fixed-mount dispatch → all declared routes/keys map to the component", () => {
     const d = parseRemoteDispatch(DISPATCH_ENTRY, {
-      component_url_routes: ["/system/job/job-schedules/create"],
-      sheet_keys: ["job.runDetail"],
+      component_url_routes: ["/system/chancellor/job-schedules/create"],
+      sheet_keys: ["chancellor.runDetail"],
     }, ts);
-    expect(d.pages["/system/job/job-schedules/create"]).toBe("SchedulePage.svelte");
-    expect(d.sheets["job.runDetail"]).toBe("RunDetailSheet.svelte");
+    expect(d.pages["/system/chancellor/job-schedules/create"]).toBe("SchedulePage.svelte");
+    expect(d.sheets["chancellor.runDetail"]).toBe("RunDetailSheet.svelte");
   });
 
   it("parses record-literal dispatch (PAGES/PANELS maps)", () => {
@@ -144,8 +144,8 @@ describe("extract-svelte", () => {
   });
 
   it("derives routes from host file paths", () => {
-    expect(routeFromHostFile("D:/x/src/routes/(app)/system/job/rules/+page.svelte", "D:/x/src/routes/(app)"))
-      .toBe("/system/job/rules");
+    expect(routeFromHostFile("D:/x/src/routes/(app)/system/chancellor/rules/+page.svelte", "D:/x/src/routes/(app)"))
+      .toBe("/system/chancellor/rules");
     expect(routeFromHostFile("D:/x/src/routes/(app)/system/settings/users/{uuid}/+page.svelte", "D:/x/src/routes/(app)"))
       .toBe("/system/settings/users/{uuid}");
   });

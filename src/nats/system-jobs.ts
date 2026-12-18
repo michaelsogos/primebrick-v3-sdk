@@ -3,8 +3,8 @@
  * code-owned job.
  *
  * A module's system jobs are DECLARED in its code (schedule, source,
- * destination, run_as) and materialized onto `job.job_triggers` via the
- * `jobs.ctl.triggers.materialize` control route on primebrick-job. The
+ * destination, run_as) and materialized onto `chancellor.job_triggers` via the
+ * `jobs.ctl.triggers.materialize` control route on primebrick-chancellor. The
  * materialized row is then the declaration of record the triggers
  * engine reads: the user governs `schedule_spec`/`name` through the
  * entity surface, the code owns the interchange contract
@@ -23,7 +23,7 @@ import type { NatsConnection } from "@nats-io/transport-node";
 import { callNats } from "./nats-routes.js";
 import { currentServiceCode } from "../service/service-identity.js";
 
-/** Control-plane route for system-trigger materialization (primebrick-job). */
+/** Control-plane route for system-trigger materialization (primebrick-chancellor). */
 export const JOB_TRIGGERS_MATERIALIZE_SUBJECT = "jobs.ctl.triggers.materialize";
 
 export interface SystemJobDecl {
@@ -63,7 +63,7 @@ export interface MaterializeResult {
 /**
  * THE governed way to materialize a module's system jobs — awaited
  * end-to-end: request/reply onto `jobs.ctl.triggers.materialize` on
- * primebrick-job, which reconciles every declared job against its row
+ * primebrick-chancellor, which reconciles every declared job against its row
  * (insert if absent, delta-update code-owned fields, skip deleted rows).
  * Rejects on validation/namespace errors — the caller retries at the
  * next registration; it never writes `job_triggers` directly.
@@ -81,7 +81,7 @@ export async function declareSystemJobs(
   return res.results;
 }
 
-/** Control-plane routes for the dynamic cascade verbs (primebrick-job). */
+/** Control-plane routes for the dynamic cascade verbs (primebrick-chancellor). */
 export const JOB_TRIGGERS_RETRACT_SUBJECT = "jobs.ctl.triggers.retract";
 export const JOB_TRIGGERS_REARM_SUBJECT = "jobs.ctl.triggers.rearm";
 export interface RetractRearmResult {

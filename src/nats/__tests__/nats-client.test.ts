@@ -407,7 +407,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     const gen8Key = deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material-8", 8);
     const wire = sealEnvelope(gen8Key, 8, { durable_secret: "sealed-with-gen-8" }, {});
     const outer = natsHeaders();
-    outer.set("x-job-schedule-subject", "jobs.schedule.job.test-schedule");
+    outer.set("x-job-schedule-subject", "jobs.schedule.chancellor.test-schedule");
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer);
     endlessAfterFirst(msg);
     const handler = vi.fn(async () => {});
@@ -447,7 +447,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     const foreignKey = deriveMessageKey(MESSAGE_KEY_PART_A, "foreign-partb-material", 37);
     const wire = sealEnvelope(foreignKey, 37, { durable_secret: "undecryptable-poison" }, {});
     const outer = natsHeaders();
-    outer.set("x-job-schedule-subject", "jobs.schedule.job.poison-schedule");
+    outer.set("x-job-schedule-subject", "jobs.schedule.chancellor.poison-schedule");
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer);
     endlessAfterFirst(msg);
     const handler = vi.fn(async () => {});
@@ -498,7 +498,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     expect(resultPayload.error_code).toBe("MESSAGE_KEY_GENERATION_UNKNOWN");
     expect(resultPayload.error_detail).toBe("MESSAGE_KEY_GENERATION_UNKNOWN: no key available for generation 37");
     expect(Number(resultPayload.fire_seq)).toBe(77);
-    expect(resultPayload.schedule_subject).toBe("jobs.schedule.job.poison-schedule");
+    expect(resultPayload.schedule_subject).toBe("jobs.schedule.chancellor.poison-schedule");
     expect(resultPayload.target).toBe("durable.subject");
     expect(resultPayload.duration_ms).toBeUndefined();
     errorSpy.mockRestore();
@@ -517,7 +517,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     const foreignKey = deriveMessageKey(MESSAGE_KEY_PART_A, "foreign-partb-material", 37);
     const wire = sealEnvelope(foreignKey, 37, { durable_secret: "undecryptable-poison" }, {});
     const outer = natsHeaders();
-    outer.set("x-job-schedule-subject", "jobs.schedule.job.poison-schedule");
+    outer.set("x-job-schedule-subject", "jobs.schedule.chancellor.poison-schedule");
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer);
     endlessAfterFirst(msg);
     const handler = vi.fn(async () => {});
@@ -591,7 +591,7 @@ describe("NatsClient.jetstreamSubscribe consumer convergence", () => {
     expect(current).not.toBeNull();
     const wire = sealEnvelope(current!.key, current!.generation, { job_secret: "convergence-test" }, {});
     const outer = natsHeaders();
-    outer.set("x-job-schedule-subject", "jobs.schedule.job.exhaustion-schedule");
+    outer.set("x-job-schedule-subject", "jobs.schedule.chancellor.exhaustion-schedule");
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer, deliveryCount);
     endlessAfterFirst(msg);
     return { msg, provider };
