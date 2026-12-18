@@ -748,6 +748,14 @@ export async function createMicroservice(
       await new Promise((r) => setTimeout(r, 2000));
       shared = await fetchSharedConfig(NatsClient);
     }
+    // Deployment-shaped override: a service-local `redis_url` row in the
+    // service's OWN config_entries wins over the BE-shared global. The
+    // dev-hybrid topology is the driver — the BE's loopback truth is correct
+    // for host processes and unreachable inside a dev container (loopback is
+    // the container itself). Production never provisions the local row, so
+    // the global stays the single point where sharing is genuine.
+    const localRedisUrl = configLoader.get("redis_url");
+    if (localRedisUrl) shared = { ...shared, redis_url: localRedisUrl };
     setSharedConfig(shared);
     const globalKeys = [
       shared.redis_url ? "redis_url" : null,
@@ -791,12 +799,14 @@ export async function createMicroservice(
         invalidateAuthConfig();
         await loadAuthConfig();
         const fresh = await fetchSharedConfig(NatsClient);
-        setSharedConfig(fresh);
-        applyTelemetry(fresh.telemetry);
+        const localRedisOverride = configLoader.get("redis_url");
+        const freshEffective = localRedisOverride ? { ...fresh, redis_url: localRedisOverride } : fresh;
+        setSharedConfig(freshEffective);
+        applyTelemetry(freshEffective.telemetry);
         // If redis_url was missed at startup (BE race) or has been added
         // since, bring the cache online without a restart.
-        if (!cachePort && fresh.redis_url) {
-          const boot = await initCacheFromSharedConfig(NatsClient, console, fresh);
+        if (!cachePort && freshEffective.redis_url) {
+          const boot = await initCacheFromSharedConfig(NatsClient, console, freshEffective);
           cachePort = boot.cachePort;
           redisInfo = boot.redisInfo;
           setSdkCachePort(cachePort, redisInfo);

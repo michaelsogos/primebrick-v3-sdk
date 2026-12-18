@@ -79,10 +79,17 @@ function sendRfcError(
  *   socket — IPv4 wildcard, never an implicit IPv6 one);
  * - `127.0.0.1` otherwise (dev services never leave the loopback).
  *
- * There is no opt-in: no config row, no option field — an IPv6 or
- * interface-specific bind is simply not a supported deployment shape.
+ * There is no opt-in beyond the deployment-shape env: no config row, no
+ * option field — an IPv6 or interface-specific bind is simply not a
+ * supported deployment shape. The single override is `BIND_HOST` — the
+ * polyglot-platform deployment-shape variable (python dev containers carry
+ * it by doctrine): a dev container needs the production socket shape
+ * (wildcard, or the published port is unreachable-by-construction) WITHOUT
+ * the production trust/cookie posture that NODE_ENV couples in. Host dev
+ * never sets it and keeps the loopback bind.
  */
 export function resolveHttpBindHost(): string {
+  if (process.env.BIND_HOST) return process.env.BIND_HOST;
   return process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1";
 }
 

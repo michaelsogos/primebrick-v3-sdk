@@ -155,6 +155,28 @@ export class NatsClient {
   private static serverVersion: string | null = null;
   private static serverUrl: string | null = null;
   private static connecting: Promise<NatsConnection> | null = null;
+  /**
+   * Work registered to run once the configured connection exists. Boot-time
+   * wiring that happens before the config-table connect (e.g. dal-init entity
+   * event emission) must NEVER open its own connection — it would resolve the
+   * loopback default and make the `nats_url` row dead everywhere (latent on
+   * host where the default coincides with dev truth, fatal inside containers).
+   */
+  private static connectHooks: Array<() => Promise<void>> = [];
+
+  /**
+   * Register work to execute once a connection is established. If one is
+   * already alive the hook is scheduled on the microtask queue. Hooks fire
+   * once, inside the establishing connect — boot ordering guarantee: the
+   * work completes before `getConnection` resolves, hence before traffic.
+   */
+  static onConnect(hook: () => Promise<void>): void {
+    if (NatsClient.isConnected()) {
+      void Promise.resolve().then(hook);
+      return;
+    }
+    NatsClient.connectHooks.push(hook);
+  }
 
   static async getConnection(url?: string): Promise<NatsConnection> {
     if (NatsClient.nc && !NatsClient.nc.isClosed()) return NatsClient.nc;
@@ -189,6 +211,11 @@ export class NatsClient {
         // ServerInfo.version is a string like "2.14.3".
         NatsClient.serverVersion = nc.info?.version ?? null;
         logger.done(`NATS ${NatsClient.serverVersion ?? "unknown"} connected (${natsUrl})`, { tags: ["core"] });
+        // Deferred boot wiring runs inside the establishing connect — the
+        // stream ensures/subscriptions it performs land on THIS configured
+        // connection, and boot does not proceed until they complete.
+        const hooks = NatsClient.connectHooks.splice(0);
+        for (const hook of hooks) await hook();
         return nc;
       } finally {
         NatsClient.connecting = null;

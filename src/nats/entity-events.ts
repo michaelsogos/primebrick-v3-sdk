@@ -501,35 +501,43 @@ export async function wireEntityEventEmission(
   },
   serviceCode: string,
 ): Promise<void> {
-  await ensureEntityEventsStream();
+  // The port assignment is the entire initDal-time contract — pure, I/O-free.
+  // Every NATS effect is deferred to the configured connect: wiring runs
+  // inside initDal (createMicroservice step 2), LONG before the config-table
+  // connect (step 6). Opening a connection here resolves the loopback
+  // default — dead `nats_url` row on host by coincidence, fatal inside a
+  // dev container where loopback is the container itself.
   dal.eventPort = makeNatsEntityEventPort(serviceCode);
+  NatsClient.onConnect(async () => {
+    await ensureEntityEventsStream();
 
-  // RAM query index cross-instance coherence (piece 6.9 ratified): every
-  // replica aligns its volatile index from the entity events of its OWN
-  // service. Broadcast WITHOUT queue group — every instance must receive
-  // each event (the NatsClient doc sanctions exactly this class: lifecycle
-  // events, cache invalidation). Ciphertext-clean events carry no plaintext
-  // (piece 4.8): the handler refetches + re-opens inside its own trust
-  // domain, version-stamped so out-of-order replays discard themselves.
-  // Local writes never wait on this — the write-through updates the local
-  // index synchronously in the same operation.
-  if (typeof dal.ramIndexEventHandler === "function") {
-    const handler = dal.ramIndexEventHandler;
-    await NatsClient.subscribe<EntityEvent>(`events.${serviceCode}.>`, async (event) => {
-      try {
-        const envelope = event?.event;
-        if (!envelope?.entity || !envelope.uuid || !envelope.action) return;
-        await handler({
-          entity: envelope.entity,
-          uuid: envelope.uuid,
-          action: envelope.action,
-          version: envelope.version,
-        });
-      } catch {
-        // coherence is best-effort across instances — a failed alignment
-        // never breaks the consumer loop; the next event re-aligns, and
-        // cold indexes self-heal at warm by construction
-      }
-    });
-  }
+    // RAM query index cross-instance coherence (piece 6.9 ratified): every
+    // replica aligns its volatile index from the entity events of its OWN
+    // service. Broadcast WITHOUT queue group — every instance must receive
+    // each event (the NatsClient doc sanctions exactly this class: lifecycle
+    // events, cache invalidation). Ciphertext-clean events carry no plaintext
+    // (piece 4.8): the handler refetches + re-opens inside its own trust
+    // domain, version-stamped so out-of-order replays discard themselves.
+    // Local writes never wait on this — the write-through updates the local
+    // index synchronously in the same operation.
+    if (typeof dal.ramIndexEventHandler === "function") {
+      const handler = dal.ramIndexEventHandler;
+      await NatsClient.subscribe<EntityEvent>(`events.${serviceCode}.>`, async (event) => {
+        try {
+          const envelope = event?.event;
+          if (!envelope?.entity || !envelope.uuid || !envelope.action) return;
+          await handler({
+            entity: envelope.entity,
+            uuid: envelope.uuid,
+            action: envelope.action,
+            version: envelope.version,
+          });
+        } catch {
+          // coherence is best-effort across instances — a failed alignment
+          // never breaks the consumer loop; the next event re-aligns, and
+          // cold indexes self-heal at warm by construction
+        }
+      });
+    }
+  });
 }
