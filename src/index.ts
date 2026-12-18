@@ -490,6 +490,11 @@ export {
   type SequenceReviveJob,
 } from "./microservice/sequence-revive-job.js";
 
+// Callable census snapshot — manual booters (the BE owns its registry row
+// and never sends service.register) re-assert endpoints.callables after
+// mounting, mirroring the createMicroservice double-register.
+export { snapshotCallables } from "./nats/callable-registry.js";
+
 // DB migration boot step + db_patch remediation surface (step 2.5)
 export {
   runDbMigrationStep,
