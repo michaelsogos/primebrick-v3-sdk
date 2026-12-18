@@ -98,8 +98,10 @@ export async function mountPartitionMaintenanceJob(
   const i18nNs = job.i18nNs();
 
   // The callable route — the actual executor, inside this process. A
-  // work item (queue `<svc>`): exactly one replica runs each fire. A
-  // system-lane dispatch carries NO user context (run_as:"system"
+  // durable work item: exactly one replica runs each fire, and the fire
+  // SURVIVES the service being down — retention enforcement must never be
+  // silently losable (a missed night is a compliance breach nobody sees).
+  // A system-lane dispatch carries NO user context (run_as:"system"
   // arms headers-free), so `verify: serviceLaneVerify` replaces the default
   // verifyNatsMessage L2 chain: the sealed-envelope provenance is the gate,
   // exactly as `dueLaneVerify("system")` defines the lane.
@@ -107,7 +109,7 @@ export async function mountPartitionMaintenanceJob(
     [
       {
         subject,
-        queue: svc,
+        durable: true,
         permissions: [],
         verify: serviceLaneVerify,
         payload_schema: { schema: PAYLOAD_JSON_SCHEMA, parse: parsePayload },

@@ -96,8 +96,10 @@ export async function mountSequenceReviveJob(
   const i18nNs = job.i18nNs();
 
   // The callable route — the actual executor, inside this process. A
-  // work item (queue `<svc>`): exactly one replica runs each fire. A
-  // system-lane dispatch carries NO user context (run_as:"system"
+  // durable work item: exactly one replica runs each fire, and the fire
+  // survives the service being down (same durability doctrine as
+  // partition_maintenance — a system job must never be silently losable).
+  // A system-lane dispatch carries NO user context (run_as:"system"
   // arms headers-free), so `verify: serviceLaneVerify` replaces the default
   // verifyNatsMessage L2 chain: the sealed-envelope provenance is the gate,
   // exactly as `dueLaneVerify("system")` defines the lane.
@@ -105,7 +107,7 @@ export async function mountSequenceReviveJob(
     [
       {
         subject,
-        queue: svc,
+        durable: true,
         permissions: [],
         verify: serviceLaneVerify,
         payload_schema: { schema: PAYLOAD_JSON_SCHEMA, parse: parsePayload },
