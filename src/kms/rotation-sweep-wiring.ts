@@ -3,7 +3,7 @@
  * service wires identically (feature-field-security-fle piece 10 fork C +
  * D9.5). Two independent triggers, one convergent executor:
  *
- *   1. EVENT-DRIVEN (liveness): `kms.rotation_committed` arrives → re-sync
+ *   1. EVENT-DRIVEN (liveness): `galahad.rotation_committed` arrives → re-sync
  *      the mesh window from the rendezvous (the new generation must be in
  *      RAM BEFORE any rewrap can happen) → sweep the owned schema. Queue-
  *      grouped per schema: one replica sweeps, the row-guard arithmetic
@@ -89,13 +89,13 @@ export async function wireRotationSweep(ports: RotationSweepWiringPorts): Promis
   // event-driven liveness — queue-grouped per schema: exactly one replica
   // runs the sweep pass per fleet notification.
   try {
-    await NatsClient.subscribe("kms.rotation_committed", async () => {
+    await NatsClient.subscribe("galahad.rotation_committed", async () => {
       await runSweep("rotation-event");
     }, { queue: `${ports.schema}-rotation-sweep` });
     // retirement convergence — the retired generation must leave the RAM
     // mesh of LIVE consumers too (the mesh IS memory — piece 1). Re-sync
     // pulls the post-retirement rendezvous and replaceWindow drops it.
-    await NatsClient.subscribe("kms.rotation_retired", async () => {
+    await NatsClient.subscribe("galahad.rotation_retired", async () => {
       try {
         await ports.syncMesh();
       } catch (err) {

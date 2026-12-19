@@ -34,6 +34,13 @@ export const Permission = {
   AUTHENTICATED_USER: "_authenticated_user",
   /** Only callers with `isAdmin === true` pass. Use for high-risk non-CRUD admin-only operations. */
   AUTHENTICATED_ADMIN: "_authenticated_admin",
+  /** Callers with `isSystem === true` pass — the ONLY door machine identities
+   *  have into a route. A route declares it alongside its user permissions
+   *  when a system process legitimately fires it (the mixed archetype —
+   *  e.g. herald.send.email: auth-lane system sends + operator user sends).
+   *  Inert for non-system callers: it never grants anything to a user, and
+   *  a sentinel-only list denies users entirely. */
+  SYSTEM_PROCESS: "_system_process",
 
   // --- Core / non-entity namespaces ---
   // Modules service-registry (not entity CRUD — populated by NATS registration).
@@ -414,11 +421,11 @@ export const Permission = {
 
 
   // --- kms action permissions (Category-2 verbs — feature-field-security-fle
-  // piece 11 ratified family kms.rotate/initialize/recover/import; members
+  // piece 11 ratified family galahad.rotate/initialize/recover/import — renamed in the T5 arthurian migration (service identity IS the permission namespace, herald.provider precedent); members
   // land with their milestone — M8 implements the genesis ceremony, M9 the
   // rotation ceremony). ---
-  KMS_INITIALIZE: "kms.initialize",
-  KMS_ROTATE: "kms.rotate",
+  GALAHAD_INITIALIZE: "galahad.initialize",
+  GALAHAD_ROTATE: "galahad.rotate",
 
 
   // --- herald.provider (microservice entity — module-prefixed scope) ---
@@ -688,7 +695,8 @@ export function isPermissionSentinel(p: string): boolean {
   return (
     p === Permission.PUBLIC ||
     p === Permission.AUTHENTICATED_USER ||
-    p === Permission.AUTHENTICATED_ADMIN
+    p === Permission.AUTHENTICATED_ADMIN ||
+    p === Permission.SYSTEM_PROCESS
   );
 }
 

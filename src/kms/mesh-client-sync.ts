@@ -14,7 +14,7 @@
  * The anchor-seal state is PG-metadata by contract (piece 11 anatomy point 4:
  * "rotation state machine vive in PG-metadata, MAI in Redis — Redis porta
  * solo materiale vivo"; point 1: "il FE legge stato da PG-metadata/Redis").
- * The pull therefore reads `kms.root_anchor` EXISTENCE ONLY — metadata,
+ * The pull therefore reads `galahad.root_anchor` EXISTENCE ONLY — metadata,
  * never key material — through the consumer's own PG executor. F11.3 binds
  * the equivalence: anchor-not-sealed ≡ root-unavailable for write purposes.
  *
@@ -76,6 +76,6 @@ export async function syncMeshFromInfra(
 export async function anchorExistsPg(
   execute: (sql: string, params: unknown[]) => Promise<{ rows: unknown[] }>,
 ): Promise<boolean> {
-  const r = await execute("SELECT 1 AS one FROM kms.root_anchor LIMIT 1", []);
+  const r = await execute("SELECT 1 AS one FROM galahad.root_anchor LIMIT 1", []);
   return r.rows.length > 0;
 }

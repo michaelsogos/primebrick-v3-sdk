@@ -25,7 +25,7 @@ export interface ActiveRotation {
  *  most one row can be active. Retired rotations are history, not state. */
 export async function readActiveRotation(execute: QueryExecutor): Promise<ActiveRotation | null> {
   const { rows } = await execute(
-    `SELECT rotation_id, generation, state, started_at FROM kms.rotation
+    `SELECT rotation_id, generation, state, started_at FROM galahad.rotation
      WHERE state IN ('rotating', 'sweeping')
      ORDER BY generation DESC LIMIT 1`,
     [],
