@@ -72,7 +72,7 @@ export async function verifyApiKey(
       email: null,
       name: record.name,
       roles: [],
-      permissions: new Set(["*"]), // bypasses all RBAC via isSystem
+      permissions: new Set(["*"]), // operator god-mode lives in the `*` grant (wildcard match), never in the isSystem flag — the flag alone opens only SYSTEM_PROCESS-declared routes
       isAdmin: false,
       isSystem: true,
       idp_org: null,

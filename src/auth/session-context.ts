@@ -153,10 +153,13 @@ export function runAsSystem<T>(fn: () => T): T {
 /**
  * Synthetic `is_system` AuthUser for service-initiated outbound calls —
  * the governed path for operations with no acting user (welcome emails on
- * self-registration, scheduled jobs, lifecycle work). Same shape the
- * is_system API-key path produces in verify-api-key.ts: RBAC bypasses via
- * `isSystem`, so the call must ALWAYS travel the governed fabric — the
- * sealed envelope (NATS) / provenance signature (HTTP) IS the proof, and a user-less service cannot forge it.
+ * self-registration, scheduled jobs, lifecycle work). A system process is
+ * NOT a user: it carries NO permissions at all, and RBAC lets it pass ONLY
+ * where the route explicitly declares `Permission.SYSTEM_PROCESS` — every
+ * legitimate machine flow is visible in the route's declaration, never
+ * implicit in a bypass. The call must ALWAYS travel the governed fabric —
+ * the sealed envelope (NATS) / provenance signature (HTTP) IS the proof,
+ * and a user-less service cannot forge it.
  *
  * `initiator` records WHO triggered the send (the real session actor when
  * one exists, else the service code) — it is audit metadata, not identity.
@@ -168,7 +171,7 @@ export function systemAuthUser(initiator: string = SYSTEM_ACTOR): AuthUser {
     email: null,
     name: initiator,
     roles: [],
-    permissions: new Set(["*"]),
+    permissions: new Set(),
     isAdmin: false,
     isSystem: true,
     idp_org: null,
