@@ -55,3 +55,17 @@ export function getInstanceId(): string {
 export function pinSubjectFor(subject: string, instanceId: string = getInstanceId()): string {
   return `pin.${instanceId}.${subject}`;
 }
+
+/**
+ * The ONE canonical pin header name, shared by every plane: the HTTP
+ * proxy reads it off the request (`x-pb-instance-pin`), job trigger lanes
+ * carry it on the triggering event. Transport-level routing metadata —
+ * never sensitive identity, so it travels as a cleartext transport header
+ * by the codec's own classification (like user-agent). The value grammar
+ * is the instance-identity grammar itself: lowercase alphanumeric + dash.
+ */
+export const INSTANCE_PIN_HEADER = "x-pb-instance-pin";
+
+/** Instance-pin values live in the same token grammar getInstanceId()
+ *  produces — anything else can never match a live replica. */
+export const INSTANCE_PIN_RE = /^[a-z0-9-]+$/;
