@@ -714,7 +714,18 @@ export async function createMicroservice(
     }
   }
 
-  const baseUrl = configLoader.require("service_base_url");
+  // Advertise truth composition (arch-dynamic-port-fabric): the registered
+  // base_url is DEPLOYMENT truth, not service truth — two instances of the
+  // same service share the config row yet MUST advertise distinct reachable
+  // addresses. Derivation order:
+  //   (1) PRIMEBRICK_ADVERTISE_URL — orchestrator-injected deployment truth.
+  //       Boot-construction env, same sanctioned class as DATABASE_URL: the
+  //       container cannot learn its host-published port mapping from inside,
+  //       so whoever created the container declares it. Absent in production
+  //       shapes, where intra-fabric self-addressing is derivable.
+  //   (2) the shared config row `service_base_url` (legacy static shape —
+  //       being migrated away per the dynamic-port doctrine).
+  const baseUrl = process.env.PRIMEBRICK_ADVERTISE_URL ?? configLoader.require("service_base_url");
   const serviceVersion = options.serviceVersion ?? readServiceVersion();
   // Internal identity is observability metadata only — the User-Agent stamps
   // name+version+runtime for logs and traces. No key material is ever
