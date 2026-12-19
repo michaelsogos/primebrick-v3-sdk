@@ -480,24 +480,24 @@ export const Permission = {
   HERALD_SEND_EMAIL: "herald.send.email",
   HERALD_LOG_CREATE_SINGLE: "herald.log.create.single",
 
-  // --- ai.ai_conversation / ai.ai_message (module-prefixed scope — the first
+  // --- nimue.ai_conversation / nimue.ai_message — brick nimue owns the AI-domain entities
   // ownership-scoped entities of the platform, ai-module-vertical-stream D1).
   // The `.own` qualifier is the ONLY_MINE grammar addition: it scopes rows to
   // the actor's own `created_by`. The plain `.all`/`.single` remain the
   // escalation grants (support/admin visibility across users). ---
-  AI_AI_CONVERSATION_READ_ALL: "ai.ai_conversation.read.all",
-  AI_AI_CONVERSATION_READ_SINGLE: "ai.ai_conversation.read.single",
-  AI_AI_CONVERSATION_READ_AUDIT: "ai.ai_conversation.read.audit",
-  AI_AI_CONVERSATION_READ_OWN: "ai.ai_conversation.read.own",
-  AI_AI_CONVERSATION_CREATE_SINGLE: "ai.ai_conversation.create.single",
-  AI_AI_CONVERSATION_UPDATE_SINGLE: "ai.ai_conversation.update.single",
-  AI_AI_CONVERSATION_UPDATE_OWN: "ai.ai_conversation.update.own",
-  AI_AI_CONVERSATION_DELETE_SINGLE: "ai.ai_conversation.delete.single",
-  AI_AI_CONVERSATION_DELETE_OWN: "ai.ai_conversation.delete.own",
-  AI_AI_MESSAGE_READ_ALL: "ai.ai_message.read.all",
-  AI_AI_MESSAGE_READ_SINGLE: "ai.ai_message.read.single",
-  AI_AI_MESSAGE_READ_OWN: "ai.ai_message.read.own",
-  AI_AI_MESSAGE_CREATE_SINGLE: "ai.ai_message.create.single",
+  NIMUE_AI_CONVERSATION_READ_ALL: "nimue.ai_conversation.read.all",
+  NIMUE_AI_CONVERSATION_READ_SINGLE: "nimue.ai_conversation.read.single",
+  NIMUE_AI_CONVERSATION_READ_AUDIT: "nimue.ai_conversation.read.audit",
+  NIMUE_AI_CONVERSATION_READ_OWN: "nimue.ai_conversation.read.own",
+  NIMUE_AI_CONVERSATION_CREATE_SINGLE: "nimue.ai_conversation.create.single",
+  NIMUE_AI_CONVERSATION_UPDATE_SINGLE: "nimue.ai_conversation.update.single",
+  NIMUE_AI_CONVERSATION_UPDATE_OWN: "nimue.ai_conversation.update.own",
+  NIMUE_AI_CONVERSATION_DELETE_SINGLE: "nimue.ai_conversation.delete.single",
+  NIMUE_AI_CONVERSATION_DELETE_OWN: "nimue.ai_conversation.delete.own",
+  NIMUE_AI_MESSAGE_READ_ALL: "nimue.ai_message.read.all",
+  NIMUE_AI_MESSAGE_READ_SINGLE: "nimue.ai_message.read.single",
+  NIMUE_AI_MESSAGE_READ_OWN: "nimue.ai_message.read.own",
+  NIMUE_AI_MESSAGE_CREATE_SINGLE: "nimue.ai_message.create.single",
 
   // --- avalon action permissions (Category-2 verbs — arch-object-storage T3) ---
   AVALON_UPLOAD: "avalon.upload",
