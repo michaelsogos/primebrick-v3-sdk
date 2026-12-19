@@ -6,6 +6,7 @@ import { SIGNING_HEADERS } from "../auth/http-signing.js";
 import { AuthError } from "../auth/verify.js";
 import { context, trace, SpanKind, SpanStatusCode } from "@opentelemetry/api";
 import type { HealthCheck } from "./health-check.js";
+import { getInstanceId } from "../service/instance-identity.js";
 import { extJsonStringify } from "../json/ext-json.js";
 import { extractTraceContext } from "../telemetry/otel.js";
 import { mapDalError } from "../errors/dal-error-mapper.js";
@@ -133,7 +134,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
             options.serviceUrl,
           );
           res.writeHead(payload.ok ? 200 : 503, { "Content-Type": "application/json" });
-          res.end(extJsonStringify(payload));
+          res.end(extJsonStringify({ ...payload, instance_id: getInstanceId() }));
         } else {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(extJsonStringify({
@@ -141,6 +142,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
             service: options.serviceName ?? "microservice",
             version: options.serviceVersion ?? "unknown",
             url: options.serviceUrl,
+            instance_id: getInstanceId(),
             checks: {},
           }));
         }

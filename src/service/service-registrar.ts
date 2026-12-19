@@ -13,6 +13,7 @@ import {
   type ServiceHealthCheck,
   type LicensingSummary,
 } from "./service-lifecycle-subjects.js";
+import { getInstanceId } from "./instance-identity.js";
 
 export interface ServiceRegistrarConfig {
   serviceCode: string;
@@ -152,6 +153,7 @@ export class ServiceRegistrar {
     const payload: ServiceRegisterPayload = {
       code: this.config.serviceCode,
       base_url: this.config.baseUrl,
+      instance_id: getInstanceId(),
       endpoints: this.config.endpoints,
       part_of: this.config.partOf,
       is_default: this.config.isDefault,
@@ -250,6 +252,7 @@ export class ServiceRegistrar {
       const payload: ServiceHeartbeatPayload = {
         code: this.config.serviceCode,
         base_url: this.config.baseUrl,
+        instance_id: getInstanceId(),
         service_version: this.config.service_version,
         name: this.config.name,
         description: this.config.description,

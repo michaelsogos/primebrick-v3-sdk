@@ -26,6 +26,7 @@ import { NatsClient, publishJobResultMessage } from "./nats-client.js";
 import { internalIdentityHeaders } from "../http/internal-client.js";
 import { extJsonParse, extJsonStringify } from "../json/ext-json.js";
 import { verifyNatsMessage } from "../auth/verify-nats.js";
+import { pinSubjectFor } from "../service/instance-identity.js";
 import { enforceNatsRbac, RbacDeniedError } from "../auth/rbac-enforce.js";
 import { AuthError } from "../auth/verify.js";
 import { toValidationError, ValidationError } from "../http/rpc-router.js";
@@ -329,26 +330,6 @@ export async function makeNatsRoutes<TReq = unknown>(
   const subs: Subscription[] = [];
 
   for (const route of routes) {
-    if (route.durable === true) {
-      if (route.payload_schema) {
-        recordCallable({
-          subject: route.subject,
-          kind: "pub",
-          permissions: route.permissions,
-          payload_schema: route.payload_schema.schema,
-          label_key: route.label_key,
-          description_key: route.description_key,
-        });
-      }
-      // Durable handles self-register in the lifecycle registry (hot-reload
-      // dedupe inside jetstreamSubscribe) — no core Subscription to return.
-      await subscribeDurableRoute(route, deps);
-      continue;
-    }
-    const queue = route.queue === null ? undefined : (route.queue ?? deps.serviceCode);
-    const sub = dedupedSubscribe(nc, route.subject, queue);
-    subs.push(sub);
-
     if (route.payload_schema) {
       recordCallable({
         subject: route.subject,
@@ -360,43 +341,68 @@ export async function makeNatsRoutes<TReq = unknown>(
       });
     }
 
-    (async () => {
-      for await (const msg of sub) {
-        const t0 = performance.now();
-        try {
-          const inbound = decodeInboundMessage(msg.data, msg.headers);
-          const view = messageWithInboundView(msg, inbound);
-          const user = await verifyAndAuthorize(view, route);
-          const request = runContract(route, inbound.data);
-          const out = await route.handler({ user, request, msg: view });
-          await publishJobResultMessage(route.subject, msg.headers, {
-            status: "succeeded",
-            duration_ms: Math.round(performance.now() - t0),
-            report: typeof out === "object" && out !== null ? out : undefined,
-          });
-        } catch (err) {
-          await publishJobResultMessage(route.subject, msg.headers, {
-            status: "failed",
-            error_code:
-              err instanceof AuthError ||
-              (err != null &&
-                typeof (err as { internal_code?: unknown }).internal_code === "string")
-                ? (err as { internal_code: string }).internal_code
-              : err instanceof RbacDeniedError ? "RBAC_PERMISSION_DENIED"
-              : err instanceof ValidationError ? "VALIDATION_ERROR"
-              : "HANDLER_ERROR",
-            error_detail: err instanceof Error ? err.message : String(err),
-            duration_ms: Math.round(performance.now() - t0),
-          });
-          if (err instanceof AuthError || err instanceof RbacDeniedError) {
-            logger.warn(`${route.subject} denied: ${err.message}`, { tags: ["nats-routes"] });
-          } else if (err instanceof ValidationError) {
-            logger.warn(`${route.subject} payload rejected: ${err.message}`, { tags: ["nats-routes"] });
-          } else {
-            logger.error(`${route.subject} handler error`, { tags: ["nats-routes"], error: err });
-          }
+    // Instance-pin shadow (arch-dynamic-port-fabric S1): EVERY route — core
+    // or durable — is also mounted on `pin.<instance-id>.<subject>`, WITHOUT
+    // queue group and through core NATS only. The shadow is instance-exclusive
+    // by subject construction (no other replica ever subscribes it), ephemeral
+    // by stream construction (no platform stream captures `pin.>`), and runs
+    // the IDENTICAL governance chain — same verify/RBAC/contract/handler.
+    // Pinned traffic is how a test forces deliverability to its own replica
+    // while the shared fabric keeps production semantics for everything else.
+    const processCore = async (msg: Msg): Promise<void> => {
+      const t0 = performance.now();
+      try {
+        const inbound = decodeInboundMessage(msg.data, msg.headers);
+        const view = messageWithInboundView(msg, inbound);
+        const user = await verifyAndAuthorize(view, route);
+        const request = runContract(route, inbound.data);
+        const out = await route.handler({ user, request, msg: view });
+        await publishJobResultMessage(route.subject, msg.headers, {
+          status: "succeeded",
+          duration_ms: Math.round(performance.now() - t0),
+          report: typeof out === "object" && out !== null ? out : undefined,
+        });
+      } catch (err) {
+        await publishJobResultMessage(route.subject, msg.headers, {
+          status: "failed",
+          error_code:
+            err instanceof AuthError ||
+            (err != null &&
+              typeof (err as { internal_code?: unknown }).internal_code === "string")
+              ? (err as { internal_code: string }).internal_code
+            : err instanceof RbacDeniedError ? "RBAC_PERMISSION_DENIED"
+            : err instanceof ValidationError ? "VALIDATION_ERROR"
+            : "HANDLER_ERROR",
+          error_detail: err instanceof Error ? err.message : String(err),
+          duration_ms: Math.round(performance.now() - t0),
+        });
+        if (err instanceof AuthError || err instanceof RbacDeniedError) {
+          logger.warn(`${route.subject} denied: ${err.message}`, { tags: ["nats-routes"] });
+        } else if (err instanceof ValidationError) {
+          logger.warn(`${route.subject} payload rejected: ${err.message}`, { tags: ["nats-routes"] });
+        } else {
+          logger.error(`${route.subject} handler error`, { tags: ["nats-routes"], error: err });
         }
       }
+    };
+    const pinShadow = dedupedSubscribe(nc, pinSubjectFor(route.subject), undefined);
+    subs.push(pinShadow);
+    (async () => {
+      for await (const msg of pinShadow) await processCore(msg);
+    })();
+
+    if (route.durable === true) {
+      // Durable handles self-register in the lifecycle registry (hot-reload
+      // dedupe inside jetstreamSubscribe) — no core Subscription to return.
+      await subscribeDurableRoute(route, deps);
+      continue;
+    }
+    const queue = route.queue === null ? undefined : (route.queue ?? deps.serviceCode);
+    const sub = dedupedSubscribe(nc, route.subject, queue);
+    subs.push(sub);
+
+    (async () => {
+      for await (const msg of sub) await processCore(msg);
     })();
   }
   return subs;
@@ -418,10 +424,6 @@ export async function makeNatsRequestRoute<TReq = unknown, TRes = unknown>(
   const subs: Subscription[] = [];
 
   for (const route of routes) {
-    const queue = route.queue === null ? undefined : (route.queue ?? deps.serviceCode);
-    const sub = dedupedSubscribe(nc, route.subject, queue);
-    subs.push(sub);
-
     if (route.payload_schema) {
       recordCallable({
         subject: route.subject,
@@ -433,52 +435,66 @@ export async function makeNatsRequestRoute<TReq = unknown, TRes = unknown>(
       });
     }
 
-    (async () => {
-      for await (const msg of sub) {
-        const replyError = (code: string, message: string, extra?: Record<string, unknown>) => {
-          if (msg.reply) {
-            const outbound = encodeOutboundMessage({ error: { code, message, ...(extra ? { extra } : {}) } });
-            msg.respond(outbound.payload);
-          }
-        };
-        const t0 = performance.now();
-        try {
-          const inbound = decodeInboundMessage(msg.data, msg.headers);
-          const view = messageWithInboundView(msg, inbound);
-          const user = await verifyAndAuthorize(view, route);
-          const request = runContract(route, inbound.data);
-          const result = await route.handler({ user, request, msg: view });
-          if (msg.reply) msg.respond(encodeOutboundMessage(result ?? null).payload);
-          await publishJobResultMessage(route.subject, msg.headers, {
-            status: "succeeded",
-            duration_ms: Math.round(performance.now() - t0),
-          });
-        } catch (err) {
-          await publishJobResultMessage(route.subject, msg.headers, {
-            status: "failed",
-            error_code:
-              err instanceof AuthError ||
-              (err != null &&
-                typeof (err as { internal_code?: unknown }).internal_code === "string")
-                ? (err as { internal_code: string }).internal_code
-              : err instanceof RbacDeniedError ? "RBAC_PERMISSION_DENIED"
-              : err instanceof ValidationError ? "VALIDATION_ERROR"
-              : "HANDLER_ERROR",
-            error_detail: err instanceof Error ? err.message : String(err),
-            duration_ms: Math.round(performance.now() - t0),
-          });
-          if (err instanceof AuthError) {
-            replyError(err.internal_code, err.message);
-          } else if (err instanceof RbacDeniedError) {
-            replyError("RBAC_PERMISSION_DENIED", err.message);
-          } else if (err instanceof ValidationError) {
-            replyError("VALIDATION_ERROR", err.message, err.extra);
-          } else {
-            logger.error(`${route.subject} request handler error`, { tags: ["nats-routes"], error: err });
-            replyError("INTERNAL_ERROR", err instanceof Error ? err.message : String(err));
-          }
+    // Instance-pin shadow — same construction as makeNatsRoutes: the
+    // request/reply chain runs identically on `pin.<instance-id>.<subject>`,
+    // so a test can callNats its own replica deterministically.
+    const processCore = async (msg: Msg): Promise<void> => {
+      const replyError = (code: string, message: string, extra?: Record<string, unknown>) => {
+        if (msg.reply) {
+          const outbound = encodeOutboundMessage({ error: { code, message, ...(extra ? { extra } : {}) } });
+          msg.respond(outbound.payload);
+        }
+      };
+      const t0 = performance.now();
+      try {
+        const inbound = decodeInboundMessage(msg.data, msg.headers);
+        const view = messageWithInboundView(msg, inbound);
+        const user = await verifyAndAuthorize(view, route);
+        const request = runContract(route, inbound.data);
+        const result = await route.handler({ user, request, msg: view });
+        if (msg.reply) msg.respond(encodeOutboundMessage(result ?? null).payload);
+        await publishJobResultMessage(route.subject, msg.headers, {
+          status: "succeeded",
+          duration_ms: Math.round(performance.now() - t0),
+        });
+      } catch (err) {
+        await publishJobResultMessage(route.subject, msg.headers, {
+          status: "failed",
+          error_code:
+            err instanceof AuthError ||
+            (err != null &&
+              typeof (err as { internal_code?: unknown }).internal_code === "string")
+              ? (err as { internal_code: string }).internal_code
+            : err instanceof RbacDeniedError ? "RBAC_PERMISSION_DENIED"
+            : err instanceof ValidationError ? "VALIDATION_ERROR"
+            : "HANDLER_ERROR",
+          error_detail: err instanceof Error ? err.message : String(err),
+          duration_ms: Math.round(performance.now() - t0),
+        });
+        if (err instanceof AuthError) {
+          replyError(err.internal_code, err.message);
+        } else if (err instanceof RbacDeniedError) {
+          replyError("RBAC_PERMISSION_DENIED", err.message);
+        } else if (err instanceof ValidationError) {
+          replyError("VALIDATION_ERROR", err.message, err.extra);
+        } else {
+          logger.error(`${route.subject} request handler error`, { tags: ["nats-routes"], error: err });
+          replyError("INTERNAL_ERROR", err instanceof Error ? err.message : String(err));
         }
       }
+    };
+    const pinShadow = dedupedSubscribe(nc, pinSubjectFor(route.subject), undefined);
+    subs.push(pinShadow);
+    (async () => {
+      for await (const msg of pinShadow) await processCore(msg);
+    })();
+
+    const queue = route.queue === null ? undefined : (route.queue ?? deps.serviceCode);
+    const sub = dedupedSubscribe(nc, route.subject, queue);
+    subs.push(sub);
+
+    (async () => {
+      for await (const msg of sub) await processCore(msg);
     })();
   }
   return subs;

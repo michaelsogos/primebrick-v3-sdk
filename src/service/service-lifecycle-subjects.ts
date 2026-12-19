@@ -37,6 +37,14 @@ export interface ServiceHealthCheck {
 export interface ServiceHeartbeatPayload {
   code: string;
   base_url: string;
+  /**
+   * Physical replica identity (arch-dynamic-port-fabric S1) — container
+   * hostname inside docker, host+boot-suffix on bare metal. Persisted in
+   * service_registry.instance_id; tests/consumers use it to force
+   * deliverability (pin subjects, proxy pin header). Optional in the type
+   * only for mixed-version tolerance — current SDK always sends it.
+   */
+  instance_id?: string;
   service_version?: string;
   name?: string;
   description?: string;

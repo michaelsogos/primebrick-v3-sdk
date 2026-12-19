@@ -640,3 +640,5 @@ export type { VaultSecretsDeps, VaultSqlExecutor, VaultDekResolver, VaultEntryRo
 export { setVaultSecrets, getVaultSecrets, peekVaultSecrets } from "./vault/vault-holder.js";
 export { bootVaultSecrets, migrateAndEnforceDeclarations, VAULT_ROTATED_SUBJECT } from "./microservice/vault-boot.js";
 export type { VaultSecretDeclaration, VaultBootDeps, VaultBootNatsPort } from "./microservice/vault-boot.js";
+
+export * from "./service/instance-identity.js";
