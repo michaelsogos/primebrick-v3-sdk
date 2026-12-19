@@ -12,7 +12,7 @@
  * rotation lifecycles differ; the stores are physically distinct.
  *
  * Physical layout (binding #3): ciphertext rests inline in PG rows of the
- * VaultStorage surface itself — `storage.vault_entries`, ONE ROW PER VERSION
+ * VaultStorage surface itself — `avalon.vault_entries`, ONE ROW PER VERSION
  * (fabric SecretVault precedent: current = max(revision), never a duplicated
  * pointer that can diverge). NEVER byte-path/SeaweedFS: the payload is tiny,
  * platform-written, and already ciphertext — safe-in-backup by construction
@@ -20,7 +20,7 @@
  * upload.
  *
  * Custody composition (binding: una sola custody boundary): each secret has
- * its own DEK in `storage.crypto_keys` under subject `vault:<scope>:<key>`,
+ * its own DEK in `avalon.crypto_keys` under subject `vault:<scope>:<key>`,
  * wrapped by the mesh root — the identical envelope machinery as FLE. Value
  * encryption is `sealFieldValue`/`openFieldValue` — the ciphertext carries
  * the `enc:v1:` envelope shape. The plaintext DEK never persists anywhere.
@@ -82,7 +82,7 @@ export interface VaultEntryRow {
 export interface VaultSecretsDeps {
   execute: VaultSqlExecutor;
   resolveDek: VaultDekResolver;
-  /** Schema owning the vault tables — `storage` per the binding placement;
+  /** Schema owning the vault tables — `avalon` per the binding placement;
    *  injectable for tests. */
   schema?: string;
 }
@@ -94,7 +94,7 @@ export class VaultSecrets {
   private cache: Map<string, string> | null = null;
 
   constructor(deps: VaultSecretsDeps) {
-    const schema = deps.schema ?? "storage";
+    const schema = deps.schema ?? "avalon";
     if (!IDENTIFIER_RE.test(schema)) throw new Error(`invalid schema identifier: ${schema}`);
     this.execute = deps.execute;
     this.resolveDek = deps.resolveDek;

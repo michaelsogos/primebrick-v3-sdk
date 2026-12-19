@@ -10,7 +10,7 @@
  *      the FLE custody uses, dedicated store instance for the vault path
  *      (services keep their own FLE mesh store — convergence is part B);
  *   2. VaultSecrets load — direct-DAL never-NATS (fabric precedent) against
- *      `storage.vault_entries`, retrying on undefined-table (42P01): on a
+ *      `avalon.vault_entries`, retrying on undefined-table (42P01): on a
  *      fresh install the storage brick may apply its migration seconds
  *      after a sibling service boots — fabric's own boot self-heal shape;
  *   3. just-in-time migration — declared secrets still living as plaintext
@@ -181,12 +181,12 @@ export async function bootVaultSecrets(deps: VaultBootDeps): Promise<VaultSecret
   if (!loaded) {
     if (required.length > 0) {
       throw new Error(
-        `VaultSecretLoader: storage.vault_entries unreachable after ${INFRA_RETRY_ATTEMPTS} attempts — ` +
+        `VaultSecretLoader: avalon.vault_entries unreachable after ${INFRA_RETRY_ATTEMPTS} attempts — ` +
           `required secrets unavailable (${required.map((d) => d.key).join(", ")}): ` +
           `${infraError instanceof Error ? infraError.message : String(infraError)}`,
       );
     }
-    logger.error("vault boot degraded — storage.vault_entries not reachable yet, self-heal on rotation hint", {
+    logger.error("vault boot degraded — avalon.vault_entries not reachable yet, self-heal on rotation hint", {
       tags: ["core"],
       error: infraError,
     });
