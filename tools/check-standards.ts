@@ -887,14 +887,18 @@ function checkSchemaHonesty(
       let depth = 0;
       let text = "";
       let j = i;
-      for (; j < lines.length; j++) {
+      scan: for (; j < lines.length; j++) {
         const seg = j === i ? line.slice(startCol) : lines[j];
         for (const ch of seg) {
+          text += ch;
           if (ch === "{") depth++;
           else if (ch === "}") depth--;
+          // mid-line close matters: trailing braces on the same line
+          // overshoot depth to negative when counted line-whole, the
+          // scan runs to EOF and the violation report is lost.
+          if (depth === 0) break scan;
         }
-        text += seg + "\n";
-        if (depth === 0) break;
+        text += "\n";
         if (j - i > 80) break; // runaway guard — malformed source
       }
       // A string leaf is dishonest: the prop itself string-typed, or an
@@ -1051,7 +1055,8 @@ function commentLineMask(lines: string[]): boolean[] {
   return mask;
 }
 
-function parseExempt(line: string, fileLevel = false): { rules: Set<string>; hasReason: boolean } | null {
+function parseExempt(line: string | undefined, fileLevel = false): { rules: Set<string>; hasReason: boolean } | null {
+  if (line == null) return null;
   // Rule ids contain hyphens (ext-json) — the reason separator must be the
   // em-dash surrounded by spaces: `// standards-exempt: <ids> — <reason>`.
   const tag = fileLevel ? "standards-exempt-file:" : "standards-exempt:";
