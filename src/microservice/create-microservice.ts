@@ -864,7 +864,7 @@ export async function createMicroservice(
 
   // 7. ServiceRegistrar — serviceCode/baseUrl/serviceVersion resolved above.
   const healthCheckPort = options.healthCheckPort();
-  const licensing = readLicensingSummary(process.cwd());
+  const licensing = await readLicensingSummary(process.cwd());
 
   // Build endpoints: merge service-specific + automatic health
   const registrarEndpoints: Record<string, unknown> = {
