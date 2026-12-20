@@ -19,7 +19,7 @@ import { join, dirname } from "node:path";
 import { spawn } from "node:child_process";
 
 const args = process.argv.slice(2);
-const workers = Number(args[args.indexOf("--workers") + 1] || 6);
+const workers = args.includes("--workers") ? Number(args[args.indexOf("--workers") + 1]) : 6;
 const outPath = args.includes("--out") ? args[args.indexOf("--out") + 1] : null;
 const filters = args.includes("--files") ? args.slice(args.indexOf("--files") + 1).filter((a) => !a.startsWith("--")) : [];
 
