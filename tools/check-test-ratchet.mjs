@@ -37,6 +37,16 @@ const violations = [];
 for (const r of report.results) {
   const red = r.fail > 0 || r.load_crash;
   const known = knownRed.get(r.file);
+  // Vacuous-green gate: a file that measured NOTHING (0 pass, 0 fail, no
+  // crash) verified nothing — skip-guarded live specs skip when the infra
+  // network is detached, and a file can also die silently at load. Either
+  // way counting it green is a lie the operator cannot see. The canonical
+  // measure runs with the infra network attached; vacuous means the canon
+  // was violated. Partial measurement (pass > 0) IS measurement.
+  const vacuous = r.pass === 0 && r.fail === 0 && !r.load_crash;
+  if (vacuous) {
+    violations.push(`VACUOUS GREEN: ${r.file} measured nothing (0 pass, 0 fail) — the verification DID NOT HAPPEN: attach the infra network (live specs skip when detached) or investigate a silent load death`);
+  }
   if (red && !known) {
     violations.push(`UNRATIFIED RED: ${r.file} (${r.fail} fail${r.load_crash ? ", load crash" : ""}) — repair it or ratify it into the manifest with its friction class`);
   }
