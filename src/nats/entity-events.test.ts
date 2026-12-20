@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "bun:test";
 import { NatsClient } from "./nats-client.js";
 import {
   deriveModuleEventsDecl,
@@ -74,7 +74,7 @@ describe("makeDomainEventEmitter — governed semantic emission", () => {
     await emitter.emit("events.crm.customer.on.high_value", validInput);
 
     expect(NatsClient.publish).toHaveBeenCalledTimes(1);
-    const [subject, wire, headers] = vi.mocked(NatsClient.publish).mock.calls[0]!;
+    const [subject, wire, headers] = (NatsClient.publish as ReturnType<typeof vi.fn>).mock.calls[0]!;
     expect(subject).toBe("events.crm.customer.on.high_value");
     expect(headers).toEqual(validInput.headers);
     expect((wire as any).event).toMatchObject({

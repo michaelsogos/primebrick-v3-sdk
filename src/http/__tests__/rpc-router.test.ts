@@ -299,7 +299,12 @@ describe("makeRpcRouter — governed sse kind", () => {
 
   it("streams SSE with correct content-type", async () => {
     handler = router;
-    const res = await call("/stream", { headers: userHeaders(["test.read"]) });
+    // A real SSE client (EventSource) always sends Accept: text/event-stream —
+    // the router's 406 guard ratifies that '*/*' never qualifies. The test
+    // must ask honestly, like the client it simulates.
+    const res = await call("/stream", {
+      headers: { ...userHeaders(["test.read"]), accept: "text/event-stream" },
+    });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/event-stream");
     const text = await res.text();

@@ -25,9 +25,9 @@
  *     otherwise writes the delivery count of the RESULT message — a number
  *     that is always 1 and answers a question nobody asks.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, mock } from "bun:test";
 
-const mocks = vi.hoisted(() => {
+const mocks = (() => {
   const mockPublish = vi.fn();
   const mockSubscribe = vi.fn();
   const mockClose = vi.fn(async () => {});
@@ -81,9 +81,9 @@ const mocks = vi.hoisted(() => {
     mockJetstreamManager, mockConnect, nc,
     redisStore, redisDel, redisEval, redisSet, redisGet, fakeRedis,
   };
-});
+})();
 
-vi.mock("@nats-io/transport-node", () => ({
+mock.module("@nats-io/transport-node", () => ({
   connect: mocks.mockConnect,
   headers: () => {
     const map = new Map<string, string[]>();
@@ -100,16 +100,12 @@ vi.mock("@nats-io/transport-node", () => ({
   },
 }));
 
-vi.mock("@nats-io/jetstream", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@nats-io/jetstream")>();
-  return {
-    ...actual,
-    jetstream: mocks.mockJetstream,
-    jetstreamManager: mocks.mockJetstreamManager,
-  };
-});
+mock.module("@nats-io/jetstream", () => ({
+  jetstream: mocks.mockJetstream,
+  jetstreamManager: mocks.mockJetstreamManager,
+}));
 
-vi.mock("../../cache/redis-client.js", () => ({
+mock.module("../../cache/redis-client.js", () => ({
   getRedisClient: () => mocks.fakeRedis,
   createRedisClient: async () => mocks.fakeRedis,
   closeRedisClient: async () => {},

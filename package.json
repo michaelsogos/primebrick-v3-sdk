@@ -42,8 +42,8 @@
   "scripts": {
     "build": "tsc",
     "prepare": "tsc",
-    "test": "pnpm check:standards && vitest run",
-    "test:watch": "vitest",
+    "test": "pnpm check:standards && (bun tools/bun-test-runner.mjs --workers 8 --out node_modules/.cache/test-report.json; bun tools/check-test-ratchet.mjs node_modules/.cache/test-report.json)",
+    "test:watch": "bun test --watch",
     "extract-docs": "node scripts/extract-api-docs.mjs && node scripts/render-api-reference.mjs",
     "check:standards": "node tools/check-standards.ts src && node tools/check-i18n-docs.mjs",
     "prebuild": "node scripts/version-sync.mjs && pnpm check:standards && pnpm extract-docs && pnpm generate:licenses",
