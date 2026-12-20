@@ -449,7 +449,7 @@ export async function createMicroservice(
     // Closed-set contract: DATABASE_URL is the ONLY env var a service may
     // consume (DATABASE_SCHEMA is rejected — schema identity is code).
     // Any violation crashes the boot.
-    dbEnv = assertDbEnv();
+    dbEnv = await assertDbEnv();
     env = requireEnv(options.envSchema);
     // The declared schema list is service identity — validate it with the
     // same strictness as the env contract (boot crash on malformed names).
