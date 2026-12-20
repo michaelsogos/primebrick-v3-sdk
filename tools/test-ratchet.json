@@ -11,26 +11,6 @@
    "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
   },
   {
-   "file": "src/microservice/__tests__/partition-maintenance-job.test.ts",
-   "friction": "vi.mock x6 + vi.hoisted — conversione a mock.module"
-  },
-  {
-   "file": "src/nats/__tests__/message-key-provider.test.ts",
-   "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
-  },
-  {
-   "file": "src/nats/__tests__/nats-client.test.ts",
-   "friction": "vi.mock @nats-io/transport-node + vi.hoisted — conversione a mock.module"
-  },
-  {
-   "file": "src/nats/__tests__/toc6-defect-cluster.test.ts",
-   "friction": "vi.mock @nats-io transport+jetstream — conversione a mock.module"
-  },
-  {
-   "file": "src/nats/entity-events.test.ts",
-   "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
-  },
-  {
    "file": "src/service/__tests__/licensing-summary.test.ts",
    "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
   },

@@ -15,9 +15,9 @@
  *     middleware publishes it as the run outcome on jobs.result.*
  *   handler throw → failed result via the middleware
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, mock } from "bun:test";
 
-const h = vi.hoisted(() => ({
+const h = (() => ({
   declareJobs: vi.fn(async (_jobs?: unknown, _opts?: unknown) => [
     { key: "testsvc.partition_maintenance", action: "inserted", uuid: "u-1" },
   ]),
@@ -39,25 +39,39 @@ const h = vi.hoisted(() => ({
     this.run.mockResolvedValue({ dropped: 2 });
     this.i18nNs = "testsvc";
   },
-}));
+}))();
 
-vi.mock("../../nats/system-jobs.js", () => ({ declareSystemJobs: h.declareJobs }));
-vi.mock("../../nats/nats-routes.js", () => ({ makeNatsRoutes: h.makeNatsRoutes, serviceLaneVerify: h.serviceShieldVerify }));
-vi.mock("../../nats/nats-client.js", () => ({
+mock.module("../../nats/system-jobs.js", () => ({ declareSystemJobs: h.declareJobs }));
+mock.module("../../nats/nats-routes.js", () => ({ makeNatsRoutes: h.makeNatsRoutes, serviceLaneVerify: h.serviceShieldVerify }));
+mock.module("../../nats/nats-client.js", () => ({
   NatsClient: { subscribe: h.subscribeShielded },
 }));
-vi.mock("../../lifecycle/process-registry.js", () => ({ setProcessInterval: h.setProcessInterval }));
-vi.mock("../../service/service-identity.js", () => ({ currentServiceCode: () => "testsvc" }));
+mock.module("../../lifecycle/process-registry.js", () => ({ setProcessInterval: h.setProcessInterval }));
+mock.module("../../service/service-identity.js", () => ({ currentServiceCode: () => "testsvc" }));
 
-vi.mock("../../lifecycle/logger.js", () => ({
+mock.module("../../lifecycle/logger.js", () => ({
   logger: { done: () => {}, warn: () => {}, info: () => {}, error: () => {}, debug: () => {} },
 }));
+
+async function waitFor(assertion: () => void, timeoutMs = 2000): Promise<void> {
+  const start = Date.now();
+  for (;;) {
+    try {
+      assertion();
+      return;
+    } catch (error) {
+      if (Date.now() - start > timeoutMs) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+  }
+}
 
 import { mountPartitionMaintenanceJob } from "../partition-maintenance-job.js";
 
 type Route = {
   subject: string;
   queue?: string;
+  durable?: boolean;
   permissions: readonly string[];
   verify?: unknown;
   label_key: string;
@@ -73,7 +87,7 @@ beforeEach(() => {
 describe("partition-maintenance-job — governed materialize", () => {
   it("declares the system job on the service's own namespace at boot", async () => {
     await mountPartitionMaintenanceJob({ needed: true, run: h.run, i18nNs: () => h.i18nNs });
-    await vi.waitFor(() => expect(h.declareJobs).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(h.declareJobs).toHaveBeenCalledTimes(1));
     expect(h.declareJobs).toHaveBeenCalledWith(
       [
         expect.objectContaining({
@@ -90,7 +104,7 @@ describe("partition-maintenance-job — governed materialize", () => {
   it("a failed materialize retries on the 30s interval tick until it lands", async () => {
     h.declareJobs.mockRejectedValueOnce(new Error("job-handler down"));
     await mountPartitionMaintenanceJob({ needed: true, run: h.run, i18nNs: () => h.i18nNs });
-    await vi.waitFor(() => expect(h.declareJobs).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(h.declareJobs).toHaveBeenCalledTimes(1));
 
     const tick = h.setProcessInterval.mock.calls[0]![2] as () => Promise<void>;
     expect(h.setProcessInterval.mock.calls[0]![0]).toBe("testsvc-partition-materialize-retry");
@@ -105,7 +119,7 @@ describe("partition-maintenance-job — governed materialize", () => {
   it("a failed materialize also retries on the service.gateway_online broadcast", async () => {
     h.declareJobs.mockRejectedValueOnce(new Error("timeout"));
     await mountPartitionMaintenanceJob({ needed: true, run: h.run, i18nNs: () => h.i18nNs });
-    await vi.waitFor(() => expect(h.declareJobs).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(h.declareJobs).toHaveBeenCalledTimes(1));
 
     const onGateway = h.subscribeShielded.mock.calls.find(
       (c) => c[0] === "service.gateway_online",
@@ -120,7 +134,13 @@ describe("partition-maintenance-job — callable contract", () => {
     await mountPartitionMaintenanceJob({ needed: true, run: h.run, i18nNs: () => h.i18nNs });
     const route = callableRoute();
     expect(route.subject).toBe("testsvc.partition_maintenance");
-    expect(route.queue).toBe("testsvc");
+    // edca31f moved the work queue onto the durable transport: exactly-one-
+    // replica-per-fire is now carried by `durable: true` (the factory wires
+    // the per-service workqueue stream) plus the service identity handed to
+    // the factory — there is no `queue` property on the route literal any
+    // more. Asserting the stale shape was red even before the migration.
+    expect(route.durable).toBe(true);
+    expect(h.makeNatsRoutes.mock.calls[0]![1]).toEqual({ serviceCode: "testsvc" });
     // System-lane: no user context — permissions empty AND the route's
     // own `verify` replaces verifyNatsMessage (the arm freezes no
     // client-shield secret — L1 enrollment is the only gate).
