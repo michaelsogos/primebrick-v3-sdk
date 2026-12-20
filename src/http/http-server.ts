@@ -6,6 +6,7 @@ import { SIGNING_HEADERS } from "../auth/http-signing.js";
 import { AuthError } from "../auth/verify.js";
 import { context, trace, SpanKind, SpanStatusCode } from "@opentelemetry/api";
 import type { HealthCheck } from "./health-check.js";
+import { getInstanceId } from "../service/instance-identity.js";
 import { extJsonStringify } from "../json/ext-json.js";
 import { extractTraceContext } from "../telemetry/otel.js";
 import { mapDalError } from "../errors/dal-error-mapper.js";
@@ -79,10 +80,17 @@ function sendRfcError(
  *   socket — IPv4 wildcard, never an implicit IPv6 one);
  * - `127.0.0.1` otherwise (dev services never leave the loopback).
  *
- * There is no opt-in: no config row, no option field — an IPv6 or
- * interface-specific bind is simply not a supported deployment shape.
+ * There is no opt-in beyond the deployment-shape env: no config row, no
+ * option field — an IPv6 or interface-specific bind is simply not a
+ * supported deployment shape. The single override is `BIND_HOST` — the
+ * polyglot-platform deployment-shape variable (python dev containers carry
+ * it by doctrine): a dev container needs the production socket shape
+ * (wildcard, or the published port is unreachable-by-construction) WITHOUT
+ * the production trust/cookie posture that NODE_ENV couples in. Host dev
+ * never sets it and keeps the loopback bind.
  */
 export function resolveHttpBindHost(): string {
+  if (process.env.BIND_HOST) return process.env.BIND_HOST;
   return process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1";
 }
 
@@ -126,7 +134,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
             options.serviceUrl,
           );
           res.writeHead(payload.ok ? 200 : 503, { "Content-Type": "application/json" });
-          res.end(extJsonStringify(payload));
+          res.end(extJsonStringify({ ...payload, instance_id: getInstanceId() }));
         } else {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(extJsonStringify({
@@ -134,6 +142,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
             service: options.serviceName ?? "microservice",
             version: options.serviceVersion ?? "unknown",
             url: options.serviceUrl,
+            instance_id: getInstanceId(),
             checks: {},
           }));
         }

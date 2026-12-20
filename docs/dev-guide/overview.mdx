@@ -50,7 +50,7 @@ checks, graceful shutdown, env validation, and database migrations.
     BESse["SSE + Presence"]
   end
   subgraph NATS["NATS"]
-    Subjects["service.register\nservice.heartbeat\nservice.unregister\nemailsender.send\npresence.*.*\nentity.*.*.changed"]
+    Subjects["service.register\nservice.heartbeat\nservice.unregister\nherald.send.email\npresence.*.*\nentity.*.*.changed"]
   end
   subgraph US["Microservices (GATEWAY-RESOLVED mode)"]
     USAuth["verifyAuthGatewayResolved()"]
@@ -89,7 +89,7 @@ curl http://localhost:3002/health
 ```json
 {
   "ok": true,
-  "service": "emailsender",
+  "service": "herald",
   "version": "1.4.0",
   "url": "http://localhost:3002",
   "checks": {

@@ -25,7 +25,7 @@ const USER: AuthUser = {
   idp_org: null, idp_username: null,
 };
 
-function fakeMsg(body: unknown, opts: { auth?: boolean; reply?: string } = {}): Msg {
+async function fakeMsg(body: unknown, opts: { auth?: boolean; reply?: string } = {}): Promise<Msg> {
   const h = natsHeaders();
   const sensitiveHeaders: Record<string, string> = {};
   if (opts.auth !== false) {
@@ -33,7 +33,7 @@ function fakeMsg(body: unknown, opts: { auth?: boolean; reply?: string } = {}): 
   }
   const responses: Uint8Array[] = [];
   return {
-    data: new TextEncoder().encode(sealEnvelope(TEST_KEY, TEST_GENERATION, body, sensitiveHeaders)),
+    data: new TextEncoder().encode(await sealEnvelope(TEST_KEY, TEST_GENERATION, body, sensitiveHeaders)),
     headers: h,
     reply: opts.reply,
     respond: (d?: Uint8Array) => { if (d) responses.push(d); return true; },
@@ -50,9 +50,16 @@ function fakeConnection(msgs: Msg[]) {
   const conn = {
     subscribe(subject: string, opts?: { queue?: string; max?: number }): Subscription {
       subsOpts.push({ subject, opts });
+      const pinned = subject.startsWith("pin.");
       const iter = msgs[Symbol.iterator]();
       return {
-        [Symbol.asyncIterator]() { return iter as AsyncIterator<Msg>; },
+        [Symbol.asyncIterator]() {
+          if (!pinned) return iter as AsyncIterator<Msg>;
+          // Pre-loaded messages emulate primary-subject traffic: pin shadows
+          // (instance-exclusive subjects) receive only explicitly pinned
+          // traffic, which these tests never create — same as real NATS.
+          return { next: async () => ({ done: true, value: undefined }) } as unknown as AsyncIterator<Msg>;
+        },
         unsubscribe: () => {},
       } as unknown as Subscription;
     },
@@ -63,11 +70,11 @@ function fakeConnection(msgs: Msg[]) {
   return { conn, subsOpts, published };
 }
 
-function openResponse(bytes: Uint8Array): { payload: unknown; headers: Record<string, string> } {
-  return openEnvelope(extJsonParse(new TextDecoder().decode(bytes)) as never, (g) => (g === TEST_GENERATION ? TEST_KEY : null));
+async function openResponse(bytes: Uint8Array): Promise<{ payload: unknown; headers: Record<string, string> }> {
+  return await openEnvelope(extJsonParse(new TextDecoder().decode(bytes)) as never, (g) => (g === TEST_GENERATION ? TEST_KEY : null));
 }
 const TEST_GENERATION = 7;
-const TEST_KEY = deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material", TEST_GENERATION);
+const TEST_KEY = await deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material", TEST_GENERATION);
 async function readyProvider(): Promise<MessageKeyProvider> {
   const provider = new MessageKeyProvider(async () => ({
     generation: 7,
@@ -85,7 +92,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   setMessageKeyProvider(await readyProvider());
 });
-afterEach(() => {
+afterEach(async () => {
   setMessageKeyProvider(null);
 });
 
@@ -96,7 +103,7 @@ describe("makeNatsRoutes", () => {
       [{ subject: "x.y", permissions: ["test.do"], handler: async () => {} }],
       { serviceCode: "myservice", connection: conn },
     );
-    expect(subsOpts[0]).toEqual({ subject: "x.y", opts: { queue: "myservice" } });
+    expect(subsOpts.find((s) => !s.subject.startsWith("pin."))).toEqual({ subject: "x.y", opts: { queue: "myservice" } });
   });
 
   it("queue: null is explicit broadcast (no queue group)", async () => {
@@ -105,13 +112,13 @@ describe("makeNatsRoutes", () => {
       [{ subject: "x.y", queue: null, permissions: ["test.do"], handler: async () => {} }],
       { serviceCode: "myservice", connection: conn },
     );
-    expect(subsOpts[0].opts).toBeUndefined();
+    expect(subsOpts.find((s) => !s.subject.startsWith("pin."))?.opts).toBeUndefined();
   });
 
   it("calls handler for authenticated+authorized messages only", async () => {
     const spy = vi.fn();
-    const denied = fakeMsg({ n: 1 }, { auth: false });
-    const allowed = fakeMsg({ n: 2 });
+    const denied = await fakeMsg({ n: 1 }, { auth: false });
+    const allowed = await fakeMsg({ n: 2 });
     const { conn } = fakeConnection([denied, allowed]);
     await makeNatsRoutes(
       [{ subject: "x.y", permissions: ["test.do"], handler: async ({ request }) => spy(request) }],
@@ -125,7 +132,7 @@ describe("makeNatsRoutes", () => {
 
   it("drops messages failing RBAC", async () => {
     const spy = vi.fn();
-    const msg = fakeMsg({ n: 1 }); // USER has only test.do
+    const msg = await fakeMsg({ n: 1 }); // USER has only test.do
     const { conn } = fakeConnection([msg]);
     await makeNatsRoutes(
       [{ subject: "x.y", permissions: ["admin.only"], handler: async () => spy() }],
@@ -136,9 +143,9 @@ describe("makeNatsRoutes", () => {
   });
 });
 
-describe("makeNatsRequestRoute (correlation reply)", () => {
+describe("makeNatsRequestRoute (correlation reply)", async () => {
   it("responds on msg.reply with the handler result", async () => {
-    const msg = fakeMsg({ q: "ping" }, { reply: "_INBOX.1" }) as Msg & { _responses: Uint8Array[] };
+    const msg = await fakeMsg({ q: "ping" }, { reply: "_INBOX.1" }) as Msg & { _responses: Uint8Array[] };
     const { conn } = fakeConnection([msg]);
     await makeNatsRequestRoute(
       [{ subject: "svc.get", permissions: ["test.do"], handler: async ({ request }) => ({ pong: request }) }],
@@ -146,18 +153,18 @@ describe("makeNatsRequestRoute (correlation reply)", () => {
     );
     await new Promise((r) => setTimeout(r, 20));
     expect(msg._responses).toHaveLength(1);
-    expect(openResponse(msg._responses[0]).payload).toEqual({ pong: { q: "ping" } });
+    expect((await openResponse(msg._responses[0])).payload).toEqual({ pong: { q: "ping" } });
   });
 
   it("replies with an error envelope on RBAC denial", async () => {
-    const msg = fakeMsg({}, { reply: "_INBOX.2" }) as Msg & { _responses: Uint8Array[] };
+    const msg = await fakeMsg({}, { reply: "_INBOX.2" }) as Msg & { _responses: Uint8Array[] };
     const { conn } = fakeConnection([msg]);
     await makeNatsRequestRoute(
       [{ subject: "svc.get", permissions: ["admin.only"], handler: async () => ({}) }],
       { serviceCode: "svc", connection: conn },
     );
     await new Promise((r) => setTimeout(r, 20));
-    const res = openResponse(msg._responses[0]).payload as { error: { code: string } };
+    const res = (await openResponse(msg._responses[0])).payload as { error: { code: string } };
     expect(res.error.code).toBe("RBAC_PERMISSION_DENIED");
   });
 
@@ -176,7 +183,7 @@ describe("makeNatsRequestRoute (correlation reply)", () => {
     }
     const responses: Uint8Array[] = [];
     const msg = {
-      data: new TextEncoder().encode(sealEnvelope(current!.key, current!.generation, { q: "ping" }, sensitiveHeaders)),
+      data: new TextEncoder().encode(await sealEnvelope(current!.key, current!.generation, { q: "ping" }, sensitiveHeaders)),
       headers: outer,
       reply: "_INBOX.encrypted",
       respond: (d?: Uint8Array) => { if (d) responses.push(d); return true; },
@@ -205,12 +212,12 @@ describe("makeNatsRequestRoute (correlation reply)", () => {
     expect(wireText).not.toContain("reply-secret");
     const parsed = extJsonParse(wireText);
     expect(isEnvelope(parsed)).toBe(true);
-    const opened = openEnvelope(parsed as never, (generation) => provider.keyForGeneration(generation));
+    const opened = await openEnvelope(parsed as never, (generation) => provider.keyForGeneration(generation));
     expect(opened.payload).toEqual({ pong: "reply-secret" });
   });
 });
 
-describe("payload_schema contract ({schema, parse})", () => {
+describe("payload_schema contract ({schema, parse})", async () => {
   const contract = {
     schema: {
       type: "object",
@@ -229,7 +236,7 @@ describe("payload_schema contract ({schema, parse})", () => {
 
   it("runs parse on every message — invalid payload gets VALIDATION_ERROR, handler never runs", async () => {
     const spy = vi.fn();
-    const msg = fakeMsg({ to: "not-an-email" }, { reply: "_INBOX.3" }) as Msg & { _responses: Uint8Array[] };
+    const msg = await fakeMsg({ to: "not-an-email" }, { reply: "_INBOX.3" }) as Msg & { _responses: Uint8Array[] };
     const { conn } = fakeConnection([msg]);
     await makeNatsRequestRoute(
       [{ subject: "svc.send", permissions: ["test.do"], payload_schema: contract, handler: async () => { spy(); return {}; } }],
@@ -237,13 +244,13 @@ describe("payload_schema contract ({schema, parse})", () => {
     );
     await new Promise((r) => setTimeout(r, 20));
     expect(spy).not.toHaveBeenCalled();
-    const res = openResponse(msg._responses[0]).payload as { error: { code: string } };
+    const res = (await openResponse(msg._responses[0])).payload as { error: { code: string } };
     expect(res.error.code).toBe("VALIDATION_ERROR");
   });
 
   it("handler receives the PARSED value; a further validate() runs after the contract", async () => {
     const spy = vi.fn();
-    const good = fakeMsg({ to: "a@b.c", dropped: 1 }, { reply: "_INBOX.4" });
+    const good = await fakeMsg({ to: "a@b.c", dropped: 1 }, { reply: "_INBOX.4" });
     const { conn } = fakeConnection([good]);
     await makeNatsRequestRoute<{ to: string }>(
       [{
@@ -261,8 +268,8 @@ describe("payload_schema contract ({schema, parse})", () => {
 
   it("pub routes drop invalid payloads (warn, no handler)", async () => {
     const spy = vi.fn();
-    const bad = fakeMsg({ to: "nope" });
-    const ok = fakeMsg({ to: "a@b.c" });
+    const bad = await fakeMsg({ to: "nope" });
+    const ok = await fakeMsg({ to: "a@b.c" });
     const { conn } = fakeConnection([bad, ok]);
     await makeNatsRoutes(
       [{ subject: "x.y", permissions: ["test.do"], payload_schema: contract, handler: async ({ request }) => spy(request) }],
@@ -301,9 +308,9 @@ describe("callNats", () => {
       publish(_subject: string, _data: Uint8Array, opts?: { reply?: string }) {
         publishedReply = opts?.reply;
         // responder replies on the inbox
-        setTimeout(() => {
+        setTimeout(async () => {
           inboxSub?.({
-            data: new TextEncoder().encode(sealEnvelope(TEST_KEY, TEST_GENERATION, { ok: true }, {})),
+            data: new TextEncoder().encode(await sealEnvelope(TEST_KEY, TEST_GENERATION, { ok: true }, {})),
             headers: natsHeaders(),
             reply: "",
           } as Msg);
@@ -317,7 +324,7 @@ describe("callNats", () => {
   });
 
   it("rejects on responder error envelope", async () => {
-    const errMsg = new TextEncoder().encode(sealEnvelope(TEST_KEY, TEST_GENERATION, { error: { code: "RBAC_PERMISSION_DENIED", message: "nope" } }, {}));
+    const errMsg = new TextEncoder().encode(await sealEnvelope(TEST_KEY, TEST_GENERATION, { error: { code: "RBAC_PERMISSION_DENIED", message: "nope" } }, {}));
     const conn = {
       subscribe: (_s: string, _o?: unknown) => ({
         [Symbol.asyncIterator]() {
@@ -378,9 +385,9 @@ describe("callNats", () => {
       }) as unknown as Subscription,
       publish: (_subject: string, data: Uint8Array, opts?: { headers?: import("@nats-io/transport-node").MsgHdrs }) => {
         published.push({ data, headers: opts?.headers });
-        setTimeout(() => {
+        setTimeout(async () => {
           inboxResolve?.({
-            data: new TextEncoder().encode(sealEnvelope(current!.key, current!.generation, { ok: true, reply_secret: "reply-secret" }, {})),
+            data: new TextEncoder().encode(await sealEnvelope(current!.key, current!.generation, { ok: true, reply_secret: "reply-secret" }, {})),
             headers: natsHeaders(),
             reply: "",
           } as Msg);
@@ -403,7 +410,7 @@ describe("callNats", () => {
     expect(published[0].headers?.get("x-job-run-id")).toBe("run-reqrep");
     const parsed = extJsonParse(requestWire);
     expect(isEnvelope(parsed)).toBe(true);
-    const opened = openEnvelope(parsed as never, (generation) => provider.keyForGeneration(generation));
+    const opened = await openEnvelope(parsed as never, (generation) => provider.keyForGeneration(generation));
     expect(opened.payload).toEqual({ q: "request-secret" });
     expect(opened.headers["x-user-id"]).toBe("u-1");
   });

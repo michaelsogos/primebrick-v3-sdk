@@ -22,58 +22,58 @@ describe("assertDbEnv — closed-set DB env contract (URL only)", () => {
     rmSync(cwd, { recursive: true, force: true });
   });
 
-  it("returns { url } for the happy path", () => {
+  it("returns { url } for the happy path", async () => {
     process.env.DATABASE_URL = GOOD_URL;
-    expect(assertDbEnv(cwd)).toEqual({ url: GOOD_URL });
+    expect(await assertDbEnv(cwd)).toEqual({ url: GOOD_URL });
   });
 
-  it("accepts a PG keyword connection string", () => {
+  it("accepts a PG keyword connection string", async () => {
     process.env.DATABASE_URL = "host=127.0.0.1 dbname=primebrick user=primebrick";
-    expect(assertDbEnv(cwd).url).toContain("dbname=primebrick");
+    expect((await assertDbEnv(cwd)).url).toContain("dbname=primebrick");
   });
 
-  it("crashes when DATABASE_URL is missing or empty", () => {
-    expect(() => assertDbEnv(cwd)).toThrow(/DATABASE_URL is required/);
+  it("crashes when DATABASE_URL is missing or empty", async () => {
+    await expect(assertDbEnv(cwd)).rejects.toThrow(/DATABASE_URL is required/);
     process.env.DATABASE_URL = "   ";
-    expect(() => assertDbEnv(cwd)).toThrow(/DATABASE_URL is required/);
+    await expect(assertDbEnv(cwd)).rejects.toThrow(/DATABASE_URL is required/);
   });
 
-  it("crashes when DATABASE_URL is not parseable", () => {
+  it("crashes when DATABASE_URL is not parseable", async () => {
     process.env.DATABASE_URL = "not-a-conn-string";
-    expect(() => assertDbEnv(cwd)).toThrow(/DATABASE_URL is neither/);
+    await expect(assertDbEnv(cwd)).rejects.toThrow(/DATABASE_URL is neither/);
   });
 
-  it("crashes when DATABASE_SCHEMA is set in process.env — schema identity is code, env injection is a violation", () => {
+  it("crashes when DATABASE_SCHEMA is set in process.env — schema identity is code, env injection is a violation", async () => {
     process.env.DATABASE_URL = GOOD_URL;
     process.env.DATABASE_SCHEMA = "ai"; // docker env injection attempt
-    expect(() => assertDbEnv(cwd)).toThrow(/env 'DATABASE_SCHEMA'.*reserved/);
+    await expect(assertDbEnv(cwd)).rejects.toThrow(/env 'DATABASE_SCHEMA'.*reserved/);
   });
 
-  it("crashes when DATABASE_SCHEMA appears in the .env file", () => {
+  it("crashes when DATABASE_SCHEMA appears in the .env file", async () => {
     process.env.DATABASE_URL = GOOD_URL;
     writeFileSync(join(cwd, ".env"), "DATABASE_URL=x\nDATABASE_SCHEMA=ai\n");
-    expect(() => assertDbEnv(cwd)).toThrow(/\.env contains 'DATABASE_SCHEMA'/);
+    await expect(assertDbEnv(cwd)).rejects.toThrow(/\.env contains 'DATABASE_SCHEMA'/);
   });
 
-  it("crashes on extra keys in the .env file", () => {
+  it("crashes on extra keys in the .env file", async () => {
     process.env.DATABASE_URL = GOOD_URL;
     writeFileSync(join(cwd, ".env"), "DATABASE_URL=x\nREDIS_URL=redis://x\n");
-    expect(() => assertDbEnv(cwd)).toThrow(/\.env contains 'REDIS_URL'/);
+    await expect(assertDbEnv(cwd)).rejects.toThrow(/\.env contains 'REDIS_URL'/);
   });
 
-  it("crashes on stray DATABASE_*/DB_* process env keys", () => {
+  it("crashes on stray DATABASE_*/DB_* process env keys", async () => {
     process.env.DATABASE_URL = GOOD_URL;
     process.env.DB_SCHEMA = "ai";
-    expect(() => assertDbEnv(cwd)).toThrow(/env 'DB_SCHEMA'.*reserved/);
+    await expect(assertDbEnv(cwd)).rejects.toThrow(/env 'DB_SCHEMA'.*reserved/);
   });
 });
 
 describe("assertValidSchemaList — code-declared schema identity", () => {
-  it("accepts a single schema", () => {
+  it("accepts a single schema", async () => {
     expect(assertValidSchemaList(["ai"])).toEqual(["ai"]);
   });
 
-  it("dedupes and preserves declaration order (first = primary)", () => {
+  it("dedupes and preserves declaration order (first = primary)", async () => {
     expect(assertValidSchemaList(["system", "public", "system", "custom"])).toEqual([
       "system",
       "public",
@@ -81,11 +81,11 @@ describe("assertValidSchemaList — code-declared schema identity", () => {
     ]);
   });
 
-  it("crashes on an empty list", () => {
+  it("crashes on an empty list", async () => {
     expect(() => assertValidSchemaList([])).toThrow(/non-empty/);
   });
 
-  it("crashes on invalid schema names", () => {
+  it("crashes on invalid schema names", async () => {
     expect(() => assertValidSchemaList(["1bad", "ok_name", "SCREAMING"])).toThrow(
       /invalid name\(s\) \[1bad, SCREAMING\]/,
     );

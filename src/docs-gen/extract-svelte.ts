@@ -16,8 +16,8 @@
  * runs under bun, tsx or node wherever the caller lives.
  */
 
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { listFilesRecursive, readTextFile } from "../fs-bun/fs-bun.js";
+import { joinPath } from "../path/path-utils.js";
 import type * as TsModule from "typescript";
 import type {
   ExtractedField,
@@ -321,14 +321,10 @@ export function extractRemoteFacts(raw: string, route: string, deps: ExtractDeps
 }
 
 /** Walk a host routes directory for `+page.svelte` files. */
-export function walkHostPages(routesDir: string): string[] {
-  const out: string[] = [];
-  for (const e of readdirSync(routesDir, { withFileTypes: true })) {
-    const p = join(routesDir, e.name);
-    if (e.isDirectory()) out.push(...walkHostPages(p));
-    else if (e.name === "+page.svelte") out.push(p);
-  }
-  return out;
+export async function walkHostPages(routesDir: string): Promise<string[]> {
+  return (await listFilesRecursive(routesDir))
+    .filter((rel) => rel.endsWith("/+page.svelte") || rel === "+page.svelte")
+    .map((rel) => joinPath(routesDir, rel));
 }
 
 /** Derive the route path from a host `+page.svelte` file path. */
@@ -343,16 +339,16 @@ export function routeFromHostFile(file: string, routesDir: string): string {
  * routes root (`src/routes/(app)`); each route maps to
  * `<routesDir>/<route>/+page.svelte`.
  */
-export function extractHostRouteSet(
+export async function extractHostRouteSet(
   routesDir: string,
   routes: string[],
   deps: ExtractDeps,
-): Record<string, SveltePageFacts> {
+): Promise<Record<string, SveltePageFacts>> {
   const out: Record<string, SveltePageFacts> = {};
-  for (const file of walkHostPages(routesDir)) {
+  for (const file of await walkHostPages(routesDir)) {
     const route = routeFromHostFile(file, routesDir);
     if (!routes.includes(route)) continue;
-    out[route] = extractHostFacts(readFileSync(file, "utf-8"), route, deps);
+    out[route] = extractHostFacts(await readTextFile(file), route, deps);
   }
   return out;
 }

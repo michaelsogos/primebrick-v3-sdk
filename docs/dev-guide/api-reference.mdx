@@ -197,6 +197,136 @@ passes it to the FE, which translates it using the current locale.
 
 Errors raised by @primebrick/decimal.
 
+### `FieldCiphertextFormatError`
+
+Input claims the `enc:` shape but violates the format grammar.
+
+#### `FieldCiphertextFormatError(message)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+
+### `FieldCryptoService`
+
+#### `FieldCryptoService(deps)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| deps | `FieldCryptoServiceDeps` |  |
+
+#### `FieldCryptoService.session(): FieldCryptoSession`
+
+Open an operation-scoped crypto session. One session = one operation
+ (request, transaction, batch step): the DEK cache lives and dies with
+ it. Call `dispose()` when the operation ends to zeroize key material.
+
+#### `FieldCryptoService.destroySubjectKey(subject): Promise<void>`
+
+Crypto-shredding — destroy the subject's DEK. The wrapped key material
+is physically erased from the store; every ciphertext of the subject —
+live rows, backups, replicas, logs — becomes permanently unreadable and
+renders `[[erased]]` with no update anywhere. NIST SP 800-57
+cryptographic sanitization. Idempotent.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+
+### `FieldCryptoSession`
+
+#### `FieldCryptoSession(kms, keys)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| kms | `KmsProvider` |  |
+| keys | `PgCryptoKeyStore` |  |
+
+#### `FieldCryptoSession.seal(subject, plaintext): Promise<string>`
+
+Seal a plaintext field value for the subject.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+| plaintext | `string` |  |
+
+#### `FieldCryptoSession.open(value): Promise<string>`
+
+Open a field ciphertext — strict: the input MUST be a well-formed
+ciphertext. Throws FieldKeyDestroyedError when the subject was erased,
+FieldIntegrityViolationError on tampering, FieldCiphertextFormatError
+on non-ciphertext input.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| value | `string` |  |
+
+#### `FieldCryptoSession.openOrErased(value): Promise<string>`
+
+Read-path rendering helper: non-ciphertext values pass through unchanged
+(mixed migration states stay readable); ciphertext of a destroyed
+subject renders `[[erased]]`; integrity violations still throw — a
+tampered ciphertext is an anomaly, never an erasure.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| value | `string` |  |
+
+#### `FieldCryptoSession.dispose()`
+
+Best-effort zeroization of every cached DEK. Call at operation end.
+
+### `FieldIntegrityViolationError`
+
+The ciphertext failed GCM authentication — tampered, foreign, or opened
+ with the wrong key. NEVER a wrong plaintext: rejection is the contract.
+
+#### `FieldIntegrityViolationError(message, options)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+| options | `{ cause: unknown }` |  |
+
+### `FieldKeyDestroyedError`
+
+The subject's DEK was destroyed (crypto-shredding) — every ciphertext of
+ the subject is permanently unreadable. Read paths translate this into
+ the `[[erased]]` sentinel; it is a terminal state, never an error.
+
+#### `FieldKeyDestroyedError(subject)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+
+### `FleCustodyUnsealedError`
+
+Custody fail-closed violation — the durability chain is incomplete
+ (no root in mesh, or anchor not yet sealed). Machine-readable `code`
+ for the RFC7807 surface (piece 11 F11.3 binding).
+
+| Property | Type | Description |
+|----------|------|-------------|
+| code | `"FLE_CUSTODY_UNSEALED"` |  |
+
+#### `FleCustodyUnsealedError(message)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+
+### `FleKeyDestroyedError`
+
+The subject's DEK was destroyed (crypto-shredding — piece 9): every
+ ciphertext of the subject is permanently unreadable BY PHYSICS. Read
+ paths absorb this into property absence — erased means the property
+ does not exist on the wire, for anyone, including full-grant viewers:
+ never an error surface, never a sentinel value. The port owner defines
+ the contract here so dal read paths recognize destruction structurally
+ (), robust across bundle boundaries.
+
 ### `GracefulShutdown`
 
 Graceful shutdown manager. Extracted from emailsender's index.ts:55-95.
@@ -294,6 +424,84 @@ Adapter for raw Node.js HTTP IncomingMessage (microservices using createHttpServ
 |-----------|------|-------------|
 | name | `string` |  |
 
+### `InternalKmsProvider`
+
+Port — the contract every KMS backend implements.
+
+#### `InternalKmsProvider(mesh)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| mesh | `MeshRootStore` |  |
+
+#### `InternalKmsProvider.wrap(plaintextKey): Promise<string>`
+
+Encrypt key material under the KEK. Returns the self-describing
+ wrapped blob (Vault shape: `vault:v<N>:<base64>`).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| plaintextKey | `Uint8Array` |  |
+
+#### `InternalKmsProvider.unwrap(wrappedKey): Promise<Uint8Array<ArrayBufferLike>>`
+
+Decrypt a wrapped blob back to raw key material.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| wrappedKey | `string` |  |
+
+#### `InternalKmsProvider.rotateKey(): Promise<void>`
+
+Rotate the KEK. Old ciphertext stays decryptable (Vault keeps key
+ versions); new wraps use the new version.
+
+#### `InternalKmsProvider.healthCheck(): Promise<boolean>`
+
+Liveness + key accessibility probe.
+
+### `KmsOperationError`
+
+Logical KMS failure (4xx, malformed response, missing key).
+
+#### `KmsOperationError(message, options)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+| options | `{ cause: unknown }` |  |
+
+### `KmsUnavailableError`
+
+Network/availability failure — the KMS cannot be reached or answered
+ 5xx. Distinct from logical errors because availability drives the
+ fail-closed degraded behavior.
+
+#### `KmsUnavailableError(message, options)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+| options | `{ cause: unknown }` |  |
+
+### `MeshDekCustody`
+
+#### `MeshDekCustody(mesh)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| mesh | `MeshRootStore` |  |
+
+#### `MeshDekCustody.resolveDek(input): Promise<Uint8Array<ArrayBufferLike>>`
+
+Get-or-create the subject's DEK. The same call serves create and
+ update: get-or-create returns the row-lifetime key when present and
+ legitimately mints on first secured touch of a pre-existing row.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| input | `{ schema: string; subject: string; execute: (sql: string, params: unknown[]) => Promise<{ rows: unknown[] }> }` |  |
+
 ### `MessageKeyProvider`
 
 #### `MessageKeyProvider(reader, partA, refreshDebounceMs)`
@@ -383,6 +591,17 @@ The `publish()` and `subscribe()` methods use
 Ext-JSON (BigInt-safe) serialization automatically. Consumers pass plain
 TS objects and receive plain TS objects — they never call extJson functions
 directly.
+
+#### `NatsClient.onConnect(hook)`
+
+Register work to execute once a connection is established. If one is
+already alive the hook is scheduled on the microtask queue. Hooks fire
+once, inside the establishing connect — boot ordering guarantee: the
+work completes before `getConnection` resolves, hence before traffic.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| hook | `() => Promise<void>` |  |
 
 #### `NatsClient.getConnection(url): Promise<NatsConnection>`
 
@@ -497,6 +716,22 @@ convention as NatsRouteVerify:
 it above the handler's worst case), `maxAckPending` caps in-flight
 messages (concurrency), `maxDeliver` bounds retries.
 
+Consumer config convergence — when the durable already exists its
+live config is reconciled IN PLACE with the declaration (JetStream
+freezes creation-time config otherwise): `filterSubject` always, and
+each of `ackWaitMs`/`maxDeliver`/`maxAckPending` only when declared
+(undeclared fields carry no opinion and are never touched). The
+consumer is never deleted/recreated — that would replay the entire
+stream history. Convergence failure is logged and never boot-fatal.
+
+Delivery exhaustion — with `maxDeliver` declared, a handler/decode
+failure on the LAST delivery (deliveryCount &#62;= maxDeliver) is
+terminal-by-budget: the server would never redeliver, so instead of
+a meaningless `nak()` the message is `term()`inated with a governed
+`MESSAGE_DELIVERY_EXHAUSTED` failure result (one single result per
+fire) and metadata-only evidence. Below the budget, failure semantics
+are unchanged (`nak(5000)` transient redelivery).
+
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | opts | `{ stream: string; durable: string; filterSubject: string; consumer: { batch: number; fetchExpiresMs: number; ackWaitMs: number; maxDeliver: number; maxAckPending: number }; verify: (msg: { subject: string; headers: MsgHdrs }) => Promise<AuthUser \| null \| undefined>; isTerminal: (error: unknown) => boolean; handler: (data: T, msg: { subject: string; headers: MsgHdrs; info: { redeliveryCount: number; streamSequence: number }; authUser: AuthUser }) => Promise<unknown> }` |  |
@@ -516,6 +751,62 @@ Adapter for NATS Msg headers (NATS subscribers).
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | name | `string` |  |
+
+### `OAuthError`
+
+RFC 6749/7591 business error — thrown by handlers on error_format:"oauth"
+ routes, serialized as &#123;error, error_description&#125; with the given status.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| oauth_error | `string` |  |
+| status | `number` |  |
+
+#### `OAuthError(oauth_error, description, status)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| oauth_error | `string` |  |
+| description | `string` |  |
+| status | `number` |  |
+
+### `PgCryptoKeyStore`
+
+#### `PgCryptoKeyStore(schema, execute)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| schema | `string` |  |
+| execute | `QueryExecutor` |  |
+
+#### `PgCryptoKeyStore.findBySubject(subject): Promise<CryptoKeyRow \| null>`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+
+#### `PgCryptoKeyStore.insertWrapped(subject, wrappedDek): Promise<boolean>`
+
+Insert a freshly wrapped DEK. `ON CONFLICT DO NOTHING` + RETURNING makes
+the concurrent-creation race deterministic: exactly one writer wins;
+losers get zero rows back and must re-read the winner's key.
+Returns true when THIS call inserted the row.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+| wrappedDek | `string` |  |
+
+#### `PgCryptoKeyStore.markDestroyed(subject): Promise<void>`
+
+Crypto-shredding: the key material is physically erased from the row
+(NULLed — never overwritten with a blob that could still unwrap), the
+destruction is stamped. Idempotent: re-destruction is a no-op because
+the evidence must reflect the FIRST erasure.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
 
 ### `RbacDeniedError`
 
@@ -567,6 +858,19 @@ Write a value to the cache.
   during invalidation. Recommended starting point for mutable data: `300_000` (5 min).
   There is NO implicit default — omitting `ttl` means "no TTL, immutable". |
 
+#### `RedisCachePort.setIfAbsent(key, value, ttl): Promise<boolean>`
+
+Atomically write a bounded lease/gate only when the key is absent.
+Returns true when this caller acquired the key, false when another writer
+already owns it. `ttl` is mandatory and must be positive: business gates
+are leases, never permanent keys.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| key | `string` |  |
+| value | `T` |  |
+| ttl | `number` |  |
+
 #### `RedisCachePort.del(key): Promise<void>`
 
 Delete a single key. No-op if the key does not exist.
@@ -592,6 +896,68 @@ Used by the /health endpoint. Returns true if the backend
 responds to a ping/echo command within the timeout.
 
 Implementations should NOT throw — return false on any error.
+
+### `RedisMeshRootStore`
+
+The mesh root contract the provider consumes — a local RAM view of the
+ fleet mesh: current generation, root material per in-window generation,
+ and the custody seal state. Sync because the mesh is memory-resident by
+ design (piece 1: steady-state custody is local, never a network op).
+
+#### `RedisMeshRootStore.currentGeneration(): number \| null`
+
+Current root generation — null when no root exists in the mesh.
+
+#### `RedisMeshRootStore.rootFor(generation): Buffer<ArrayBufferLike> \| null`
+
+Root material for an in-window generation — null when absent/retired.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| generation | `number` |  |
+
+#### `RedisMeshRootStore.anchorSealed(): boolean`
+
+Custody seal state — true only after the anchor ceremony committed.
+
+#### `RedisMeshRootStore.adoptRoot(generation, rootMaterial)`
+
+Adopt root material into the RAM view — generation arithmetic is
+ monotonic: a newer generation always wins the current pointer; older
+ generations stay in-window for unwraps of historical ciphertext.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| generation | `number` |  |
+| rootMaterial | `Buffer` |  |
+
+#### `RedisMeshRootStore.markAnchorSealed()`
+
+The custody seal flips exactly once per generation lifecycle — when
+ the anchor ceremony commits. Never flips back: unsealing would mean
+ the durability chain broke, which is a platform-fatal operator
+ procedure, not a runtime state.
+
+#### `RedisMeshRootStore.windowGenerations(): number[]`
+
+The full in-window generation set — the sweep executor and the mesh
+ payload encoder need the complete picture, never just current.
+
+#### `RedisMeshRootStore.replaceWindow(entries)`
+
+Authoritative window replacement (feature-field-security-fle D9.13):
+ the rendezvous payload IS the truth — generations absent from it are
+ retired and die from RAM. adoptRoot is monotonic-additive by design
+ and can never express retirement; the rotation state machine's
+ retirement step and the consumer boot-sync converge through this.
+ Safety: retirement only happens when zero stale-generation live rows
+ exist fleet-wide, so no live ciphertext can reference a dropped
+ generation — and even a lagging consumer holding extra RAM material
+ is harmless (nothing physical references it).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| entries | `ReadonlyMap<number, Buffer<ArrayBufferLike>> \| Iterable<typeOperator, any, any>` |  |
 
 ### `RedisPresencePort`
 
@@ -798,6 +1164,14 @@ reason to wait a full interval before the BE sees fresh health data.
 
 #### `ServiceRegistrar.stopHeartbeat()`
 
+### `TrafficConfigError`
+
+#### `TrafficConfigError(message)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+
 ### `TranslationsCache`
 
 Translations module — framework-agnostic i18n service + cache helpers.
@@ -917,7 +1291,156 @@ Cache-first; falls back to DB on miss.
 | internal_code | `string` |  |
 | extra | `Record<string, unknown>` |  |
 
+### `VaultSecretMissingError`
+
+Codified missing-required-secret refusal — the message MUST carry the
+ key name: an operator reading the boot failure knows exactly what is
+ missing. Spec gate G5 pins this contract.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| code | `"VAULT_SECRET_MISSING"` |  |
+
+#### `VaultSecretMissingError(scope, key)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| scope | `string` |  |
+| key | `string` |  |
+
+### `VaultSecrets`
+
+#### `VaultSecrets(deps)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| deps | `VaultSecretsDeps` |  |
+
+#### `VaultSecrets.load(): Promise<void>`
+
+Boot load — pull every vault entry, open each ciphertext in-process
+ with its subject DEK, cache the plaintexts. NEVER NATS, never lazy:
+ a secret the service needs must be present before service-specific
+ init runs (pena il servizio non parte — the ratified rule).
+
+#### `VaultSecrets.reload(): Promise<void>`
+
+Re-pull after a rotation hint — idempotent, monotonic with the store.
+
+#### `VaultSecrets.get(key, scope): string \| null`
+
+Cache read — null when absent. Throws if load() never ran: consuming
+ before the boot slot is a programming error and must be loud.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| key | `string` |  |
+| scope | `string` |  |
+
+#### `VaultSecrets.require(key, scope): string`
+
+Cache read, fail-closed — the missing-required refusal names the key
+ so the boot failure is actionable. Pena il servizio non parte.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| key | `string` |  |
+| scope | `string` |  |
+
+#### `VaultSecrets.sealForWrite(input): Promise<{ scope: string; key: string; ciphertext: string }>`
+
+Seal a plaintext for a governed write — the sealing half of `write()`,
+ without the INSERT. The governed write surface (arch-vault-kms V3)
+ rides the DAL entity create so the
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| input | `{ key: string; plaintext: string; scope: string }` |  |
+
+#### `VaultSecrets.write(input): Promise<number>`
+
+Write a new revision of a secret — rotation IS a new row (versioning
+ IS rotation, the ratified surface doctrine). The plaintext is sealed
+ BEFORE touching the store: the value at rest is always the envelope
+ ciphertext, in rows, in audit, in backups. Returns the revision.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| input | `{ key: string; plaintext: string; scope: string; actor: string \| null }` |  |
+
+#### `VaultSecrets.migratePlaintext(input): Promise<boolean>`
+
+Just-in-time migration (fabric boot-self-heal precedent): when the
+ vault has NO row for the key but a plaintext legacy config value
+ exists, seal it in as revision 1. Returns true when THIS call migrated.
+ The caller owns deleting the legacy config row in the same boot —
+ migration shape PIENA: the plaintext dies, no zombie pointer.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| input | `{ key: string; plaintext: string; scope: string; actor: string \| null }` |  |
+
+### `VaultTransitKmsProvider`
+
+Port — the contract every KMS backend implements.
+
+#### `VaultTransitKmsProvider(config)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| config | `VaultTransitConfig` |  |
+
+#### `VaultTransitKmsProvider.ensureReady(): Promise<void>`
+
+Idempotent boot-time provisioning: transit mount enabled + key present.
+ Safe on every boot — existing infrastructure is detected, never mutated.
+
+#### `VaultTransitKmsProvider.wrap(plaintextKey): Promise<string>`
+
+Encrypt key material under the KEK. Returns the self-describing
+ wrapped blob (Vault shape: `vault:v<N>:<base64>`).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| plaintextKey | `Uint8Array` |  |
+
+#### `VaultTransitKmsProvider.unwrap(wrappedKey): Promise<Uint8Array<ArrayBufferLike>>`
+
+Decrypt a wrapped blob back to raw key material.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| wrappedKey | `string` |  |
+
+#### `VaultTransitKmsProvider.rotateKey(): Promise<void>`
+
+Rotate the KEK. Old ciphertext stays decryptable (Vault keeps key
+ versions); new wraps use the new version.
+
+#### `VaultTransitKmsProvider.healthCheck(): Promise<boolean>`
+
+Liveness + key accessibility probe.
+
+### `WrappedBlobFormatError`
+
+Input claims the `wrapped:` shape but violates the format grammar.
+
+#### `WrappedBlobFormatError(message)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| message | `string` |  |
+
 ## Interfaces
+
+### `ActiveRotation`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rotation_id | `string` |  |
+| generation | `number` | The NEW generation the fleet is rotating to — the sweep target. |
+| state | `"rotating" \| "sweeping"` |  |
+| started_at | `Date` |  |
 
 ### `AdvancedFilter`
 
@@ -978,6 +1501,7 @@ passes through. Parsed from the "true"/"false" string in the DB. |
 Empty string or `undefined` = cache disabled — the system runs without cache, with
 `warn` logs. Cache is a feature, not a requirement; the system is fully valid without
 it. Read from the `auth_configurations` table by the BE's `initCache()` at startup. |
+| default_language_iso | `string` | Organization/platform notification-language fallback, when configured. |
 
 ### `AuthConfigPort`
 
@@ -1094,7 +1618,7 @@ undeclarable (enforcement over verification; no lint needed).
 | kind | `string` |  |
 | permissions | `typeOperator` |  |
 | payload_schema | `Record<string, unknown>` |  |
-| entity | `{ key: string; entity: string; table: string }` |  |
+| entity | `{ entity: string; table: string }` |  |
 
 ### `CheckEntityFieldsOptions`
 
@@ -1201,6 +1725,13 @@ Only `unsigned: true` activates unsigned behavior. |
 | email | `ValidationRuleEmail` | Email format validation. |
 | regex | `ValidationRuleRegex` | Regex pattern validation (for string/text/secret/url/email/phone). |
 
+### `CoreConsoleIdentity`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| service | `string` |  |
+| version | `string` |  |
+
 ### `CoreLogEntry`
 
 | Field | Type | Description |
@@ -1209,6 +1740,15 @@ Only `unsigned: true` activates unsigned behavior. |
 | msg | `string` |  |
 | meta | `Record<string, unknown>` |  |
 | at | `string` | UTC ISO-8601 timestamp of emission. |
+
+### `CryptoKeyRow`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| subject_id | `string` |  |
+| wrapped_dek | `string \| null` | NULL after destruction — the key material is gone. |
+| created_at | `Date` |  |
+| destroyed_at | `Date \| null` | Non-NULL = the subject's key was destroyed (crypto-shredding). |
 
 ### `CurrencyInfo`
 
@@ -1283,7 +1823,7 @@ One documentable route — normalized union of declared + static facts.
 | Field | Type | Description |
 |-------|------|-------------|
 | route | `string` |  |
-| kind | `"create" \| "list" \| "detail" \| "page" \| "dict"` |  |
+| kind | `"create" \| "list" \| "detail" \| "page" \| "dict" \| "explorer"` |  |
 | entity | `string` |  |
 | label_key | `string` |  |
 | description_key | `string` |  |
@@ -1361,6 +1901,36 @@ One file of pack content — wire format.
 
 ### `DocsPgClient`
 
+### `DomainEventEmitInput`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| actor | `string` |  |
+| entity | `{ uuid: string }` |  |
+| headers | `Record<string, string>` |  |
+| payload | `Payload` |  |
+
+### `DomainEventEmitter`
+
+### `DomainEventParser`
+
+Structural parser boundary — consumers normally supply zod schemas, but
+ the SDK never imports zod or inspects zod internals.
+
+### `DomainEventSource`
+
+One authored semantic event entry. `payload_schema` is the consumer-side
+ JSON-Schema derivation of the same parser and describes domain content only
+ — never the platform-owned `event` envelope.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| schema | `DomainEventParser<T>` |  |
+| payload_schema | `Record<string, unknown>` |  |
+| label_key | `string` |  |
+| description_key | `string` |  |
+| entity | `{ entity: string; table: string }` |  |
+
 ### `EdgeVerifiedRequest`
 
 | Field | Type | Description |
@@ -1436,6 +2006,19 @@ unavailable for everyone (route missing or product-disabled).
  e.g. soft-delete-as-disable → "disattivare" + reversible note. |
 | busy_key | `string` | In-flight confirm-button label override (default `app.common.
  {deleting,restoring}`) — e.g. "Disattivazione…" while disabling. |
+| irreversible | `boolean` | Irreversible operation (oblio-class: what it destroys can never be
+ recovered) — the ONE confirm dialog renders the irreversible warning
+ chrome. Declared on the op; absent/false = ordinary confirm. |
+| result_sheet | `string` | Display-once result channel (recovery-codes pattern) — the op's
+ success response is a one-time reveal (credential secrets, KMS
+ passphrases). Names a remote sheet declared in the owning module's
+ `nav.sheets[]` (`<module>.<name>`): after a successful dispatch the
+ host opens it passing the response verbatim as sheet props — the
+ reveal never renders anywhere else. Rides the action because the
+ reveal is a property of the op's RESPONSE, never of the surface
+ that triggered it — every surface consumes the same contract with
+ zero per-page wiring. Source: `entity_op.result_sheet` on the
+ backing RPC route. |
 
 ### `EntityActionEndpoint`
 
@@ -1475,6 +2058,13 @@ Backing route of an `EntityAction` — emitted by the BE route scan.
 | confirm_key | `string` | Confirm-dialog message template override (`{entity}`/`{name}` single,
  `{count}`/`{entity}` bulk) — see `EntityAction.confirm_key`. |
 | busy_key | `string` | In-flight confirm-button label override — see `EntityAction.busy_key`. |
+| result_sheet | `string` | Display-once result channel — the op's success response is a
+ one-time reveal (recovery-codes pattern: credential secrets, KMS
+ passphrases). Names a remote sheet declared in the owning module's
+ `nav.sheets[]` (`<module>.<name>`): after a successful dispatch the
+ host opens it passing the response verbatim as sheet props — the
+ sheet content is the ONLY surface the reveal ever renders on.
+ Merged from `entity_op.result_sheet` — never authored by hand. |
 
 ### `EntityCaps`
 
@@ -1522,7 +2112,7 @@ foreign for merge/conflict purposes. |
 | Field | Type | Description |
 |-------|------|-------------|
 | event | `EntityEventEnvelope` |  |
-| entity | `{ before: Record<string, unknown> \| null; after: Record<string, unknown> \| null; delta: Record<string, { old: unknown; new: unknown }> \| null }` |  |
+| entity_diff | `{ before: Record<string, unknown> \| null; after: Record<string, unknown> \| null; delta: Record<string, { old: unknown; new: unknown }> \| null }` |  |
 | entities | `{ batch: string; uuids: string[] }` | Grouped-operation section — present on bulk-op members and
  deferred-tx commit drains: `batch` correlates the sibling events,
  `uuids` is the operation's full row outcome (each member event is
@@ -1533,7 +2123,7 @@ foreign for merge/conflict purposes. |
 | Field | Type | Description |
 |-------|------|-------------|
 | event | `Omit<EntityEventEnvelope, "service" \| "subject">` |  |
-| entity | `{ before: Record<string, unknown> \| null; after: Record<string, unknown> \| null; delta: Record<string, { old: unknown; new: unknown }> \| null }` |  |
+| entity_diff | `{ before: Record<string, unknown> \| null; after: Record<string, unknown> \| null; delta: Record<string, { old: unknown; new: unknown }> \| null }` |  |
 | entities | `{ batch: string; uuids: string[] }` |  |
 
 ### `EntityEventPort`
@@ -1550,6 +2140,11 @@ foreign for merge/conflict purposes. |
 | dictResolver | `(locale: string) => Promise<Record<string, string> \| null>` | Locale-aware dictionary resolver — the service wires its own
  `TranslationsService` (module-qualified table) here. Return `null`
  for "no dictionary" (labels fall back to humanized keys). |
+| formats | `{ fields: Record<string, { pattern: string }> }` | Dev pattern overrides — layer-2 dev voice (Fase 3a ratified design):
+ per-column LDML datetime patterns with optional `:{zone}` conversion
+ suffix. The pattern wins over every meta-derived rendering, in every
+ format. Malformed patterns are loud construction errors at export
+ start — never silent degradation, never mid-stream failure. |
 
 ### `EntityExportQuery`
 
@@ -1603,6 +2198,12 @@ OPTIONAL here: `assembleMeta` materializes it as
 `"${" + display_field + "}"` when absent — it is always present in the
 served response. Used automatically for edit-page titles; reusable for
 comboboxes, lists, chips. |
+| navigation | `{ group_path: string[] }` | Optional nav placement metadata for the recursive derived tree
+(2026-12 contract wave, parent B1): declares WHERE the entity's leaf
+lands inside the owning module's nav. Absent → derivation applies the
+standard rules (dicts under `settings/enumerators`, operational
+entities under `default_operational_group` or the reserved
+`operational_area` fallback). |
 | actions_overrides | `ActionsOverrides` | Per-op enable overrides — may ONLY toggle `enabled` on route-backed
  ops; a missing route already produces `enabled: false`. |
 | create | `{ surface: "form" \| "sheet" }` | Create surface declaration — HOW `create.single` is exercised.
@@ -1623,6 +2224,14 @@ comboboxes, lists, chips. |
 | columns | `MetaColumn[]` | Entity field dictionary (root-level, transversal). |
 | table | `TableMeta` | Table options — omit when the entity has no table page
  (e.g. a self-service form meta). |
+
+### `EntityMetaCarrier`
+
+Sidecar carrier — the assembled /meta object attached at construction.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| entityMeta | `Record<string, unknown>` |  |
 
 ### `EntityRouteDecl`
 
@@ -1749,6 +2358,18 @@ Minimum evaluated shape — matches `EntityRouteDecl`/`EntityRouterConfig`.
 | fieldMapping | `ExportFieldMapping` |  |
 | metadata | `ExportMetadata` |  |
 | data | `Record<string, unknown>[] \| AsyncIterable<Record<string, unknown>, any, any>` |  |
+| appendix_columns | `string[]` | Columns appended AFTER the template layout, in order — the engine's
+ generic dynamic-column mechanism (FLE secured export appendix is the
+ caller-visible use). Each entry is a fieldMapping key: the column gets
+ the next free position right of the template's rightmost tag, the
+ header resolves through the usual `col_<key>` translation contract,
+ and the value formatting follows `metadata.fields` exactly like a
+ template column. Templates must NEVER carry `{#<appendix field>}`
+ tags — a collision is an explicit construction error, not a silent
+ duplication. |
+| csv | `{ delimiter: string; bom: boolean; line_ending: "crlf" \| "lf" }` | csv dialect overrides — defaults are the ratified canonical dialect
+ (comma delimiter, `"` quoting, CRLF record terminators, UTF-8 BOM).
+ Declared here explicitly, never hardcoded in the writer. |
 
 ### `ExportFieldMapping`
 
@@ -1756,10 +2377,25 @@ Minimum evaluated shape — matches `EntityRouteDecl`/`EntityRouterConfig`.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| type | `"string" \| "number" \| "date" \| "datetime" \| "currency" \| "percentage"` |  |
+| type | `"string" \| "number" \| "boolean" \| "date" \| "datetime" \| "currency" \| "percentage" \| "dateonly"` | Export type vocabulary — meta-derived, never dev-declared for facts the
+ meta already knows:
+ - `date`/`datetime` — an INSTANT: wall-converted in xlsx/html
+   (record-iana or default zone), verbatim ISO-UTC in csv.
+ - `dateonly` — a CIVIL calendar date (`type:"date"` in meta): never an
+   instant, never zone-shifted in ANY format; csv carries `YYYY-MM-DD`
+   verbatim, xlsx a face-value date cell, html the locale calendar date.
+ - `boolean` — csv/html canonical lowercase `true`/`false` (ratified:
+   never localized); xlsx a typed boolean cell (Excel localizes itself).
+ - `currency`/`percentage` — from `uom` linkage; the canonical value is
+   the raw number (percentage is a fraction: 0.2 = 20%). |
 | precision | `number \| "seconds"` |  |
 | timezoneField | `string` |  |
 | currencyField | `string` |  |
+| pattern | `string` | Dev pattern override (Fase 3a — ratified F6/F7): LDML datetime subset
+ with optional `:{zone}` suffix. When present the pattern wins over every
+ meta-derived rendering in all three formats — the dev defines THEIR
+ exporter. Validated at export construction: malformed patterns are loud
+ errors, never silent degradation. |
 
 ### `ExportOutputPaths`
 
@@ -1813,6 +2449,13 @@ Minimum evaluated shape — matches `EntityRouteDecl`/`EntityRouterConfig`.
 | tag | `string` |  |
 | attrs | `Record<string, unknown>` |  |
 
+### `FieldCryptoServiceDeps`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| kms | `KmsProvider` |  |
+| keys | `PgCryptoKeyStore` |  |
+
 ### `FieldIssue`
 
 A single validation finding. `path` is the entity field key (or a
@@ -1824,6 +2467,12 @@ A single validation finding. `path` is the entity field key (or a
 | code | `"required" \| "invalid_type" \| "too_small" \| "too_big" \| "invalid_string" \| "invalid_json" \| "schema_mismatch" \| "not_in_vocab" \| "immutable" \| "write_once" \| "incomplete_pair"` |  |
 | message | `string` |  |
 
+### `FieldsecurityDeclaration`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| entities | `{ entity: string; secured_columns: string[] }[]` |  |
+
 ### `GatewayConfig`
 
 Gateway configuration (GATEWAY mode).
@@ -1834,7 +2483,7 @@ Gateway configuration (GATEWAY mode).
 | secret_header_name | `string` |  |
 | public_secret | `string` |  |
 | public_secret_header_name | `string` |  |
-| headers | `{ user_id: string; email: string; name: string; roles: string; idp_code: string; idp_org: string; idp_username: string; permissions: string; is_admin: string; is_system: string; locale: string }` |  |
+| headers | `{ user_id: string; email: string; name: string; roles: string; idp_code: string; idp_org: string; org_uuid: string; idp_username: string; permissions: string; is_admin: string; is_system: string; locale: string }` |  |
 
 ### `GeneratedDoc`
 
@@ -1885,6 +2534,9 @@ The unified health response returned by `/health` on both BE and US.
 | ok | `boolean` | true only if ALL checks pass. |
 | service | `string` | Service identifier (e.g. "primebrick-api", "emailsender"). |
 | version | `string` | Service version (from package.json). |
+| instance_id | `string` | Instance identity of the answering replica (arch-dynamic-port-fabric):
+the physical proof a pinned HTTP request reached its target — and the
+discovery handle tests use to compose pin subjects/headers. |
 | url | `string` | Base URL the service is listening on (if applicable). |
 | checks | `Record<string, HealthCheckResult>` | Map of check name → result. Keys are service-specific (db, redis, nats, idp). |
 
@@ -1975,7 +2627,7 @@ Outcome message published on `jobs.result.<…>` after a correlated handler.
 | Field | Type | Description |
 |-------|------|-------------|
 | status | `"succeeded" \| "failed"` | Run-row status vocabulary — `succeeded`/`failed` are the SAME words the
-`job.job_runs` row and the admin stats/sparkline surfaces use: the
+`chancellor.job_runs` row and the admin stats/sparkline surfaces use: the
 recorder folds this value verbatim, no mapping layer. |
 | run_id | `string` |  |
 | schedule_subject | `string` |  |
@@ -1992,6 +2644,32 @@ publishers assign `number`, consumers MUST accept `bigint`. |
 reported; scalar/void returns carry no report. |
 | error_code | `string` | Machine-readable failure class, e.g. "DENIED", "HANDLER_ERROR". |
 | error_detail | `string` |  |
+| fire_attempts | `number \| bigint` | The FIRE's own delivery count (1-based: 1 = first try — the attempts
+the job actually needed, user-facing semantic ratified in TOC-6).
+Without this field the recorder can only read the delivery count of
+the RESULT message itself — a number that is always 1 and answers a
+question nobody asks. Same `number`-publish/`bigint`-receive contract
+as `fire_seq`. Absent on paths with no delivery budget (plain
+subscriptions) and on legacy publishers — consumers degrade gracefully. |
+
+### `KmsProvider`
+
+Port — the contract every KMS backend implements.
+
+### `LicensingSummary`
+
+Boot-time licensing self-declaration summarized from the artifact's
+pack-time `licensing-manifest.json`. Present only on service.register —
+registration refreshes the deployed artifact state; heartbeats never repeat it.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| self_license | `string` |  |
+| state | `LicensingState` |  |
+| deps_total | `number` |  |
+| deps_violations | `number` |  |
+| deps_asserted | `number` |  |
+| obligations_count | `number` |  |
 
 ### `ListFilterParamsOptions`
 
@@ -2087,6 +2765,38 @@ Structural mirror of dal-pg `AuditPort`.
 | uuid | `string` |  |
 | changed_fields | `string[]` |  |
 
+### `MeshRootStore`
+
+The mesh root contract the provider consumes — a local RAM view of the
+ fleet mesh: current generation, root material per in-window generation,
+ and the custody seal state. Sync because the mesh is memory-resident by
+ design (piece 1: steady-state custody is local, never a network op).
+
+### `MeshSyncOutcome`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| action | `"adopted" \| "mesh-empty"` |  |
+| generation | `number \| null` |  |
+| anchor_sealed | `boolean` |  |
+
+### `MeshSyncPorts`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| redisGet | `(key: string) => Promise<string \| null>` | Redis GET on the rendezvous key — null when absent. |
+| anchorExists | `() => Promise<boolean>` | PG-metadata probe: true when the anchor row exists (ceremony committed).
+ Metadata-only — the query is an existence check, never key material. |
+
+### `MessageEnvelope`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| enc | `1` |  |
+| gen | `number` |  |
+| iv | `string` |  |
+| data | `string` |  |
+
 ### `MessageKeyMaterial`
 
 shape of the `service_message_key_material` row value in system.config_entries
@@ -2132,6 +2842,12 @@ service's `OWNED_SCHEMAS` const): it feeds the service_registry
 ownership claim, the entity schema-domain assert, and the migration
 boot step. It is deliberately NOT env-configurable — a mutated schema
 silently bifurcates the database. |
+| vaultSecrets | `typeOperator` | Vault secrets the service consumes (arch-vault-kms — custody migration
+ M10). Drives just-in-time migration out of the service's own
+ config_entries (plaintext is erased after sealing) and fail-closed
+ boot enforcement: a missing required secret kills the boot. Services
+ read values at runtime via getVaultSecrets().require(key) — never via
+ ConfigLoader, never via env. |
 | serviceDisplayName | `string` | Human-readable name shown in service registry (e.g. "Email Sender"). |
 | serviceDescription | `string` | Service description for service registry. |
 | icon | `string` | Icon name for service registry (e.g. "mail"). |
@@ -2425,6 +3141,14 @@ snake_case lowercase. Sent in `service.register` → persisted in
 service may carry a code that does not derive from its package name —
 it is part of the shipped artifact, not runtime-editable config. |
 
+### `ParsedFieldCiphertext`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| version | `string` |  |
+| subject | `string` |  |
+| payload | `string` | base64url segment — iv ‖ ciphertext ‖ tag. |
+
 ### `PartitionMaintenanceJob`
 
 What `createMicroservice` needs to mount the job — produced by
@@ -2492,6 +3216,39 @@ Context the resolver reads meta values from.
 | icon | `string` | Lucide icon name rendered on every resolved option (`_icon`). |
 | icon_color | `string` | Color token for the option icon (`_icon_color`). |
 | icon_dashed | `boolean` | Dashed-stroke rendering for the option icon (`_icon_dashed`). |
+
+### `PotUnassignedNavLeavesOpts`
+
+The catch-all potting — user-ratified doctrine 2026-12-20 (verbatim):
+ "la NAV NON PUO ESSERE MAI A 2 COLONNE, la 2° colonna serve a definire
+ cartelle di navigazione, mai leaf", and the correction: "esiste un preciso
+ default a colonna 2 che se non viene dichiarato finisce tutto li! calderone
+ unico — sibling di settings propri". The doctrine is ABSORPTION, never
+ rejection: any leaf sitting loose at the module root is unassigned, and
+ unassigned leaves default into the module's `default_operational_group`
+ when declared, otherwise the reserved `operational_area` group — the same
+ precedence entity derivation already applies (parent A6 step 3). Because
+ this runs inside `createMicroservice` on the FINAL merged tree, a loose
+ leaf at module root is impossible by construction: no authoring, no
+ derivation, no builtin contribution can produce one.
+
+ Scope discipline (the same algebra the entity derivation uses):
+ - self-rooted modules only: shared-system modules are wrapped in their
+   owner folder by the launcher projection — that folder IS the container;
+ - authored groups and their nested children are never touched;
+ - an existing catch-all group absorbs, never duplicates;
+ - leaf order is preserved; `default`/`sidebar`/cosmetics ride along.
+
+ Pure: the input tree is never mutated.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| module_code | `string` | Module code ("crm") — seeds the i18n label keys for a materialized group. |
+| default_operational_group | `string` | The module's declared default operational group, when any — absorbs
+ loose leaves in precedence over the reserved `operational_area`. |
+| self_rooted | `boolean` | Self-rooted modules fuse at level 2 of their own root — loose leaves
+ there violate the folders-only doctrine. Shared-system modules render
+ inside the owner folder, which already is the operational container. |
 
 ### `PresenceDelta`
 
@@ -2655,13 +3412,17 @@ index.ts; single-entry chunks leave both on). Default:
 | extra_routes | `ScannedRoute[]` | BE fallback — extra-scanned routes (empty for us services). |
 | perm_values | `Record<string, string>` | Permission enum values for the `<entity>.<op>` guess path. |
 | translations | `Record<string, string>` | Merged translation dict — own schema first (the T() source). |
+| nav_leaves | `{ href: string; label_key: string }[]` | The module's flattened nav leaves — powers the SAME title fallback
+the host PageHeader renders: a route without `label_key` derives its
+title from the leaf whose href matches the route, so the user guide
+can never drift from what the user sees in the app (L1.NAMING). |
 | census_options | `{ emits: CensusOption[]; callables: CensusOption[] }` | Census option vocabularies for `options_source` fields. |
 | foreign_entities | `string[]` | Entity names declared by OTHER services' nav/census — the ownership
 boundary. A route declaring a foreign entity is skipped (its doc is
 the owning service's job); an entity merely lacking local meta/caps
 is still local (e.g. BE's own service_registry surface). |
 | idp_name | `string` | Identity-provider display name (config-derived). |
-| access_namespace | `string` | Access namespace of the module — nav.access (e.g. `access.system.job`). |
+| access_namespace | `string` | Access namespace of the module — nav.access (e.g. `access.system.chancellor`). |
 | out_dir | `string` | Output directory — pipeline-owned by THIS generator alone; any `.mdx`
 not re-emitted this run is a stale ghost and is deleted. Other
 generators MUST emit into their own dir (never share `out_dir`). |
@@ -2692,6 +3453,14 @@ forwards the full AuthUser in headers.
 | idp_org | `string \| null` |  |
 | idp_username | `string \| null` |  |
 
+### `RetractRearmResult`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| key | `string` |  |
+| action | `"retracted" \| "already_retracted" \| "rearmed" \| "already_armed" \| "not_found"` |  |
+| uuid | `string` |  |
+
 ### `Rfc7807Body`
 
 | Field | Type | Description |
@@ -2721,6 +3490,18 @@ forwards them in headers.
 
 ### `RoleMappingPort`
 
+### `RotationSweepWiringPorts`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| schema | `string` | Owned schema — sovereignty boundary, the only schema ever swept. |
+| meshStore | `RedisMeshRootStore` | The service's live mesh view — shared with the custody provider. |
+| execute | `QueryExecutor` | The service's own query executor — dal-pool wired. |
+| syncMesh | `() => Promise<void>` | Mesh re-sync — the service's existing boot-sync closure (redis pull +
+ window replace). Invoked before every sweep: rewrapping requires the
+ new generation in RAM. |
+| log | `(message: string, meta: Record<string, unknown>) => void` |  |
+
 ### `RouterScanResult`
 
 | Field | Type | Description |
@@ -2748,10 +3529,13 @@ UI configuration for a non-standard row CTA (route-backed bare op).
  sparkline `row_key` (e.g. `schedule_subject`). When absent and the
  endpoint path carries `:param` placeholders, params substitute from
  the row fields of the same name (`:uuid` ← `meta.uid`). |
-| visible_on | `{ field: string; values: string \| number \| boolean[] }` | Show the CTA only when the row's `status` (or `visible_on.field`)
+| visible_on | `{ field: string; values: string \| number \| boolean \| null[] }` | Show the CTA only when the row's `status` (or `visible_on.field`)
  equals one of these values — e.g. show `resume` only on `paused`
  rows. Absent = always visible. Scalar comparison — boolean/number
- fields are allowed (e.g. `enabled ∈ [false]` for an Enable CTA). |
+ fields are allowed (e.g. `enabled ∈ [false]` for an Enable CTA).
+ `null` in values matches the row field being null/undefined — e.g.
+ `anonymized_at ∈ [null]` shows the CTA only while the row was never
+ anonymized (write-once stamp ⇒ the gate closes forever after). |
 
 ### `RpcRoute`
 
@@ -2763,12 +3547,23 @@ UI configuration for a non-standard row CTA (route-backed bare op).
 Only `auth: "public"` routes may omit it. |
 | rbacMode | `"any" \| "all"` |  |
 | auth | `RpcAuthKind` | Auth kind. Default "user" (gateway-resolved). |
+| traffic | `RpcRouteTraffic` | Traffic-rate-limit declaration. The class derives from `auth` when omitted;
+ Phase-1 enforcement is active for `auth-public` only. |
 | body | `(raw: unknown) => TBody` | Body validator — receives the raw parsed JSON (or the raw text when
 `rawBody` is set) and returns the parsed body. Throw anything to
 produce a 400 VALIDATION_ERROR (use zod's `.parse`, or a manual
 shape check). |
 | rawBody | `boolean` | Read the body as raw text instead of parsing JSON — for pass-through
 routes (e.g. webhook ingress) that must forward the payload verbatim. |
+| body_format | `"binary" \| "form"` | "form" = the body may arrive as application/x-www-form-urlencoded (RFC 6749
+ token endpoint) — parsed into a plain object before the validator runs.
+ JSON bodies remain accepted (ratified tolerance for existing clients).
+ "binary" = the body is raw bytes (e.g. object-storage ticket upload) —
+ buffered byte-exact into a Buffer and handed to the validator untouched;
+ never decoded as text. Buffered by construction (the internal signing
+ contract hashes whole bodies) — size policy belongs to the validator. |
+| error_format | `"oauth"` | "oauth" = errors on this route use RFC 6749/7591 shapes (&#123;error, error_description&#125;)
+ instead of RFC 7807 — OAuth clients cannot parse problem+json. |
 | streaming | `"sse"` | "sse" = governed streaming route: handler gets `ctx.sse`, owns res. |
 | mfa | `MfaStepUpSpec` | MFA step-up — only legal on `auth: "user"` routes. The client must send
 a single-use action authorization token in `x-mfa-action-authorization`
@@ -2779,7 +3574,7 @@ the BE via `auth.mfa.consume`. Missing/invalid → 403 with
 this route in the service's auto-generated `/api/v1/openapi.json`.
 Routes without it are still documented (path+method+security derived),
 but `summary`/`description`/schemas make them first-class. |
-| entity_op | `{ entity: string; op: string; cta: EntityOpCta; crud_action: string }` | Entity-op binding — declares this route as a custom entity action.
+| entity_op | `{ entity: string; op: string; cta: EntityOpCta; crud_action: string; result_sheet: string }` | Entity-op binding — declares this route as a custom entity action.
 `makeServiceRoutes` emits `op` into `<entity>`'s `meta.actions` with
 this route's `method`/`path` as the declared endpoint, so consumers
 dispatch writes on the endpoint contract (row/bulk custom CTAs).
@@ -2792,7 +3587,17 @@ standard action entry keeps its CTA position/gating but dispatches to
 this endpoint, inheriting `cta` chrome (translation_key→label_key,
 icon, color). No custom action is synthesized. The companion
 entity-route for that op MUST be disabled explicitly in the entity
-router config — overrides are deliberate, never implicit. |
+router config — overrides are deliberate, never implicit.
+
+`result_sheet` — DISPLAY-ONCE RESULT CHANNEL (recovery-codes
+pattern): the op's success response is a one-time reveal (credential
+secrets, KMS passphrases). Names a remote sheet declared in the
+module's `nav.sheets[]` (`<module>.<name>`). After a successful
+dispatch the host opens that sheet passing the response verbatim as
+sheet props — the reveal never renders anywhere else. The
+declaration rides `meta.actions` (`result_sheet` on the op's entry),
+so every surface — form create flow, row/bulk custom CTAs — consumes
+the same contract with zero per-page wiring. |
 | handler | `(ctx: RpcRouteContext<TBody, TParams>) => Promise<unknown>` | The ONE service call — business logic lives behind it, not here. |
 
 ### `RpcRouteContext`
@@ -2827,9 +3632,29 @@ OpenAPI metadata declared on a single RpcRoute.
 | apiKeyPort | `ApiKeyPort \| () => ApiKeyPort \| null \| undefined` | Required only if any route uses `auth: "api_key"`. Either the port
 itself or a lazy getter resolved at request time (for ports wired
 after router construction, e.g. `authDependencySetters`). |
+| trafficPort | `TrafficPort \| () => TrafficPort \| null \| undefined` | Override for the traffic-rate-limit port — defaults to the Redis-backed
+governed implementation. Either the port or a lazy getter resolved at
+request time. Injectable for tests and for bespoke deployment wiring. |
 | mfaConsume | `MfaConsumeFn` | Override for the MFA action-authorization consume — defaults to the
 governed `auth.mfa.consume` correlation call to the BE. Injectable for
 tests only. |
+
+### `RpcRouteTraffic`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| class | `TrafficClass` | Traffic-enforcement class. Default derives from `auth`: public → auth-public,
+ user → authed, api_key → internal. |
+| user_key | `(ctx: TrafficKeyContext) => string \| null \| undefined` | Extracts the credential identifier from the request envelope (body,
+ headers, cookies, query, path params).
+ Required on credential-bearing auth-public routes unless `ip_only` is explicit. |
+| ip_only | `boolean` | Visible declaration that this auth-public route is intentionally keyed only by IP. |
+| success_reward | `boolean` | Success-reward suppression. Default true: a 2xx with an extracted user_key
+ resets the account bucket (forgives typos before the final success).
+ Set false on routes that embed the outcome in the BODY — anti-enumeration
+ designs answering 200 &#123;"verified":false&#125; — where status-based reward would
+ forgive every failed brute-force attempt and erase the budget. |
+| exempt_reason | `string` | Required auditable reason when `class` is `exempt`. |
 
 ### `ScannedRoute`
 
@@ -2839,6 +3664,20 @@ tests only. |
 | path | `string` |  |
 | perms | `string[]` |  |
 | stepUp | `boolean` |  |
+
+### `SecurityRateLimitConfig`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| security_rate_limit_auth_public_user_points | `number` |  |
+| security_rate_limit_auth_public_user_duration_sec | `number` |  |
+| security_rate_limit_auth_public_user_block_sec | `number` |  |
+| security_rate_limit_auth_public_ip_points | `number` |  |
+| security_rate_limit_auth_public_ip_duration_sec | `number` |  |
+| security_rate_limit_ip_escalation_steps_sec | `number[]` |  |
+| security_rate_limit_ip_escalation_reset_sec | `number` |  |
+| security_rate_limit_behind_reverse_proxy | `boolean` |  |
+| security_rate_limit_trusted_proxies | `string` |  |
 
 ### `SequenceDecl`
 
@@ -2960,6 +3799,11 @@ One insertable entry of the pattern grammar — the SINGLE catalog the
 |-------|------|-------------|
 | code | `string` |  |
 | base_url | `string` |  |
+| instance_id | `string` | Physical replica identity (arch-dynamic-port-fabric S1) — container
+hostname inside docker, host+boot-suffix on bare metal. Persisted in
+service_registry.instance_id; tests/consumers use it to force
+deliverability (pin subjects, proxy pin header). Optional in the type
+only for mixed-version tolerance — current SDK always sends it. |
 | service_version | `string` |  |
 | name | `string` |  |
 | description | `string` |  |
@@ -2981,6 +3825,11 @@ it forms the canonical identity `{pkg_name}/{version}`
 |-------|------|-------------|
 | code | `string` |  |
 | base_url | `string` |  |
+| instance_id | `string` | Physical replica identity (arch-dynamic-port-fabric S1) — container
+hostname inside docker, host+boot-suffix on bare metal. Persisted in
+service_registry.instance_id; tests/consumers use it to force
+deliverability (pin subjects, proxy pin header). Optional in the type
+only for mixed-version tolerance — current SDK always sends it. |
 | service_version | `string` |  |
 | name | `string` |  |
 | description | `string` |  |
@@ -3018,6 +3867,9 @@ back to the raw `name` when absent or the key is unresolved. |
 `llm_orchestrator`, `vectorizing_engine`. Persisted by the BE in
 `service_registry.capabilities` and refreshed at every registration,
 so the registry always reflects the deployed artifact. |
+| licensing | `LicensingSummary` | Licensing self-declaration evidence summarized at boot from the deployed
+artifact's pack-time manifest. Absent means the artifact carries no
+readable licensing manifest — never a registration blocker. |
 | schemas | `string[]` | PG schema ownership claim — the service's declared schema list
 (code constant, validated by `assertValidSchemaList`). The first
 schema is the owned one.
@@ -3070,6 +3922,9 @@ registration automatically — no package.json edit needed. |
 schema). Sent in
 `service.register` → persisted in `service_registry.schemas` so the
 BE can enforce one-module-one-schema (`SCHEMA_OWNERSHIP_CONFLICT`). |
+| licensing | `LicensingSummary` | Licensing self-declaration summary read from the deployed artifact's
+pack-time licensing manifest. Sent only on service.register; absent
+means no readable manifest and never blocks registration. |
 | codeSource | `"derived" \| "override"` | How `serviceCode` was resolved: `"override"` when package.json
 declares an explicit `service_code`, else `"derived"` (package name
 minus `primebrick-`). Wired by create-microservice — the BE
@@ -3148,6 +4003,11 @@ inside services. May be empty for `"system"` callers. |
 | idpUsername | `string \| null` | IDP username (from `name`, `username`, or `preferred_username` claim). `null` for `"system"`. |
 | isVerified | `boolean` | Email verification status from IDP. `null` for `"system"`. |
 | emailVerified | `boolean` | Email verification status (email-specific). `null` for `"system"`. |
+| permissions | `ReadonlySet<string>` | Flat permission set resolved for this actor (role_mappings expansion,
+wildcard literals included — matching is the consumer's business, same
+contract as `AuthUser.permissions`). Absent for `"system"` sessions and
+legacy non-HTTP paths: ownership enforcement treats absence as
+unprivileged (fail-closed) — never as an escalation grant. |
 | issuer | `string` | IDP issuer URL (from `iss` claim). `null` for `"system"`. |
 | clientSessionId | `string` | FE tab-session id — populated from the `X-Client-Session` request header
 by the auth middleware. Used by the collaboration layer to stamp
@@ -3167,6 +4027,15 @@ All fields are optional: the BE only includes what it has configured.
 | telemetry | `TelemetrySharedConfig` | Telemetry/logging config — BE-owned (config_entries rows), shared with
 all microservices. Single point of configuration; changes are pushed
 via the `config.changed` broadcast subject. |
+| security_rate_limit_auth_public_user_points | `number` | Auth-public account-bucket points per window (BE-owned config row). |
+| security_rate_limit_auth_public_user_duration_sec | `number` | Auth-public account-bucket window in seconds. |
+| security_rate_limit_auth_public_user_block_sec | `number` | Auth-public account-bucket fixed block in seconds. |
+| security_rate_limit_auth_public_ip_points | `number` | Auth-public IP-bucket points per window. |
+| security_rate_limit_auth_public_ip_duration_sec | `number` | Auth-public IP-bucket window in seconds. |
+| security_rate_limit_ip_escalation_steps_sec | `number[]` | IP block escalation ladder in seconds; the last step is the cap. |
+| security_rate_limit_ip_escalation_reset_sec | `number` | Inactivity window after which the IP escalation penalty level resets. |
+| security_rate_limit_behind_reverse_proxy | `boolean` | Whether the service is behind a trusted reverse proxy. |
+| security_rate_limit_trusted_proxies | `string` | Comma-separated trusted proxy IPs/CIDRs for rightmost-XFF keying. |
 
 ### `ShellEntityDecl`
 
@@ -3273,6 +4142,28 @@ the historical `pages.json` carried, extended with remote-source facts.
 | sheetProps | `string[]` | Remote-source facts — `ctx.sheet.props.*` keys consumed by a sheet. |
 | sheetOpenings | `string[]` | Remote-source facts — `openSheet('<key>')` targets called by the source. |
 
+### `SweepOutcome`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| swept | `number` | Rows rewrapped in THIS run. |
+| already_current | `number` | Rows already at the current generation — skipped free. |
+| unopenable | `number` | Rows whose generation is absent from the window — impossible in the
+ ratified flow, loud evidence of window incoherence if nonzero. |
+| remaining_stale | `number` | Live rows still below the current generation after this run — nonzero
+ means the schema is NOT complete (down-time partial sweep is legal). |
+
+### `SweepPorts`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| execute | `QueryExecutor` | The service's own query executor — wired at the dal seam, never owned here. |
+| schema | `string` | The owned schema — sweep sovereignty boundary. |
+| mesh | `MeshRootStore` | The live mesh view — MUST already carry the rotation window (boot-sync
+ or hint-pull first): rewrap needs BOTH generations present. |
+| batchSize | `number` | Batch size of one scan page — bounds memory on large tables; the outer
+ loop paginates by primary key so rows updated mid-scan never re-enter. |
+
 ### `SystemJobDecl`
 
 | Field | Type | Description |
@@ -3336,6 +4227,35 @@ Telemetry/logging block distributed via SharedConfig.
 | log_format | `"json" \| "pretty"` |  |
 | log_level | `"error" \| "debug" \| "info" \| "warn"` |  |
 
+### `TrafficConsumeInput`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| traffic_class | `TrafficClass` |  |
+| route_pattern | `string` |  |
+| ip_key | `string` |  |
+| user_key | `string \| null` |  |
+
+### `TrafficKeyContext`
+
+Extraction context handed to the traffic `user_key` extractor.
+The extractor is a pure function of the request envelope — body AND
+headers, cookies, query and path params — so credential keying can use
+whatever channel the credential actually travels in (JSON body for
+login, cookie for session-bound flows, header for API keys, query for
+GET links). Returning null/undefined means "no account identity
+extractable" — the request is counted IP-only (SDK-sanctioned fallback).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| body | `unknown` | Parsed ext-json body (undefined when absent or malformed). |
+| headers | `IncomingHttpHeaders` | Raw request headers (node lowercase form). |
+| cookies | `Record<string, string>` | Parsed Cookie header — name → decoded value. |
+| query | `URLSearchParams` | URL query parameters. |
+| params | `Record<string, string>` | Path params extracted from `:name` segments. |
+
+### `TrafficPort`
+
 ### `TranslationRow`
 
 Row shape returned by the DAL Repository for translation entities.
@@ -3376,6 +4296,23 @@ Full capability record for one ConfigType.
 |-------|------|-------------|
 | validation | `ValidationCapabilities` |  |
 | widget | `Partial<Record<WidgetCapability, true>>` | Present widget-level type_config props for this type. |
+
+### `UpsertNavLeafOpts`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| group_path | `typeOperator` | Fallback placement: snake_case group ids root-first, relative to the
+ tree root. Used ONLY when the leaf's href is not already in the tree —
+ authored placement always wins over derivation placement. |
+| makeGroup | `(id: string, path: typeOperator) => ModuleNavGroup` | Factory materializing a missing virtual group — receives the group id
+ and the root-first path slice up to and including it. Required whenever
+ a path segment is missing: core cannot invent label conventions, the
+ caller owns them. |
+| merge | `(existing: ModuleNavLink, incoming: ModuleNavLink) => ModuleNavLink` | Merge applied when the href already exists anywhere in the tree —
+ receives (existing, incoming) and returns the surviving leaf, placed
+ exactly where the existing one was. Without it the incoming leaf
+ replaces the existing one in place. The cosmetic-field policy is the
+ caller's vertical concern and never hardcoded here. |
 
 ### `UserResolverPort`
 
@@ -3428,6 +4365,21 @@ Empty string or undefined = no flags. Flags are NOT parsed from the pattern stri
 | protocols | `string[]` | Allowed URL protocols, e.g. ["http", "https", "redis", "rediss", "tcp"]. |
 | error_label_key | `string` |  |
 
+### `VaultBootDeps`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| pool | `SqlPoolPort` |  |
+| ownSchema | `string` | The service's own schema (schemas[0]) — where its config_entries live. |
+| serviceName | `string` | Service name — migration authorship + log attribution. |
+| secrets | `typeOperator` | Declared secrets — migration + enforcement source of truth. |
+| nats | `VaultBootNatsPort` |  |
+
+### `VaultBootNatsPort`
+
+Minimal NATS port — the subscription primitive the factory connection
+ already exposes, structurally typed to keep this module decoupled.
+
 ### `VaultEntryPolicy`
 
 | Field | Type | Description |
@@ -3437,6 +4389,15 @@ Empty string or undefined = no flags. Flags are NOT parsed from the pattern stri
  older than this (checked at boot and on the interval). |
 | retentionMs | `number` | Retention window — generations older than this are physically deleted
  inside every rotation transaction. |
+
+### `VaultEntryRow`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| scope | `string` |  |
+| key | `string` |  |
+| revision | `number` |  |
+| ciphertext | `string` |  |
 
 ### `VaultGenerations`
 
@@ -3448,12 +4409,50 @@ is `new MessageKeyProvider(() => reader.readGenerations(ref))`.
 | generation | `number` |  |
 | generations | `Record<string, string>` |  |
 
+### `VaultSecretDeclaration`
+
+Declaration of one secret the service consumes — drives just-in-time
+ migration from config_entries and boot-time enforcement. snake_case per
+ data-model conventions (shared wire-visible type).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| key | `string` | Vault key — the same name it had in config_entries, never renamed. |
+| scope | `string` | Scope — default "global" (fleet-wide secrets). |
+| required | `boolean` | Default true — missing after migration+load = fatal boot error. |
+| migrate_from_config | `boolean` | Default true — migrate plaintext found in the service's own
+ config_entries into the vault, then hard-delete the config rows. |
+| generate_bytes | `number` | Platform-generated class: byte length to generate when the key is
+ absent everywhere (mfa_challenge_signing_secret precedent). Undefined
+ = operator-provided class, never generated. |
+
 ### `VaultSecretRef`
 
 | Field | Type | Description |
 |-------|------|-------------|
 | scope | `string` | "global" for fleet-wide secrets, or a service/module scope. |
 | name | `string` |  |
+
+### `VaultSecretsDeps`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| execute | `VaultSqlExecutor` |  |
+| resolveDek | `VaultDekResolver` |  |
+| schema | `string` | Schema owning the vault tables — `avalon` per the binding placement;
+ injectable for tests. |
+
+### `VaultTransitConfig`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| address | `string` | Base URL, e.g. `http://127.0.0.1:8200`. |
+| token | `string` | Vault token — a platform bootstrap secret (class `DATABASE_URL`),
+ NEVER in config_entries: config entries ship inside PG backups and
+ would defeat the custody chain this provider exists for. |
+| keyName | `string` | Transit key name — one KEK per deployment in v1. |
+| mountPath | `string` | Transit mount path. |
+| timeoutMs | `number` | Per-call timeout ms (default 5000). |
 
 ### `VerifiedProvenance`
 
@@ -3561,6 +4560,16 @@ Identity model:
 Whether min/max bounds are expressed as string length or numeric value.
 
 **Type:** `"length" \| "value"`
+
+### `BuiltinNavContribution`
+
+The contribution shape crossing the seam is the CORE-OWNED serializable
+ contract (`ModuleNavContribution` — group_path relative inside the owner
+ module's recursive tree). The legacy local sibling-shaped interface is
+ retired (2026-12 contract wave): convergence, not patching. Re-exported
+ under the historical name for the seam's existing readers.
+
+**Type:** `ModuleNavContribution`
 
 ### `CacheBootstrapResult`
 
@@ -3700,6 +4709,10 @@ on the wire (`non_deleted` → `EXCLUDED`, `deleted` → `ONLY`,
 
 **Type:** `"non_deleted" \| "deleted" \| "all"`
 
+### `DomainEventSourceMap`
+
+**Type:** `Record<string, DomainEventSource<any>>`
+
 ### `EmitDecl`
 
 One published subject — the ConfigEntry display anatomy mirrored:
@@ -3818,6 +4831,10 @@ Minimal shape of a decoded JWT payload (claims map).
 
 **Type:** `Record<string, unknown>`
 
+### `LicensingState`
+
+**Type:** `"compliant" \| "compliant-with-obligations" \| "violations" \| "undeclared" \| "invalid-declaration"`
+
 ### `ListConnector`
 
 Global connector joining the advanced-filter group.
@@ -3888,7 +4905,24 @@ COLUMN (`MetaColumn.options_source`), never on a form placement:
 the same contract feeds forms, list filters and docs generation.
 Closed union on purpose — an unknown source is a construction error.
 
-**Type:** `"census.emits" \| "census.callables" \| "audit.actors" \| "system.roles" \| "iana.tzones"`
+ENTITY-BACKED CLIENT DICTIONARY shape — `{entity, value_field, label_field?}`:
+the options are the DISTINCT values of `value_field` across the rows of
+the served entity `entity`, resolved CLIENT-side (the complete dict-sized
+vocabulary is fetched once and cached — never server-paged). Distinct
+semantics are intrinsic: a vocabulary of duplicated values is a
+non-information. `label_field` overrides the option label with another
+source-row column; absent, the label IS the value itself (self-describing
+— the truthful presentation of natural-key vocabularies like `dtype`).
+Unlike `type:"ref"` (server-paged, `/list`-filtered — the shape for large
+vocabularies), this shape declares a CLIENT-COMPLETE vocabulary: when the
+column also carries `depends_on.filter_field`, the scoping filter applies
+client-side over the cached rows — zero refetch on pivot change — with
+the same governed cascade semantics (disabled-until-pivot,
+reset-on-pivot-change, auto-select when exactly one scoped option
+survives). First consumer: `ai_cerebellum.dtype` scoped by
+`ai_cerebellum.model_id` over the `ai_model` catalog.
+
+**Type:** `"census.emits" \| "census.callables" \| "audit.actors" \| "system.roles" \| "iana.tzones" \| { entity: string; value_field: string; label_field: string }`
 
 ### `MetaColumnType`
 
@@ -3994,6 +5028,17 @@ entries. `remote` is assigned by the host loader after the chunk
 resolves; `mfaStepUp`/`openSheet`/`hostApi` are built-ins the host
 always provides (a caller may override them in tests).
 
+### `ModuleNavContribution`
+
+The serializable RELATIVE builtin contribution shape — core-owned so the
+DAL→SDK nav seam shares the contract without sharing persistence entities
+and without a DAL↔SDK dependency. A builtin provider (e.g. dal-pg
+sequences) emits these; the SDK's derivation merges them into the module's
+recursive tree at `group_path` (snake_case group ids relative to the
+owner module's own tree, root-first — `["settings"]` pins the leaf
+directly under the settings group). Immutable wire values: `group_path`
+is readonly by construction.
+
 ### `ModuleNavDeclaration`
 
 A module's self-described navigation declaration — the payload a service
@@ -4007,22 +5052,32 @@ that ships it, never declared inside a host module's registry.
 a page under a shared prefix like `/system/jobs` resolves to the owning
 module, not to the module owning the broader `/system` prefix).
 
+### `ModuleNavGroup`
+
+A virtual sidebar GROUP — the container node of the recursive nav tree
+(2026-12 contract wave, parent B1). Groups are STRUCTURE, never pages:
+they never carry `href`, `default`, `sidebar`, or access semantics — a
+group has no route, no visibility gate of its own, and no default
+navigation target. Only groups nest: `children` is a forest of
+ModuleNavNode at any depth. Group ids are snake_case and scoped
+to the owning module's tree.
+
 ### `ModuleNavLink`
 
-One sidebar navigation link contributed by a module. `children` is the
-collapsible-group mechanism (the shell renders children under the parent).
+One sidebar navigation LEAF contributed by a module — the only nav node
+that is navigable: `href` is required. Nesting through a leaf is retired
+(2026-12 contract wave): only ModuleNavGroup nests — grouping is a
+structural concern, never a property of a navigable page. `kind` is the
+optional discriminant of the ModuleNavNode union: absent means
+leaf (backward compatible with pre-recursive declarations), `"group"`
+marks a virtual container.
 
-### `ModuleNavSibling`
+### `ModuleNavNode`
 
-A sidebar-sibling declaration — lifts a SECOND module node next to the
-owning module under the same launcher root (e.g. CRM's "Impostazioni"
-node sibling of the CRM module). The owning service declares it inside
-`endpoints.nav.siblings`; discovery emits it as an extra module entry
-(`id: "<code>-<id>"`, `part_of` inherited) whose `route_prefixes` MUST
-nest strictly under one of the owner's — longest-prefix ownership then
-resolves the sibling's pages to the sibling node, never the parent.
-The access namespace derives as `<moduleNs>.<id>` (e.g.
-`access.crm.settings`) — leaf keys keep the standard route-derived form.
+The closed nav-node union — a module's `nav` is a forest of these.
+Discriminate on `kind`: `"group"` (required on groups) vs absent/`"leaf"`.
+
+**Type:** `ModuleNavLink \| ModuleNavGroup`
 
 ### `ModuleNotifyInput`
 
@@ -4155,11 +5210,11 @@ conventions — the AI route census (derived from the consolidated
 
 Page archetype vocabulary — what the route renders, regardless of delivery.
 
-**Type:** `"list" \| "detail" \| "create" \| "page" \| "dict"`
+**Type:** `"list" \| "detail" \| "create" \| "page" \| "dict" \| "explorer"`
 
 ### `PageRouteProps`
 
-`page_props` — free-form per-route metadata with a typed `form` axis.
+`page_props` — free-form per-route metadata with typed axes.
 
 ### `PayloadInjector`
 
@@ -4282,6 +5337,12 @@ Persistent status derived from the latest non-heartbeat signal.
 ### `Queryable`
 
 Queryable — same type the DAL Repository uses (Pick&#60;Pool, "query"&#62;).
+
+### `QueryExecutor`
+
+Minimal query executor port — implemented by the consumer's DAL wiring.
+
+**Type:** `(text: string, params: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>`
 
 ### `ReasonValue`
 
@@ -4451,7 +5512,7 @@ The composed route handler returned by `makeServiceRoutes` — carries
  ownership document `/modules` serves and the FE resolves api bases
  from.
 
-**Type:** `RouteHandler & { spec: Record<string, unknown>; entityDecls: EntityRouteDecl[] }`
+**Type:** `RouteHandler & { spec: Record<string, unknown>; entityDecls: EntityRouteDecl[]; fieldsecurity: FieldsecurityDeclaration }`
 
 ### `SnakeCaseSingular`
 
@@ -4485,6 +5546,30 @@ Tooltip visual severity — drives icon and title color in priority
  tooltip renderers.
 
 **Type:** `"INFORMATION" \| "WARNING" \| "ERROR" \| "QUESTION" \| "HINT" \| "SUCCESS"`
+
+### `TrafficClass`
+
+**Type:** `"auth-public" \| "authed" \| "internal" \| "webhook" \| "exempt"`
+
+### `TrafficConsumeResult`
+
+**Type:** `{ allowed: true } \| { allowed: false; retry_after_sec: number }`
+
+### `VaultDekResolver`
+
+Minimal DEK resolution port — production wires MeshDekCustody.resolveDek
+ (get-or-create, race-safe); tests inject deterministic doubles. The DEK
+ is the plaintext key material of exactly one secret, resolved inside
+ the process and never persisted.
+
+**Type:** `(input: { schema: string; subject: string; execute: VaultSqlExecutor }) => Promise<Uint8Array>`
+
+### `VaultSqlExecutor`
+
+Minimal SQL executor port — satisfied by a pg pool adapter at the boot
+ seam (the same shape the mesh custody consumes), never a hard pg dep.
+
+**Type:** `(sql: string, params: unknown[]) => Promise<{ rows: unknown[] }>`
 
 ### `VendorManifest`
 
@@ -4710,6 +5795,14 @@ Stream all entity-domain events land on.
 
 **Type:** `"ENTITY_EVENTS"`
 
+### `ERASED_SENTINEL`
+
+**Type:** `"[[erased]]"`
+
+### `FIELD_CRYPTO_VERSION`
+
+**Type:** `"v1"`
+
 ### `FILTER_OPERATOR_ICON`
 
 Canonical `FilterOperator → Lucide icon` map — the ONE operator-icon
@@ -4761,6 +5854,24 @@ A new dishonesty case is added HERE — never re-invented per surface.
 
 `identifier` — edge-alphanumeric machine id: `[a-z0-9]` at both ends,
  internal `.`/`_`/`-` allowed (`micha-test-rule-1`, `e2e-callable-dispatch`).
+
+**Type:** `RegExp`
+
+### `INSTANCE_PIN_HEADER`
+
+The ONE canonical pin header name, shared by every plane: the HTTP
+proxy reads it off the request (`x-pb-instance-pin`), job trigger lanes
+carry it on the triggering event. Transport-level routing metadata —
+never sensitive identity, so it travels as a cleartext transport header
+by the codec's own classification (like user-agent). The value grammar
+is the instance-identity grammar itself: lowercase alphanumeric + dash.
+
+**Type:** `"x-pb-instance-pin"`
+
+### `INSTANCE_PIN_RE`
+
+Instance-pin values live in the same token grammar getInstanceId()
+ produces — anything else can never match a live replica.
 
 **Type:** `RegExp`
 
@@ -4824,7 +5935,7 @@ Parseable ISO/RFC3339 datetime.
 
 ### `JOB_RUN_ID_HEADER`
 
-Correlation header — the `job.job_runs` row this work belongs to.
+Correlation header — the `chancellor.job_runs` row this work belongs to.
 
 **Type:** `"x-job-run-id"`
 
@@ -4880,9 +5991,26 @@ treated from the merged record the caller passes.
 
 ### `JOB_TRIGGERS_MATERIALIZE_SUBJECT`
 
-Control-plane route for system-trigger materialization (primebrick-job).
+Control-plane route for system-trigger materialization (primebrick-chancellor).
 
 **Type:** `"jobs.ctl.triggers.materialize"`
+
+### `JOB_TRIGGERS_REARM_SUBJECT`
+
+**Type:** `"jobs.ctl.triggers.rearm"`
+
+### `JOB_TRIGGERS_RETRACT_SUBJECT`
+
+Control-plane routes for the dynamic cascade verbs (primebrick-chancellor).
+
+**Type:** `"jobs.ctl.triggers.retract"`
+
+### `KMS_MESH_RENDEZVOUS_KEY`
+
+The rendezvous key — fleet-wide constant, pinned by the M2 live spec
+ (`kms:mesh:*` survival scan). Consumers never hardcode their own.
+
+**Type:** `"kms:mesh:root"`
 
 ### `LANG_RE`
 
@@ -5114,13 +6242,14 @@ Three pseudo-permissions exist as sentinels handled directly by the middleware
                                       pass. Use for high-risk non-CRUD
                                       operations (e.g. admin change-password).
 
-**Type:** `{ PUBLIC: "_public"; AUTHENTICATED_USER: "_authenticated_user"; AUTHENTICATED_ADMIN: "_authenticated_admin"; MODULES_READ_ALL: "modules.read.all"; MODULES_READ_SINGLE: "modules.read.single"; MODULES_UPDATE_SINGLE: "modules.update.single"; MODULES_DELETE_SINGLE: "modules.delete.single"; MODULES_CONFIG_READ_SINGLE: "modules.config.read.single"; MODULES_CONFIG_UPDATE_SINGLE: "modules.config.update.single"; AUTH_EVENT_READ_ALL: "auth_event.read.all"; AUTH_EVENT_READ_SINGLE: "auth_event.read.single"; AUTH_EVENT_READ_AUDIT: "auth_event.read.audit"; AUTH_EVENT_EXPORT: "auth_event.export"; AUTH_EVENT_CREATE_SINGLE: "auth_event.create.single"; AUTH_EVENT_CREATE_BULK: "auth_event.create.bulk"; AUTH_EVENT_UPDATE_SINGLE: "auth_event.update.single"; AUTH_EVENT_UPDATE_BULK: "auth_event.update.bulk"; AUTH_EVENT_DELETE_SINGLE: "auth_event.delete.single"; AUTH_EVENT_DELETE_BULK: "auth_event.delete.bulk"; AUTH_EVENT_RESTORE_SINGLE: "auth_event.restore.single"; AUTH_EVENT_RESTORE_BULK: "auth_event.restore.bulk"; AUTH_EVENT_DUPLICATE_SINGLE: "auth_event.duplicate.single"; AUTH_EVENT_DUPLICATE_BULK: "auth_event.duplicate.bulk"; CLIENT_REGISTRY_READ_ALL: "client_registry.read.all"; CLIENT_REGISTRY_READ_SINGLE: "client_registry.read.single"; CLIENT_REGISTRY_READ_AUDIT: "client_registry.read.audit"; CLIENT_REGISTRY_EXPORT: "client_registry.export"; CLIENT_REGISTRY_CREATE_SINGLE: "client_registry.create.single"; CLIENT_REGISTRY_CREATE_BULK: "client_registry.create.bulk"; CLIENT_REGISTRY_UPDATE_SINGLE: "client_registry.update.single"; CLIENT_REGISTRY_UPDATE_BULK: "client_registry.update.bulk"; CLIENT_REGISTRY_DELETE_SINGLE: "client_registry.delete.single"; CLIENT_REGISTRY_DELETE_BULK: "client_registry.delete.bulk"; CLIENT_REGISTRY_RESTORE_SINGLE: "client_registry.restore.single"; CLIENT_REGISTRY_RESTORE_BULK: "client_registry.restore.bulk"; CLIENT_REGISTRY_DUPLICATE_SINGLE: "client_registry.duplicate.single"; CLIENT_REGISTRY_DUPLICATE_BULK: "client_registry.duplicate.bulk"; CUSTOMER_READ_ALL: "customer.read.all"; CUSTOMER_READ_SINGLE: "customer.read.single"; CUSTOMER_READ_AUDIT: "customer.read.audit"; CUSTOMER_EXPORT: "customer.export"; CUSTOMER_CREATE_SINGLE: "customer.create.single"; CUSTOMER_CREATE_BULK: "customer.create.bulk"; CUSTOMER_UPDATE_SINGLE: "customer.update.single"; CUSTOMER_UPDATE_BULK: "customer.update.bulk"; CUSTOMER_DELETE_SINGLE: "customer.delete.single"; CUSTOMER_DELETE_BULK: "customer.delete.bulk"; CUSTOMER_RESTORE_SINGLE: "customer.restore.single"; CUSTOMER_RESTORE_BULK: "customer.restore.bulk"; CUSTOMER_DUPLICATE_SINGLE: "customer.duplicate.single"; CUSTOMER_DUPLICATE_BULK: "customer.duplicate.bulk"; CRM_CUSTOMER_TYPE_READ_ALL: "crm.customer_type.read.all"; CRM_CUSTOMER_TYPE_READ_SINGLE: "crm.customer_type.read.single"; CRM_CUSTOMER_TYPE_READ_AUDIT: "crm.customer_type.read.audit"; CRM_CUSTOMER_TYPE_EXPORT: "crm.customer_type.export"; CRM_CUSTOMER_TYPE_CREATE_SINGLE: "crm.customer_type.create.single"; CRM_CUSTOMER_TYPE_CREATE_BULK: "crm.customer_type.create.bulk"; CRM_CUSTOMER_TYPE_UPDATE_SINGLE: "crm.customer_type.update.single"; CRM_CUSTOMER_TYPE_UPDATE_BULK: "crm.customer_type.update.bulk"; CRM_CUSTOMER_TYPE_DELETE_SINGLE: "crm.customer_type.delete.single"; CRM_CUSTOMER_TYPE_DELETE_BULK: "crm.customer_type.delete.bulk"; CRM_CUSTOMER_TYPE_RESTORE_SINGLE: "crm.customer_type.restore.single"; CRM_CUSTOMER_TYPE_RESTORE_BULK: "crm.customer_type.restore.bulk"; CRM_CUSTOMER_TYPE_DUPLICATE_SINGLE: "crm.customer_type.duplicate.single"; CRM_CUSTOMER_TYPE_DUPLICATE_BULK: "crm.customer_type.duplicate.bulk"; CRM_COMPANY_DIMENSION_READ_ALL: "crm.company_dimension.read.all"; CRM_COMPANY_DIMENSION_READ_SINGLE: "crm.company_dimension.read.single"; CRM_COMPANY_DIMENSION_READ_AUDIT: "crm.company_dimension.read.audit"; CRM_COMPANY_DIMENSION_EXPORT: "crm.company_dimension.export"; CRM_COMPANY_DIMENSION_CREATE_SINGLE: "crm.company_dimension.create.single"; CRM_COMPANY_DIMENSION_CREATE_BULK: "crm.company_dimension.create.bulk"; CRM_COMPANY_DIMENSION_UPDATE_SINGLE: "crm.company_dimension.update.single"; CRM_COMPANY_DIMENSION_UPDATE_BULK: "crm.company_dimension.update.bulk"; CRM_COMPANY_DIMENSION_DELETE_SINGLE: "crm.company_dimension.delete.single"; CRM_COMPANY_DIMENSION_DELETE_BULK: "crm.company_dimension.delete.bulk"; CRM_COMPANY_DIMENSION_RESTORE_SINGLE: "crm.company_dimension.restore.single"; CRM_COMPANY_DIMENSION_RESTORE_BULK: "crm.company_dimension.restore.bulk"; CRM_COMPANY_DIMENSION_DUPLICATE_SINGLE: "crm.company_dimension.duplicate.single"; CRM_COMPANY_DIMENSION_DUPLICATE_BULK: "crm.company_dimension.duplicate.bulk"; CRM_LEGAL_FORM_READ_ALL: "crm.legal_form.read.all"; CRM_LEGAL_FORM_READ_SINGLE: "crm.legal_form.read.single"; CRM_LEGAL_FORM_READ_AUDIT: "crm.legal_form.read.audit"; CRM_LEGAL_FORM_EXPORT: "crm.legal_form.export"; CRM_LEGAL_FORM_CREATE_SINGLE: "crm.legal_form.create.single"; CRM_LEGAL_FORM_CREATE_BULK: "crm.legal_form.create.bulk"; CRM_LEGAL_FORM_UPDATE_SINGLE: "crm.legal_form.update.single"; CRM_LEGAL_FORM_UPDATE_BULK: "crm.legal_form.update.bulk"; CRM_LEGAL_FORM_DELETE_SINGLE: "crm.legal_form.delete.single"; CRM_LEGAL_FORM_DELETE_BULK: "crm.legal_form.delete.bulk"; CRM_LEGAL_FORM_RESTORE_SINGLE: "crm.legal_form.restore.single"; CRM_LEGAL_FORM_RESTORE_BULK: "crm.legal_form.restore.bulk"; CRM_LEGAL_FORM_DUPLICATE_SINGLE: "crm.legal_form.duplicate.single"; CRM_LEGAL_FORM_DUPLICATE_BULK: "crm.legal_form.duplicate.bulk"; CRM_LOCAL_ADDRESS_TYPE_READ_ALL: "crm.local_address_type.read.all"; CRM_LOCAL_ADDRESS_TYPE_READ_SINGLE: "crm.local_address_type.read.single"; CRM_LOCAL_ADDRESS_TYPE_READ_AUDIT: "crm.local_address_type.read.audit"; CRM_LOCAL_ADDRESS_TYPE_EXPORT: "crm.local_address_type.export"; CRM_LOCAL_ADDRESS_TYPE_CREATE_SINGLE: "crm.local_address_type.create.single"; CRM_LOCAL_ADDRESS_TYPE_CREATE_BULK: "crm.local_address_type.create.bulk"; CRM_LOCAL_ADDRESS_TYPE_UPDATE_SINGLE: "crm.local_address_type.update.single"; CRM_LOCAL_ADDRESS_TYPE_UPDATE_BULK: "crm.local_address_type.update.bulk"; CRM_LOCAL_ADDRESS_TYPE_DELETE_SINGLE: "crm.local_address_type.delete.single"; CRM_LOCAL_ADDRESS_TYPE_DELETE_BULK: "crm.local_address_type.delete.bulk"; CRM_LOCAL_ADDRESS_TYPE_RESTORE_SINGLE: "crm.local_address_type.restore.single"; CRM_LOCAL_ADDRESS_TYPE_RESTORE_BULK: "crm.local_address_type.restore.bulk"; CRM_LOCAL_ADDRESS_TYPE_DUPLICATE_SINGLE: "crm.local_address_type.duplicate.single"; CRM_LOCAL_ADDRESS_TYPE_DUPLICATE_BULK: "crm.local_address_type.duplicate.bulk"; CRM_QUALIFICATION_READ_ALL: "crm.qualification.read.all"; CRM_QUALIFICATION_READ_SINGLE: "crm.qualification.read.single"; CRM_QUALIFICATION_READ_AUDIT: "crm.qualification.read.audit"; CRM_QUALIFICATION_EXPORT: "crm.qualification.export"; CRM_QUALIFICATION_CREATE_SINGLE: "crm.qualification.create.single"; CRM_QUALIFICATION_CREATE_BULK: "crm.qualification.create.bulk"; CRM_QUALIFICATION_UPDATE_SINGLE: "crm.qualification.update.single"; CRM_QUALIFICATION_UPDATE_BULK: "crm.qualification.update.bulk"; CRM_QUALIFICATION_DELETE_SINGLE: "crm.qualification.delete.single"; CRM_QUALIFICATION_DELETE_BULK: "crm.qualification.delete.bulk"; CRM_QUALIFICATION_RESTORE_SINGLE: "crm.qualification.restore.single"; CRM_QUALIFICATION_RESTORE_BULK: "crm.qualification.restore.bulk"; CRM_QUALIFICATION_DUPLICATE_SINGLE: "crm.qualification.duplicate.single"; CRM_QUALIFICATION_DUPLICATE_BULK: "crm.qualification.duplicate.bulk"; CRM_MARKETING_QUALIFICATION_READ_ALL: "crm.marketing_qualification.read.all"; CRM_MARKETING_QUALIFICATION_READ_SINGLE: "crm.marketing_qualification.read.single"; CRM_MARKETING_QUALIFICATION_READ_AUDIT: "crm.marketing_qualification.read.audit"; CRM_MARKETING_QUALIFICATION_EXPORT: "crm.marketing_qualification.export"; CRM_MARKETING_QUALIFICATION_CREATE_SINGLE: "crm.marketing_qualification.create.single"; CRM_MARKETING_QUALIFICATION_CREATE_BULK: "crm.marketing_qualification.create.bulk"; CRM_MARKETING_QUALIFICATION_UPDATE_SINGLE: "crm.marketing_qualification.update.single"; CRM_MARKETING_QUALIFICATION_UPDATE_BULK: "crm.marketing_qualification.update.bulk"; CRM_MARKETING_QUALIFICATION_DELETE_SINGLE: "crm.marketing_qualification.delete.single"; CRM_MARKETING_QUALIFICATION_DELETE_BULK: "crm.marketing_qualification.delete.bulk"; CRM_MARKETING_QUALIFICATION_RESTORE_SINGLE: "crm.marketing_qualification.restore.single"; CRM_MARKETING_QUALIFICATION_RESTORE_BULK: "crm.marketing_qualification.restore.bulk"; CRM_MARKETING_QUALIFICATION_DUPLICATE_SINGLE: "crm.marketing_qualification.duplicate.single"; CRM_MARKETING_QUALIFICATION_DUPLICATE_BULK: "crm.marketing_qualification.duplicate.bulk"; CRM_CONTACT_TYPE_READ_ALL: "crm.contact_type.read.all"; CRM_CONTACT_TYPE_READ_SINGLE: "crm.contact_type.read.single"; CRM_CONTACT_TYPE_READ_AUDIT: "crm.contact_type.read.audit"; CRM_CONTACT_TYPE_EXPORT: "crm.contact_type.export"; CRM_CONTACT_TYPE_CREATE_SINGLE: "crm.contact_type.create.single"; CRM_CONTACT_TYPE_CREATE_BULK: "crm.contact_type.create.bulk"; CRM_CONTACT_TYPE_UPDATE_SINGLE: "crm.contact_type.update.single"; CRM_CONTACT_TYPE_UPDATE_BULK: "crm.contact_type.update.bulk"; CRM_CONTACT_TYPE_DELETE_SINGLE: "crm.contact_type.delete.single"; CRM_CONTACT_TYPE_DELETE_BULK: "crm.contact_type.delete.bulk"; CRM_CONTACT_TYPE_RESTORE_SINGLE: "crm.contact_type.restore.single"; CRM_CONTACT_TYPE_RESTORE_BULK: "crm.contact_type.restore.bulk"; CRM_CONTACT_TYPE_DUPLICATE_SINGLE: "crm.contact_type.duplicate.single"; CRM_CONTACT_TYPE_DUPLICATE_BULK: "crm.contact_type.duplicate.bulk"; CRM_ACCOUNT_KIND_READ_ALL: "crm.account_kind.read.all"; CRM_ACCOUNT_KIND_READ_SINGLE: "crm.account_kind.read.single"; CRM_ACCOUNT_KIND_READ_AUDIT: "crm.account_kind.read.audit"; CRM_ACCOUNT_KIND_EXPORT: "crm.account_kind.export"; CRM_ACCOUNT_KIND_CREATE_SINGLE: "crm.account_kind.create.single"; CRM_ACCOUNT_KIND_CREATE_BULK: "crm.account_kind.create.bulk"; CRM_ACCOUNT_KIND_UPDATE_SINGLE: "crm.account_kind.update.single"; CRM_ACCOUNT_KIND_UPDATE_BULK: "crm.account_kind.update.bulk"; CRM_ACCOUNT_KIND_DELETE_SINGLE: "crm.account_kind.delete.single"; CRM_ACCOUNT_KIND_DELETE_BULK: "crm.account_kind.delete.bulk"; CRM_ACCOUNT_KIND_RESTORE_SINGLE: "crm.account_kind.restore.single"; CRM_ACCOUNT_KIND_RESTORE_BULK: "crm.account_kind.restore.bulk"; CRM_ACCOUNT_KIND_DUPLICATE_SINGLE: "crm.account_kind.duplicate.single"; CRM_ACCOUNT_KIND_DUPLICATE_BULK: "crm.account_kind.duplicate.bulk"; CRM_CUSTOMER_LINK_TYPE_READ_ALL: "crm.customer_link_type.read.all"; CRM_CUSTOMER_LINK_TYPE_READ_SINGLE: "crm.customer_link_type.read.single"; CRM_CUSTOMER_LINK_TYPE_READ_AUDIT: "crm.customer_link_type.read.audit"; CRM_CUSTOMER_LINK_TYPE_EXPORT: "crm.customer_link_type.export"; CRM_CUSTOMER_LINK_TYPE_CREATE_SINGLE: "crm.customer_link_type.create.single"; CRM_CUSTOMER_LINK_TYPE_CREATE_BULK: "crm.customer_link_type.create.bulk"; CRM_CUSTOMER_LINK_TYPE_UPDATE_SINGLE: "crm.customer_link_type.update.single"; CRM_CUSTOMER_LINK_TYPE_UPDATE_BULK: "crm.customer_link_type.update.bulk"; CRM_CUSTOMER_LINK_TYPE_DELETE_SINGLE: "crm.customer_link_type.delete.single"; CRM_CUSTOMER_LINK_TYPE_DELETE_BULK: "crm.customer_link_type.delete.bulk"; CRM_CUSTOMER_LINK_TYPE_RESTORE_SINGLE: "crm.customer_link_type.restore.single"; CRM_CUSTOMER_LINK_TYPE_RESTORE_BULK: "crm.customer_link_type.restore.bulk"; CRM_CUSTOMER_LINK_TYPE_DUPLICATE_SINGLE: "crm.customer_link_type.duplicate.single"; CRM_CUSTOMER_LINK_TYPE_DUPLICATE_BULK: "crm.customer_link_type.duplicate.bulk"; CRM_CONSENT_TYPE_READ_ALL: "crm.consent_type.read.all"; CRM_CONSENT_TYPE_READ_SINGLE: "crm.consent_type.read.single"; CRM_CONSENT_TYPE_READ_AUDIT: "crm.consent_type.read.audit"; CRM_CONSENT_TYPE_EXPORT: "crm.consent_type.export"; CRM_CONSENT_TYPE_CREATE_SINGLE: "crm.consent_type.create.single"; CRM_CONSENT_TYPE_CREATE_BULK: "crm.consent_type.create.bulk"; CRM_CONSENT_TYPE_UPDATE_SINGLE: "crm.consent_type.update.single"; CRM_CONSENT_TYPE_UPDATE_BULK: "crm.consent_type.update.bulk"; CRM_CONSENT_TYPE_DELETE_SINGLE: "crm.consent_type.delete.single"; CRM_CONSENT_TYPE_DELETE_BULK: "crm.consent_type.delete.bulk"; CRM_CONSENT_TYPE_RESTORE_SINGLE: "crm.consent_type.restore.single"; CRM_CONSENT_TYPE_RESTORE_BULK: "crm.consent_type.restore.bulk"; CRM_CONSENT_TYPE_DUPLICATE_SINGLE: "crm.consent_type.duplicate.single"; CRM_CONSENT_TYPE_DUPLICATE_BULK: "crm.consent_type.duplicate.bulk"; CRM_LOCAL_ADDRESS_READ_ALL: "crm.local_address.read.all"; CRM_LOCAL_ADDRESS_READ_SINGLE: "crm.local_address.read.single"; CRM_LOCAL_ADDRESS_READ_AUDIT: "crm.local_address.read.audit"; CRM_LOCAL_ADDRESS_EXPORT: "crm.local_address.export"; CRM_LOCAL_ADDRESS_CREATE_SINGLE: "crm.local_address.create.single"; CRM_LOCAL_ADDRESS_CREATE_BULK: "crm.local_address.create.bulk"; CRM_LOCAL_ADDRESS_UPDATE_SINGLE: "crm.local_address.update.single"; CRM_LOCAL_ADDRESS_UPDATE_BULK: "crm.local_address.update.bulk"; CRM_LOCAL_ADDRESS_DELETE_SINGLE: "crm.local_address.delete.single"; CRM_LOCAL_ADDRESS_DELETE_BULK: "crm.local_address.delete.bulk"; CRM_LOCAL_ADDRESS_RESTORE_SINGLE: "crm.local_address.restore.single"; CRM_LOCAL_ADDRESS_RESTORE_BULK: "crm.local_address.restore.bulk"; CRM_LOCAL_ADDRESS_DUPLICATE_SINGLE: "crm.local_address.duplicate.single"; CRM_LOCAL_ADDRESS_DUPLICATE_BULK: "crm.local_address.duplicate.bulk"; CRM_CUSTOMER_ACCOUNT_READ_ALL: "crm.customer_account.read.all"; CRM_CUSTOMER_ACCOUNT_READ_SINGLE: "crm.customer_account.read.single"; CRM_CUSTOMER_ACCOUNT_READ_AUDIT: "crm.customer_account.read.audit"; CRM_CUSTOMER_ACCOUNT_EXPORT: "crm.customer_account.export"; CRM_CUSTOMER_ACCOUNT_CREATE_SINGLE: "crm.customer_account.create.single"; CRM_CUSTOMER_ACCOUNT_CREATE_BULK: "crm.customer_account.create.bulk"; CRM_CUSTOMER_ACCOUNT_UPDATE_SINGLE: "crm.customer_account.update.single"; CRM_CUSTOMER_ACCOUNT_UPDATE_BULK: "crm.customer_account.update.bulk"; CRM_CUSTOMER_ACCOUNT_DELETE_SINGLE: "crm.customer_account.delete.single"; CRM_CUSTOMER_ACCOUNT_DELETE_BULK: "crm.customer_account.delete.bulk"; CRM_CUSTOMER_ACCOUNT_RESTORE_SINGLE: "crm.customer_account.restore.single"; CRM_CUSTOMER_ACCOUNT_RESTORE_BULK: "crm.customer_account.restore.bulk"; CRM_CUSTOMER_ACCOUNT_DUPLICATE_SINGLE: "crm.customer_account.duplicate.single"; CRM_CUSTOMER_ACCOUNT_DUPLICATE_BULK: "crm.customer_account.duplicate.bulk"; CRM_CUSTOMER_CONTACT_READ_ALL: "crm.customer_contact.read.all"; CRM_CUSTOMER_CONTACT_READ_SINGLE: "crm.customer_contact.read.single"; CRM_CUSTOMER_CONTACT_READ_AUDIT: "crm.customer_contact.read.audit"; CRM_CUSTOMER_CONTACT_EXPORT: "crm.customer_contact.export"; CRM_CUSTOMER_CONTACT_CREATE_SINGLE: "crm.customer_contact.create.single"; CRM_CUSTOMER_CONTACT_CREATE_BULK: "crm.customer_contact.create.bulk"; CRM_CUSTOMER_CONTACT_UPDATE_SINGLE: "crm.customer_contact.update.single"; CRM_CUSTOMER_CONTACT_UPDATE_BULK: "crm.customer_contact.update.bulk"; CRM_CUSTOMER_CONTACT_DELETE_SINGLE: "crm.customer_contact.delete.single"; CRM_CUSTOMER_CONTACT_DELETE_BULK: "crm.customer_contact.delete.bulk"; CRM_CUSTOMER_CONTACT_RESTORE_SINGLE: "crm.customer_contact.restore.single"; CRM_CUSTOMER_CONTACT_RESTORE_BULK: "crm.customer_contact.restore.bulk"; CRM_CUSTOMER_CONTACT_DUPLICATE_SINGLE: "crm.customer_contact.duplicate.single"; CRM_CUSTOMER_CONTACT_DUPLICATE_BULK: "crm.customer_contact.duplicate.bulk"; CRM_CUSTOMER_CONSENT_READ_ALL: "crm.customer_consent.read.all"; CRM_CUSTOMER_CONSENT_READ_SINGLE: "crm.customer_consent.read.single"; CRM_CUSTOMER_CONSENT_READ_AUDIT: "crm.customer_consent.read.audit"; CRM_CUSTOMER_CONSENT_EXPORT: "crm.customer_consent.export"; CRM_CUSTOMER_CONSENT_CREATE_SINGLE: "crm.customer_consent.create.single"; CRM_CUSTOMER_CONSENT_CREATE_BULK: "crm.customer_consent.create.bulk"; CRM_CUSTOMER_CONSENT_UPDATE_SINGLE: "crm.customer_consent.update.single"; CRM_CUSTOMER_CONSENT_UPDATE_BULK: "crm.customer_consent.update.bulk"; CRM_CUSTOMER_CONSENT_DELETE_SINGLE: "crm.customer_consent.delete.single"; CRM_CUSTOMER_CONSENT_DELETE_BULK: "crm.customer_consent.delete.bulk"; CRM_CUSTOMER_CONSENT_RESTORE_SINGLE: "crm.customer_consent.restore.single"; CRM_CUSTOMER_CONSENT_RESTORE_BULK: "crm.customer_consent.restore.bulk"; CRM_CUSTOMER_CONSENT_DUPLICATE_SINGLE: "crm.customer_consent.duplicate.single"; CRM_CUSTOMER_CONSENT_DUPLICATE_BULK: "crm.customer_consent.duplicate.bulk"; CRM_CUSTOMER_LINK_READ_ALL: "crm.customer_link.read.all"; CRM_CUSTOMER_LINK_READ_SINGLE: "crm.customer_link.read.single"; CRM_CUSTOMER_LINK_READ_AUDIT: "crm.customer_link.read.audit"; CRM_CUSTOMER_LINK_EXPORT: "crm.customer_link.export"; CRM_CUSTOMER_LINK_CREATE_SINGLE: "crm.customer_link.create.single"; CRM_CUSTOMER_LINK_CREATE_BULK: "crm.customer_link.create.bulk"; CRM_CUSTOMER_LINK_UPDATE_SINGLE: "crm.customer_link.update.single"; CRM_CUSTOMER_LINK_UPDATE_BULK: "crm.customer_link.update.bulk"; CRM_CUSTOMER_LINK_DELETE_SINGLE: "crm.customer_link.delete.single"; CRM_CUSTOMER_LINK_DELETE_BULK: "crm.customer_link.delete.bulk"; CRM_CUSTOMER_LINK_RESTORE_SINGLE: "crm.customer_link.restore.single"; CRM_CUSTOMER_LINK_RESTORE_BULK: "crm.customer_link.restore.bulk"; CRM_CUSTOMER_LINK_DUPLICATE_SINGLE: "crm.customer_link.duplicate.single"; CRM_CUSTOMER_LINK_DUPLICATE_BULK: "crm.customer_link.duplicate.bulk"; ORGANIZATION_READ_ALL: "organization.read.all"; ORGANIZATION_READ_SINGLE: "organization.read.single"; ORGANIZATION_READ_AUDIT: "organization.read.audit"; ORGANIZATION_EXPORT: "organization.export"; ORGANIZATION_CREATE_SINGLE: "organization.create.single"; ORGANIZATION_CREATE_BULK: "organization.create.bulk"; ORGANIZATION_UPDATE_SINGLE: "organization.update.single"; ORGANIZATION_UPDATE_BULK: "organization.update.bulk"; ORGANIZATION_DELETE_SINGLE: "organization.delete.single"; ORGANIZATION_DELETE_BULK: "organization.delete.bulk"; ORGANIZATION_RESTORE_SINGLE: "organization.restore.single"; ORGANIZATION_RESTORE_BULK: "organization.restore.bulk"; ORGANIZATION_DUPLICATE_SINGLE: "organization.duplicate.single"; ORGANIZATION_DUPLICATE_BULK: "organization.duplicate.bulk"; ROLE_MAPPING_READ_ALL: "role_mapping.read.all"; ROLE_MAPPING_READ_SINGLE: "role_mapping.read.single"; ROLE_MAPPING_READ_AUDIT: "role_mapping.read.audit"; ROLE_MAPPING_EXPORT: "role_mapping.export"; ROLE_MAPPING_CREATE_SINGLE: "role_mapping.create.single"; ROLE_MAPPING_CREATE_BULK: "role_mapping.create.bulk"; ROLE_MAPPING_UPDATE_SINGLE: "role_mapping.update.single"; ROLE_MAPPING_UPDATE_BULK: "role_mapping.update.bulk"; ROLE_MAPPING_DELETE_SINGLE: "role_mapping.delete.single"; ROLE_MAPPING_DELETE_BULK: "role_mapping.delete.bulk"; ROLE_MAPPING_RESTORE_SINGLE: "role_mapping.restore.single"; ROLE_MAPPING_RESTORE_BULK: "role_mapping.restore.bulk"; ROLE_MAPPING_DUPLICATE_SINGLE: "role_mapping.duplicate.single"; ROLE_MAPPING_DUPLICATE_BULK: "role_mapping.duplicate.bulk"; TRANSLATION_READ_ALL: "translation.read.all"; TRANSLATION_READ_SINGLE: "translation.read.single"; TRANSLATION_READ_AUDIT: "translation.read.audit"; TRANSLATION_EXPORT: "translation.export"; TRANSLATION_CREATE_SINGLE: "translation.create.single"; TRANSLATION_CREATE_BULK: "translation.create.bulk"; TRANSLATION_UPDATE_SINGLE: "translation.update.single"; TRANSLATION_UPDATE_BULK: "translation.update.bulk"; TRANSLATION_DELETE_SINGLE: "translation.delete.single"; TRANSLATION_DELETE_BULK: "translation.delete.bulk"; TRANSLATION_RESTORE_SINGLE: "translation.restore.single"; TRANSLATION_RESTORE_BULK: "translation.restore.bulk"; TRANSLATION_DUPLICATE_SINGLE: "translation.duplicate.single"; TRANSLATION_DUPLICATE_BULK: "translation.duplicate.bulk"; USER_PROFILE_READ_ALL: "user_profile.read.all"; USER_PROFILE_READ_SINGLE: "user_profile.read.single"; USER_PROFILE_READ_AUDIT: "user_profile.read.audit"; USER_PROFILE_EXPORT: "user_profile.export"; USER_PROFILE_CREATE_SINGLE: "user_profile.create.single"; USER_PROFILE_CREATE_BULK: "user_profile.create.bulk"; USER_PROFILE_UPDATE_SINGLE: "user_profile.update.single"; USER_PROFILE_UPDATE_BULK: "user_profile.update.bulk"; USER_PROFILE_DELETE_SINGLE: "user_profile.delete.single"; USER_PROFILE_DELETE_BULK: "user_profile.delete.bulk"; USER_PROFILE_RESTORE_SINGLE: "user_profile.restore.single"; USER_PROFILE_RESTORE_BULK: "user_profile.restore.bulk"; USER_PROFILE_DUPLICATE_SINGLE: "user_profile.duplicate.single"; USER_PROFILE_DUPLICATE_BULK: "user_profile.duplicate.bulk"; EMAILSENDER_PROVIDER_READ_ALL: "emailsender.provider.read.all"; EMAILSENDER_PROVIDER_READ_SINGLE: "emailsender.provider.read.single"; EMAILSENDER_PROVIDER_READ_AUDIT: "emailsender.provider.read.audit"; EMAILSENDER_PROVIDER_EXPORT: "emailsender.provider.export"; EMAILSENDER_PROVIDER_CREATE_SINGLE: "emailsender.provider.create.single"; EMAILSENDER_PROVIDER_CREATE_BULK: "emailsender.provider.create.bulk"; EMAILSENDER_PROVIDER_UPDATE_SINGLE: "emailsender.provider.update.single"; EMAILSENDER_PROVIDER_UPDATE_BULK: "emailsender.provider.update.bulk"; EMAILSENDER_PROVIDER_DELETE_SINGLE: "emailsender.provider.delete.single"; EMAILSENDER_PROVIDER_DELETE_BULK: "emailsender.provider.delete.bulk"; EMAILSENDER_PROVIDER_RESTORE_SINGLE: "emailsender.provider.restore.single"; EMAILSENDER_PROVIDER_RESTORE_BULK: "emailsender.provider.restore.bulk"; EMAILSENDER_PROVIDER_DUPLICATE_SINGLE: "emailsender.provider.duplicate.single"; EMAILSENDER_PROVIDER_DUPLICATE_BULK: "emailsender.provider.duplicate.bulk"; EMAILSENDER_EMAIL_TEMPLATE_READ_ALL: "emailsender.email_template.read.all"; EMAILSENDER_EMAIL_TEMPLATE_READ_SINGLE: "emailsender.email_template.read.single"; EMAILSENDER_EMAIL_TEMPLATE_READ_AUDIT: "emailsender.email_template.read.audit"; EMAILSENDER_EMAIL_TEMPLATE_EXPORT: "emailsender.email_template.export"; EMAILSENDER_EMAIL_TEMPLATE_CREATE_SINGLE: "emailsender.email_template.create.single"; EMAILSENDER_EMAIL_TEMPLATE_CREATE_BULK: "emailsender.email_template.create.bulk"; EMAILSENDER_EMAIL_TEMPLATE_UPDATE_SINGLE: "emailsender.email_template.update.single"; EMAILSENDER_EMAIL_TEMPLATE_UPDATE_BULK: "emailsender.email_template.update.bulk"; EMAILSENDER_EMAIL_TEMPLATE_DELETE_SINGLE: "emailsender.email_template.delete.single"; EMAILSENDER_EMAIL_TEMPLATE_DELETE_BULK: "emailsender.email_template.delete.bulk"; EMAILSENDER_EMAIL_TEMPLATE_RESTORE_SINGLE: "emailsender.email_template.restore.single"; EMAILSENDER_EMAIL_TEMPLATE_RESTORE_BULK: "emailsender.email_template.restore.bulk"; EMAILSENDER_EMAIL_TEMPLATE_DUPLICATE_SINGLE: "emailsender.email_template.duplicate.single"; EMAILSENDER_EMAIL_TEMPLATE_DUPLICATE_BULK: "emailsender.email_template.duplicate.bulk"; EMAILSENDER_SEND: "emailsender.send"; EMAILSENDER_LOG_CREATE_SINGLE: "emailsender.log.create.single" }`
+**Type:** `{ PUBLIC: "_public"; AUTHENTICATED_USER: "_authenticated_user"; AUTHENTICATED_ADMIN: "_authenticated_admin"; SYSTEM_PROCESS: "_system_process"; MODULES_READ_ALL: "modules.read.all"; MODULES_READ_SINGLE: "modules.read.single"; MODULES_UPDATE_SINGLE: "modules.update.single"; MODULES_DELETE_SINGLE: "modules.delete.single"; MODULES_CONFIG_READ_SINGLE: "modules.config.read.single"; MODULES_CONFIG_UPDATE_SINGLE: "modules.config.update.single"; AUTH_EVENT_READ_ALL: "auth_event.read.all"; AUTH_EVENT_READ_SINGLE: "auth_event.read.single"; AUTH_EVENT_READ_AUDIT: "auth_event.read.audit"; AUTH_EVENT_EXPORT: "auth_event.export"; AUTH_EVENT_CREATE_SINGLE: "auth_event.create.single"; AUTH_EVENT_CREATE_BULK: "auth_event.create.bulk"; AUTH_EVENT_UPDATE_SINGLE: "auth_event.update.single"; AUTH_EVENT_UPDATE_BULK: "auth_event.update.bulk"; AUTH_EVENT_DELETE_SINGLE: "auth_event.delete.single"; AUTH_EVENT_DELETE_BULK: "auth_event.delete.bulk"; AUTH_EVENT_RESTORE_SINGLE: "auth_event.restore.single"; AUTH_EVENT_RESTORE_BULK: "auth_event.restore.bulk"; AUTH_EVENT_DUPLICATE_SINGLE: "auth_event.duplicate.single"; AUTH_EVENT_DUPLICATE_BULK: "auth_event.duplicate.bulk"; CLIENT_REGISTRY_READ_ALL: "client_registry.read.all"; CLIENT_REGISTRY_READ_SINGLE: "client_registry.read.single"; CLIENT_REGISTRY_READ_AUDIT: "client_registry.read.audit"; CLIENT_REGISTRY_EXPORT: "client_registry.export"; CLIENT_REGISTRY_CREATE_SINGLE: "client_registry.create.single"; CLIENT_REGISTRY_CREATE_BULK: "client_registry.create.bulk"; CLIENT_REGISTRY_UPDATE_SINGLE: "client_registry.update.single"; CLIENT_REGISTRY_UPDATE_BULK: "client_registry.update.bulk"; CLIENT_REGISTRY_DELETE_SINGLE: "client_registry.delete.single"; CLIENT_REGISTRY_DELETE_BULK: "client_registry.delete.bulk"; CLIENT_REGISTRY_RESTORE_SINGLE: "client_registry.restore.single"; CLIENT_REGISTRY_RESTORE_BULK: "client_registry.restore.bulk"; CLIENT_REGISTRY_DUPLICATE_SINGLE: "client_registry.duplicate.single"; CLIENT_REGISTRY_DUPLICATE_BULK: "client_registry.duplicate.bulk"; CUSTOMER_READ_ALL: "customer.read.all"; CUSTOMER_READ_SINGLE: "customer.read.single"; CUSTOMER_READ_AUDIT: "customer.read.audit"; CUSTOMER_EXPORT: "customer.export"; CUSTOMER_CREATE_SINGLE: "customer.create.single"; CUSTOMER_CREATE_BULK: "customer.create.bulk"; CUSTOMER_UPDATE_SINGLE: "customer.update.single"; CUSTOMER_UPDATE_BULK: "customer.update.bulk"; CUSTOMER_DELETE_SINGLE: "customer.delete.single"; CUSTOMER_DELETE_BULK: "customer.delete.bulk"; CUSTOMER_RESTORE_SINGLE: "customer.restore.single"; CUSTOMER_RESTORE_BULK: "customer.restore.bulk"; CUSTOMER_DUPLICATE_SINGLE: "customer.duplicate.single"; CUSTOMER_DUPLICATE_BULK: "customer.duplicate.bulk"; CUSTOMER_ANONYMIZE_SINGLE: "customer.anonymize.single"; CUSTOMER_PURGE_SINGLE: "customer.purge.single"; CRM_CUSTOMER_TYPE_READ_ALL: "crm.customer_type.read.all"; CRM_CUSTOMER_TYPE_READ_SINGLE: "crm.customer_type.read.single"; CRM_CUSTOMER_TYPE_READ_AUDIT: "crm.customer_type.read.audit"; CRM_CUSTOMER_TYPE_EXPORT: "crm.customer_type.export"; CRM_CUSTOMER_TYPE_CREATE_SINGLE: "crm.customer_type.create.single"; CRM_CUSTOMER_TYPE_CREATE_BULK: "crm.customer_type.create.bulk"; CRM_CUSTOMER_TYPE_UPDATE_SINGLE: "crm.customer_type.update.single"; CRM_CUSTOMER_TYPE_UPDATE_BULK: "crm.customer_type.update.bulk"; CRM_CUSTOMER_TYPE_DELETE_SINGLE: "crm.customer_type.delete.single"; CRM_CUSTOMER_TYPE_DELETE_BULK: "crm.customer_type.delete.bulk"; CRM_CUSTOMER_TYPE_RESTORE_SINGLE: "crm.customer_type.restore.single"; CRM_CUSTOMER_TYPE_RESTORE_BULK: "crm.customer_type.restore.bulk"; CRM_CUSTOMER_TYPE_DUPLICATE_SINGLE: "crm.customer_type.duplicate.single"; CRM_CUSTOMER_TYPE_DUPLICATE_BULK: "crm.customer_type.duplicate.bulk"; CRM_COMPANY_DIMENSION_READ_ALL: "crm.company_dimension.read.all"; CRM_COMPANY_DIMENSION_READ_SINGLE: "crm.company_dimension.read.single"; CRM_COMPANY_DIMENSION_READ_AUDIT: "crm.company_dimension.read.audit"; CRM_COMPANY_DIMENSION_EXPORT: "crm.company_dimension.export"; CRM_COMPANY_DIMENSION_CREATE_SINGLE: "crm.company_dimension.create.single"; CRM_COMPANY_DIMENSION_CREATE_BULK: "crm.company_dimension.create.bulk"; CRM_COMPANY_DIMENSION_UPDATE_SINGLE: "crm.company_dimension.update.single"; CRM_COMPANY_DIMENSION_UPDATE_BULK: "crm.company_dimension.update.bulk"; CRM_COMPANY_DIMENSION_DELETE_SINGLE: "crm.company_dimension.delete.single"; CRM_COMPANY_DIMENSION_DELETE_BULK: "crm.company_dimension.delete.bulk"; CRM_COMPANY_DIMENSION_RESTORE_SINGLE: "crm.company_dimension.restore.single"; CRM_COMPANY_DIMENSION_RESTORE_BULK: "crm.company_dimension.restore.bulk"; CRM_COMPANY_DIMENSION_DUPLICATE_SINGLE: "crm.company_dimension.duplicate.single"; CRM_COMPANY_DIMENSION_DUPLICATE_BULK: "crm.company_dimension.duplicate.bulk"; CRM_LEGAL_FORM_READ_ALL: "crm.legal_form.read.all"; CRM_LEGAL_FORM_READ_SINGLE: "crm.legal_form.read.single"; CRM_LEGAL_FORM_READ_AUDIT: "crm.legal_form.read.audit"; CRM_LEGAL_FORM_EXPORT: "crm.legal_form.export"; CRM_LEGAL_FORM_CREATE_SINGLE: "crm.legal_form.create.single"; CRM_LEGAL_FORM_CREATE_BULK: "crm.legal_form.create.bulk"; CRM_LEGAL_FORM_UPDATE_SINGLE: "crm.legal_form.update.single"; CRM_LEGAL_FORM_UPDATE_BULK: "crm.legal_form.update.bulk"; CRM_LEGAL_FORM_DELETE_SINGLE: "crm.legal_form.delete.single"; CRM_LEGAL_FORM_DELETE_BULK: "crm.legal_form.delete.bulk"; CRM_LEGAL_FORM_RESTORE_SINGLE: "crm.legal_form.restore.single"; CRM_LEGAL_FORM_RESTORE_BULK: "crm.legal_form.restore.bulk"; CRM_LEGAL_FORM_DUPLICATE_SINGLE: "crm.legal_form.duplicate.single"; CRM_LEGAL_FORM_DUPLICATE_BULK: "crm.legal_form.duplicate.bulk"; CRM_LOCAL_ADDRESS_TYPE_READ_ALL: "crm.local_address_type.read.all"; CRM_LOCAL_ADDRESS_TYPE_READ_SINGLE: "crm.local_address_type.read.single"; CRM_LOCAL_ADDRESS_TYPE_READ_AUDIT: "crm.local_address_type.read.audit"; CRM_LOCAL_ADDRESS_TYPE_EXPORT: "crm.local_address_type.export"; CRM_LOCAL_ADDRESS_TYPE_CREATE_SINGLE: "crm.local_address_type.create.single"; CRM_LOCAL_ADDRESS_TYPE_CREATE_BULK: "crm.local_address_type.create.bulk"; CRM_LOCAL_ADDRESS_TYPE_UPDATE_SINGLE: "crm.local_address_type.update.single"; CRM_LOCAL_ADDRESS_TYPE_UPDATE_BULK: "crm.local_address_type.update.bulk"; CRM_LOCAL_ADDRESS_TYPE_DELETE_SINGLE: "crm.local_address_type.delete.single"; CRM_LOCAL_ADDRESS_TYPE_DELETE_BULK: "crm.local_address_type.delete.bulk"; CRM_LOCAL_ADDRESS_TYPE_RESTORE_SINGLE: "crm.local_address_type.restore.single"; CRM_LOCAL_ADDRESS_TYPE_RESTORE_BULK: "crm.local_address_type.restore.bulk"; CRM_LOCAL_ADDRESS_TYPE_DUPLICATE_SINGLE: "crm.local_address_type.duplicate.single"; CRM_LOCAL_ADDRESS_TYPE_DUPLICATE_BULK: "crm.local_address_type.duplicate.bulk"; CRM_QUALIFICATION_READ_ALL: "crm.qualification.read.all"; CRM_QUALIFICATION_READ_SINGLE: "crm.qualification.read.single"; CRM_QUALIFICATION_READ_AUDIT: "crm.qualification.read.audit"; CRM_QUALIFICATION_EXPORT: "crm.qualification.export"; CRM_QUALIFICATION_CREATE_SINGLE: "crm.qualification.create.single"; CRM_QUALIFICATION_CREATE_BULK: "crm.qualification.create.bulk"; CRM_QUALIFICATION_UPDATE_SINGLE: "crm.qualification.update.single"; CRM_QUALIFICATION_UPDATE_BULK: "crm.qualification.update.bulk"; CRM_QUALIFICATION_DELETE_SINGLE: "crm.qualification.delete.single"; CRM_QUALIFICATION_DELETE_BULK: "crm.qualification.delete.bulk"; CRM_QUALIFICATION_RESTORE_SINGLE: "crm.qualification.restore.single"; CRM_QUALIFICATION_RESTORE_BULK: "crm.qualification.restore.bulk"; CRM_QUALIFICATION_DUPLICATE_SINGLE: "crm.qualification.duplicate.single"; CRM_QUALIFICATION_DUPLICATE_BULK: "crm.qualification.duplicate.bulk"; CRM_MARKETING_QUALIFICATION_READ_ALL: "crm.marketing_qualification.read.all"; CRM_MARKETING_QUALIFICATION_READ_SINGLE: "crm.marketing_qualification.read.single"; CRM_MARKETING_QUALIFICATION_READ_AUDIT: "crm.marketing_qualification.read.audit"; CRM_MARKETING_QUALIFICATION_EXPORT: "crm.marketing_qualification.export"; CRM_MARKETING_QUALIFICATION_CREATE_SINGLE: "crm.marketing_qualification.create.single"; CRM_MARKETING_QUALIFICATION_CREATE_BULK: "crm.marketing_qualification.create.bulk"; CRM_MARKETING_QUALIFICATION_UPDATE_SINGLE: "crm.marketing_qualification.update.single"; CRM_MARKETING_QUALIFICATION_UPDATE_BULK: "crm.marketing_qualification.update.bulk"; CRM_MARKETING_QUALIFICATION_DELETE_SINGLE: "crm.marketing_qualification.delete.single"; CRM_MARKETING_QUALIFICATION_DELETE_BULK: "crm.marketing_qualification.delete.bulk"; CRM_MARKETING_QUALIFICATION_RESTORE_SINGLE: "crm.marketing_qualification.restore.single"; CRM_MARKETING_QUALIFICATION_RESTORE_BULK: "crm.marketing_qualification.restore.bulk"; CRM_MARKETING_QUALIFICATION_DUPLICATE_SINGLE: "crm.marketing_qualification.duplicate.single"; CRM_MARKETING_QUALIFICATION_DUPLICATE_BULK: "crm.marketing_qualification.duplicate.bulk"; CRM_CONTACT_TYPE_READ_ALL: "crm.contact_type.read.all"; CRM_CONTACT_TYPE_READ_SINGLE: "crm.contact_type.read.single"; CRM_CONTACT_TYPE_READ_AUDIT: "crm.contact_type.read.audit"; CRM_CONTACT_TYPE_EXPORT: "crm.contact_type.export"; CRM_CONTACT_TYPE_CREATE_SINGLE: "crm.contact_type.create.single"; CRM_CONTACT_TYPE_CREATE_BULK: "crm.contact_type.create.bulk"; CRM_CONTACT_TYPE_UPDATE_SINGLE: "crm.contact_type.update.single"; CRM_CONTACT_TYPE_UPDATE_BULK: "crm.contact_type.update.bulk"; CRM_CONTACT_TYPE_DELETE_SINGLE: "crm.contact_type.delete.single"; CRM_CONTACT_TYPE_DELETE_BULK: "crm.contact_type.delete.bulk"; CRM_CONTACT_TYPE_RESTORE_SINGLE: "crm.contact_type.restore.single"; CRM_CONTACT_TYPE_RESTORE_BULK: "crm.contact_type.restore.bulk"; CRM_CONTACT_TYPE_DUPLICATE_SINGLE: "crm.contact_type.duplicate.single"; CRM_CONTACT_TYPE_DUPLICATE_BULK: "crm.contact_type.duplicate.bulk"; CRM_ACCOUNT_KIND_READ_ALL: "crm.account_kind.read.all"; CRM_ACCOUNT_KIND_READ_SINGLE: "crm.account_kind.read.single"; CRM_ACCOUNT_KIND_READ_AUDIT: "crm.account_kind.read.audit"; CRM_ACCOUNT_KIND_EXPORT: "crm.account_kind.export"; CRM_ACCOUNT_KIND_CREATE_SINGLE: "crm.account_kind.create.single"; CRM_ACCOUNT_KIND_CREATE_BULK: "crm.account_kind.create.bulk"; CRM_ACCOUNT_KIND_UPDATE_SINGLE: "crm.account_kind.update.single"; CRM_ACCOUNT_KIND_UPDATE_BULK: "crm.account_kind.update.bulk"; CRM_ACCOUNT_KIND_DELETE_SINGLE: "crm.account_kind.delete.single"; CRM_ACCOUNT_KIND_DELETE_BULK: "crm.account_kind.delete.bulk"; CRM_ACCOUNT_KIND_RESTORE_SINGLE: "crm.account_kind.restore.single"; CRM_ACCOUNT_KIND_RESTORE_BULK: "crm.account_kind.restore.bulk"; CRM_ACCOUNT_KIND_DUPLICATE_SINGLE: "crm.account_kind.duplicate.single"; CRM_ACCOUNT_KIND_DUPLICATE_BULK: "crm.account_kind.duplicate.bulk"; CRM_CUSTOMER_LINK_TYPE_READ_ALL: "crm.customer_link_type.read.all"; CRM_CUSTOMER_LINK_TYPE_READ_SINGLE: "crm.customer_link_type.read.single"; CRM_CUSTOMER_LINK_TYPE_READ_AUDIT: "crm.customer_link_type.read.audit"; CRM_CUSTOMER_LINK_TYPE_EXPORT: "crm.customer_link_type.export"; CRM_CUSTOMER_LINK_TYPE_CREATE_SINGLE: "crm.customer_link_type.create.single"; CRM_CUSTOMER_LINK_TYPE_CREATE_BULK: "crm.customer_link_type.create.bulk"; CRM_CUSTOMER_LINK_TYPE_UPDATE_SINGLE: "crm.customer_link_type.update.single"; CRM_CUSTOMER_LINK_TYPE_UPDATE_BULK: "crm.customer_link_type.update.bulk"; CRM_CUSTOMER_LINK_TYPE_DELETE_SINGLE: "crm.customer_link_type.delete.single"; CRM_CUSTOMER_LINK_TYPE_DELETE_BULK: "crm.customer_link_type.delete.bulk"; CRM_CUSTOMER_LINK_TYPE_RESTORE_SINGLE: "crm.customer_link_type.restore.single"; CRM_CUSTOMER_LINK_TYPE_RESTORE_BULK: "crm.customer_link_type.restore.bulk"; CRM_CUSTOMER_LINK_TYPE_DUPLICATE_SINGLE: "crm.customer_link_type.duplicate.single"; CRM_CUSTOMER_LINK_TYPE_DUPLICATE_BULK: "crm.customer_link_type.duplicate.bulk"; CRM_CONSENT_TYPE_READ_ALL: "crm.consent_type.read.all"; CRM_CONSENT_TYPE_READ_SINGLE: "crm.consent_type.read.single"; CRM_CONSENT_TYPE_READ_AUDIT: "crm.consent_type.read.audit"; CRM_CONSENT_TYPE_EXPORT: "crm.consent_type.export"; CRM_CONSENT_TYPE_CREATE_SINGLE: "crm.consent_type.create.single"; CRM_CONSENT_TYPE_CREATE_BULK: "crm.consent_type.create.bulk"; CRM_CONSENT_TYPE_UPDATE_SINGLE: "crm.consent_type.update.single"; CRM_CONSENT_TYPE_UPDATE_BULK: "crm.consent_type.update.bulk"; CRM_CONSENT_TYPE_DELETE_SINGLE: "crm.consent_type.delete.single"; CRM_CONSENT_TYPE_DELETE_BULK: "crm.consent_type.delete.bulk"; CRM_CONSENT_TYPE_RESTORE_SINGLE: "crm.consent_type.restore.single"; CRM_CONSENT_TYPE_RESTORE_BULK: "crm.consent_type.restore.bulk"; CRM_CONSENT_TYPE_DUPLICATE_SINGLE: "crm.consent_type.duplicate.single"; CRM_CONSENT_TYPE_DUPLICATE_BULK: "crm.consent_type.duplicate.bulk"; CRM_LOCAL_ADDRESS_READ_ALL: "crm.local_address.read.all"; CRM_LOCAL_ADDRESS_READ_SINGLE: "crm.local_address.read.single"; CRM_LOCAL_ADDRESS_READ_AUDIT: "crm.local_address.read.audit"; CRM_LOCAL_ADDRESS_EXPORT: "crm.local_address.export"; CRM_LOCAL_ADDRESS_CREATE_SINGLE: "crm.local_address.create.single"; CRM_LOCAL_ADDRESS_CREATE_BULK: "crm.local_address.create.bulk"; CRM_LOCAL_ADDRESS_UPDATE_SINGLE: "crm.local_address.update.single"; CRM_LOCAL_ADDRESS_UPDATE_BULK: "crm.local_address.update.bulk"; CRM_LOCAL_ADDRESS_DELETE_SINGLE: "crm.local_address.delete.single"; CRM_LOCAL_ADDRESS_DELETE_BULK: "crm.local_address.delete.bulk"; CRM_LOCAL_ADDRESS_RESTORE_SINGLE: "crm.local_address.restore.single"; CRM_LOCAL_ADDRESS_RESTORE_BULK: "crm.local_address.restore.bulk"; CRM_LOCAL_ADDRESS_DUPLICATE_SINGLE: "crm.local_address.duplicate.single"; CRM_LOCAL_ADDRESS_DUPLICATE_BULK: "crm.local_address.duplicate.bulk"; CRM_CUSTOMER_ACCOUNT_READ_ALL: "crm.customer_account.read.all"; CRM_CUSTOMER_ACCOUNT_READ_SINGLE: "crm.customer_account.read.single"; CRM_CUSTOMER_ACCOUNT_READ_AUDIT: "crm.customer_account.read.audit"; CRM_CUSTOMER_ACCOUNT_EXPORT: "crm.customer_account.export"; CRM_CUSTOMER_ACCOUNT_CREATE_SINGLE: "crm.customer_account.create.single"; CRM_CUSTOMER_ACCOUNT_CREATE_BULK: "crm.customer_account.create.bulk"; CRM_CUSTOMER_ACCOUNT_UPDATE_SINGLE: "crm.customer_account.update.single"; CRM_CUSTOMER_ACCOUNT_UPDATE_BULK: "crm.customer_account.update.bulk"; CRM_CUSTOMER_ACCOUNT_DELETE_SINGLE: "crm.customer_account.delete.single"; CRM_CUSTOMER_ACCOUNT_DELETE_BULK: "crm.customer_account.delete.bulk"; CRM_CUSTOMER_ACCOUNT_RESTORE_SINGLE: "crm.customer_account.restore.single"; CRM_CUSTOMER_ACCOUNT_RESTORE_BULK: "crm.customer_account.restore.bulk"; CRM_CUSTOMER_ACCOUNT_DUPLICATE_SINGLE: "crm.customer_account.duplicate.single"; CRM_CUSTOMER_ACCOUNT_DUPLICATE_BULK: "crm.customer_account.duplicate.bulk"; CRM_CUSTOMER_CONTACT_READ_ALL: "crm.customer_contact.read.all"; CRM_CUSTOMER_CONTACT_READ_SINGLE: "crm.customer_contact.read.single"; CRM_CUSTOMER_CONTACT_READ_AUDIT: "crm.customer_contact.read.audit"; CRM_CUSTOMER_CONTACT_EXPORT: "crm.customer_contact.export"; CRM_CUSTOMER_CONTACT_CREATE_SINGLE: "crm.customer_contact.create.single"; CRM_CUSTOMER_CONTACT_CREATE_BULK: "crm.customer_contact.create.bulk"; CRM_CUSTOMER_CONTACT_UPDATE_SINGLE: "crm.customer_contact.update.single"; CRM_CUSTOMER_CONTACT_UPDATE_BULK: "crm.customer_contact.update.bulk"; CRM_CUSTOMER_CONTACT_DELETE_SINGLE: "crm.customer_contact.delete.single"; CRM_CUSTOMER_CONTACT_DELETE_BULK: "crm.customer_contact.delete.bulk"; CRM_CUSTOMER_CONTACT_RESTORE_SINGLE: "crm.customer_contact.restore.single"; CRM_CUSTOMER_CONTACT_RESTORE_BULK: "crm.customer_contact.restore.bulk"; CRM_CUSTOMER_CONTACT_DUPLICATE_SINGLE: "crm.customer_contact.duplicate.single"; CRM_CUSTOMER_CONTACT_DUPLICATE_BULK: "crm.customer_contact.duplicate.bulk"; CRM_CUSTOMER_CONSENT_READ_ALL: "crm.customer_consent.read.all"; CRM_CUSTOMER_CONSENT_READ_SINGLE: "crm.customer_consent.read.single"; CRM_CUSTOMER_CONSENT_READ_AUDIT: "crm.customer_consent.read.audit"; CRM_CUSTOMER_CONSENT_EXPORT: "crm.customer_consent.export"; CRM_CUSTOMER_CONSENT_CREATE_SINGLE: "crm.customer_consent.create.single"; CRM_CUSTOMER_CONSENT_CREATE_BULK: "crm.customer_consent.create.bulk"; CRM_CUSTOMER_CONSENT_UPDATE_SINGLE: "crm.customer_consent.update.single"; CRM_CUSTOMER_CONSENT_UPDATE_BULK: "crm.customer_consent.update.bulk"; CRM_CUSTOMER_CONSENT_DELETE_SINGLE: "crm.customer_consent.delete.single"; CRM_CUSTOMER_CONSENT_DELETE_BULK: "crm.customer_consent.delete.bulk"; CRM_CUSTOMER_CONSENT_RESTORE_SINGLE: "crm.customer_consent.restore.single"; CRM_CUSTOMER_CONSENT_RESTORE_BULK: "crm.customer_consent.restore.bulk"; CRM_CUSTOMER_CONSENT_DUPLICATE_SINGLE: "crm.customer_consent.duplicate.single"; CRM_CUSTOMER_CONSENT_DUPLICATE_BULK: "crm.customer_consent.duplicate.bulk"; CRM_CUSTOMER_LINK_READ_ALL: "crm.customer_link.read.all"; CRM_CUSTOMER_LINK_READ_SINGLE: "crm.customer_link.read.single"; CRM_CUSTOMER_LINK_READ_AUDIT: "crm.customer_link.read.audit"; CRM_CUSTOMER_LINK_EXPORT: "crm.customer_link.export"; CRM_CUSTOMER_LINK_CREATE_SINGLE: "crm.customer_link.create.single"; CRM_CUSTOMER_LINK_CREATE_BULK: "crm.customer_link.create.bulk"; CRM_CUSTOMER_LINK_UPDATE_SINGLE: "crm.customer_link.update.single"; CRM_CUSTOMER_LINK_UPDATE_BULK: "crm.customer_link.update.bulk"; CRM_CUSTOMER_LINK_DELETE_SINGLE: "crm.customer_link.delete.single"; CRM_CUSTOMER_LINK_DELETE_BULK: "crm.customer_link.delete.bulk"; CRM_CUSTOMER_LINK_RESTORE_SINGLE: "crm.customer_link.restore.single"; CRM_CUSTOMER_LINK_RESTORE_BULK: "crm.customer_link.restore.bulk"; CRM_CUSTOMER_LINK_DUPLICATE_SINGLE: "crm.customer_link.duplicate.single"; CRM_CUSTOMER_LINK_DUPLICATE_BULK: "crm.customer_link.duplicate.bulk"; ORGANIZATION_READ_ALL: "organization.read.all"; ORGANIZATION_READ_SINGLE: "organization.read.single"; ORGANIZATION_READ_AUDIT: "organization.read.audit"; ORGANIZATION_EXPORT: "organization.export"; ORGANIZATION_CREATE_SINGLE: "organization.create.single"; ORGANIZATION_CREATE_BULK: "organization.create.bulk"; ORGANIZATION_UPDATE_SINGLE: "organization.update.single"; ORGANIZATION_UPDATE_BULK: "organization.update.bulk"; ORGANIZATION_DELETE_SINGLE: "organization.delete.single"; ORGANIZATION_DELETE_BULK: "organization.delete.bulk"; ORGANIZATION_RESTORE_SINGLE: "organization.restore.single"; ORGANIZATION_RESTORE_BULK: "organization.restore.bulk"; ORGANIZATION_DUPLICATE_SINGLE: "organization.duplicate.single"; ORGANIZATION_DUPLICATE_BULK: "organization.duplicate.bulk"; ROLE_MAPPING_READ_ALL: "role_mapping.read.all"; ROLE_MAPPING_READ_SINGLE: "role_mapping.read.single"; ROLE_MAPPING_READ_AUDIT: "role_mapping.read.audit"; ROLE_MAPPING_EXPORT: "role_mapping.export"; ROLE_MAPPING_CREATE_SINGLE: "role_mapping.create.single"; ROLE_MAPPING_CREATE_BULK: "role_mapping.create.bulk"; ROLE_MAPPING_UPDATE_SINGLE: "role_mapping.update.single"; ROLE_MAPPING_UPDATE_BULK: "role_mapping.update.bulk"; ROLE_MAPPING_DELETE_SINGLE: "role_mapping.delete.single"; ROLE_MAPPING_DELETE_BULK: "role_mapping.delete.bulk"; ROLE_MAPPING_RESTORE_SINGLE: "role_mapping.restore.single"; ROLE_MAPPING_RESTORE_BULK: "role_mapping.restore.bulk"; ROLE_MAPPING_DUPLICATE_SINGLE: "role_mapping.duplicate.single"; ROLE_MAPPING_DUPLICATE_BULK: "role_mapping.duplicate.bulk"; TRANSLATION_READ_ALL: "translation.read.all"; TRANSLATION_READ_SINGLE: "translation.read.single"; TRANSLATION_READ_AUDIT: "translation.read.audit"; TRANSLATION_EXPORT: "translation.export"; TRANSLATION_CREATE_SINGLE: "translation.create.single"; TRANSLATION_CREATE_BULK: "translation.create.bulk"; TRANSLATION_UPDATE_SINGLE: "translation.update.single"; TRANSLATION_UPDATE_BULK: "translation.update.bulk"; TRANSLATION_DELETE_SINGLE: "translation.delete.single"; TRANSLATION_DELETE_BULK: "translation.delete.bulk"; TRANSLATION_RESTORE_SINGLE: "translation.restore.single"; TRANSLATION_RESTORE_BULK: "translation.restore.bulk"; TRANSLATION_DUPLICATE_SINGLE: "translation.duplicate.single"; TRANSLATION_DUPLICATE_BULK: "translation.duplicate.bulk"; USER_PROFILE_READ_ALL: "user_profile.read.all"; USER_PROFILE_READ_SINGLE: "user_profile.read.single"; USER_PROFILE_READ_AUDIT: "user_profile.read.audit"; USER_PROFILE_EXPORT: "user_profile.export"; USER_PROFILE_CREATE_SINGLE: "user_profile.create.single"; USER_PROFILE_CREATE_BULK: "user_profile.create.bulk"; USER_PROFILE_UPDATE_SINGLE: "user_profile.update.single"; USER_PROFILE_UPDATE_BULK: "user_profile.update.bulk"; USER_PROFILE_DELETE_SINGLE: "user_profile.delete.single"; USER_PROFILE_DELETE_BULK: "user_profile.delete.bulk"; USER_PROFILE_RESTORE_SINGLE: "user_profile.restore.single"; USER_PROFILE_RESTORE_BULK: "user_profile.restore.bulk"; USER_PROFILE_DUPLICATE_SINGLE: "user_profile.duplicate.single"; USER_PROFILE_DUPLICATE_BULK: "user_profile.duplicate.bulk"; GALAHAD_INITIALIZE: "galahad.initialize"; GALAHAD_ROTATE: "galahad.rotate"; HERALD_PROVIDER_READ_ALL: "herald.provider.read.all"; HERALD_PROVIDER_READ_SINGLE: "herald.provider.read.single"; HERALD_PROVIDER_READ_AUDIT: "herald.provider.read.audit"; HERALD_PROVIDER_EXPORT: "herald.provider.export"; HERALD_PROVIDER_CREATE_SINGLE: "herald.provider.create.single"; HERALD_PROVIDER_CREATE_BULK: "herald.provider.create.bulk"; HERALD_PROVIDER_UPDATE_SINGLE: "herald.provider.update.single"; HERALD_PROVIDER_UPDATE_BULK: "herald.provider.update.bulk"; HERALD_PROVIDER_DELETE_SINGLE: "herald.provider.delete.single"; HERALD_PROVIDER_DELETE_BULK: "herald.provider.delete.bulk"; HERALD_PROVIDER_RESTORE_SINGLE: "herald.provider.restore.single"; HERALD_PROVIDER_RESTORE_BULK: "herald.provider.restore.bulk"; HERALD_PROVIDER_DUPLICATE_SINGLE: "herald.provider.duplicate.single"; HERALD_PROVIDER_DUPLICATE_BULK: "herald.provider.duplicate.bulk"; HERALD_EMAIL_TEMPLATE_READ_ALL: "herald.email_template.read.all"; HERALD_EMAIL_TEMPLATE_READ_SINGLE: "herald.email_template.read.single"; HERALD_EMAIL_TEMPLATE_READ_AUDIT: "herald.email_template.read.audit"; HERALD_EMAIL_TEMPLATE_EXPORT: "herald.email_template.export"; HERALD_EMAIL_TEMPLATE_CREATE_SINGLE: "herald.email_template.create.single"; HERALD_EMAIL_TEMPLATE_CREATE_BULK: "herald.email_template.create.bulk"; HERALD_EMAIL_TEMPLATE_UPDATE_SINGLE: "herald.email_template.update.single"; HERALD_EMAIL_TEMPLATE_UPDATE_BULK: "herald.email_template.update.bulk"; HERALD_EMAIL_TEMPLATE_DELETE_SINGLE: "herald.email_template.delete.single"; HERALD_EMAIL_TEMPLATE_DELETE_BULK: "herald.email_template.delete.bulk"; HERALD_EMAIL_TEMPLATE_RESTORE_SINGLE: "herald.email_template.restore.single"; HERALD_EMAIL_TEMPLATE_RESTORE_BULK: "herald.email_template.restore.bulk"; HERALD_EMAIL_TEMPLATE_DUPLICATE_SINGLE: "herald.email_template.duplicate.single"; HERALD_EMAIL_TEMPLATE_DUPLICATE_BULK: "herald.email_template.duplicate.bulk"; HERALD_NOTIFICATION_RULE_READ_ALL: "herald.notification_rule.read.all"; HERALD_NOTIFICATION_RULE_READ_SINGLE: "herald.notification_rule.read.single"; HERALD_NOTIFICATION_RULE_READ_AUDIT: "herald.notification_rule.read.audit"; HERALD_NOTIFICATION_RULE_EXPORT: "herald.notification_rule.export"; HERALD_NOTIFICATION_RULE_CREATE_SINGLE: "herald.notification_rule.create.single"; HERALD_NOTIFICATION_RULE_CREATE_BULK: "herald.notification_rule.create.bulk"; HERALD_NOTIFICATION_RULE_UPDATE_SINGLE: "herald.notification_rule.update.single"; HERALD_NOTIFICATION_RULE_UPDATE_BULK: "herald.notification_rule.update.bulk"; HERALD_NOTIFICATION_RULE_DELETE_SINGLE: "herald.notification_rule.delete.single"; HERALD_NOTIFICATION_RULE_DELETE_BULK: "herald.notification_rule.delete.bulk"; HERALD_NOTIFICATION_RULE_RESTORE_SINGLE: "herald.notification_rule.restore.single"; HERALD_NOTIFICATION_RULE_RESTORE_BULK: "herald.notification_rule.restore.bulk"; HERALD_NOTIFICATION_RULE_DUPLICATE_SINGLE: "herald.notification_rule.duplicate.single"; HERALD_NOTIFICATION_RULE_DUPLICATE_BULK: "herald.notification_rule.duplicate.bulk"; HERALD_SEND_EMAIL: "herald.send.email"; HERALD_LOG_CREATE_SINGLE: "herald.log.create.single"; NIMUE_AI_CONVERSATION_READ_ALL: "nimue.ai_conversation.read.all"; NIMUE_AI_CONVERSATION_READ_SINGLE: "nimue.ai_conversation.read.single"; NIMUE_AI_CONVERSATION_READ_AUDIT: "nimue.ai_conversation.read.audit"; NIMUE_AI_CONVERSATION_READ_OWN: "nimue.ai_conversation.read.own"; NIMUE_AI_CONVERSATION_CREATE_SINGLE: "nimue.ai_conversation.create.single"; NIMUE_AI_CONVERSATION_UPDATE_SINGLE: "nimue.ai_conversation.update.single"; NIMUE_AI_CONVERSATION_UPDATE_OWN: "nimue.ai_conversation.update.own"; NIMUE_AI_CONVERSATION_DELETE_SINGLE: "nimue.ai_conversation.delete.single"; NIMUE_AI_CONVERSATION_DELETE_OWN: "nimue.ai_conversation.delete.own"; NIMUE_AI_MESSAGE_READ_ALL: "nimue.ai_message.read.all"; NIMUE_AI_MESSAGE_READ_SINGLE: "nimue.ai_message.read.single"; NIMUE_AI_MESSAGE_READ_OWN: "nimue.ai_message.read.own"; NIMUE_AI_MESSAGE_CREATE_SINGLE: "nimue.ai_message.create.single"; AVALON_UPLOAD: "avalon.upload"; AVALON_DOWNLOAD: "avalon.download"; AVALON_PUBLISH_ASSET: "avalon.publish_asset"; AVALON_WITHDRAW_ASSET: "avalon.withdraw_asset"; AVALON_SHARE: "avalon.share"; AVALON_RETRY_SCAN: "avalon.retry_scan"; AVALON_BYPASS_GOVERNANCE: "avalon.bypass_governance"; AVALON_PURGE_QUARANTINE: "avalon.purge_quarantine"; AVALON_NAMESPACE_READ_ALL: "avalon.namespace.read.all"; AVALON_NAMESPACE_READ_SINGLE: "avalon.namespace.read.single"; AVALON_NAMESPACE_READ_AUDIT: "avalon.namespace.read.audit"; AVALON_NAMESPACE_EXPORT: "avalon.namespace.export"; AVALON_NAMESPACE_CREATE_SINGLE: "avalon.namespace.create.single"; AVALON_NAMESPACE_CREATE_BULK: "avalon.namespace.create.bulk"; AVALON_NAMESPACE_UPDATE_SINGLE: "avalon.namespace.update.single"; AVALON_NAMESPACE_UPDATE_BULK: "avalon.namespace.update.bulk"; AVALON_NAMESPACE_DELETE_SINGLE: "avalon.namespace.delete.single"; AVALON_NAMESPACE_DELETE_BULK: "avalon.namespace.delete.bulk"; AVALON_NAMESPACE_RESTORE_SINGLE: "avalon.namespace.restore.single"; AVALON_NAMESPACE_RESTORE_BULK: "avalon.namespace.restore.bulk"; AVALON_NAMESPACE_DUPLICATE_SINGLE: "avalon.namespace.duplicate.single"; AVALON_NAMESPACE_DUPLICATE_BULK: "avalon.namespace.duplicate.bulk"; AVALON_OBJECT_READ_ALL: "avalon.object.read.all"; AVALON_OBJECT_READ_SINGLE: "avalon.object.read.single"; AVALON_OBJECT_READ_AUDIT: "avalon.object.read.audit"; AVALON_OBJECT_EXPORT: "avalon.object.export"; AVALON_OBJECT_CREATE_SINGLE: "avalon.object.create.single"; AVALON_OBJECT_CREATE_BULK: "avalon.object.create.bulk"; AVALON_OBJECT_UPDATE_SINGLE: "avalon.object.update.single"; AVALON_OBJECT_UPDATE_BULK: "avalon.object.update.bulk"; AVALON_OBJECT_DELETE_SINGLE: "avalon.object.delete.single"; AVALON_OBJECT_DELETE_BULK: "avalon.object.delete.bulk"; AVALON_OBJECT_RESTORE_SINGLE: "avalon.object.restore.single"; AVALON_OBJECT_RESTORE_BULK: "avalon.object.restore.bulk"; AVALON_OBJECT_DUPLICATE_SINGLE: "avalon.object.duplicate.single"; AVALON_OBJECT_DUPLICATE_BULK: "avalon.object.duplicate.bulk"; AVALON_OBJECT_VERSION_READ_ALL: "avalon.object_version.read.all"; AVALON_OBJECT_VERSION_READ_SINGLE: "avalon.object_version.read.single"; AVALON_OBJECT_VERSION_READ_AUDIT: "avalon.object_version.read.audit"; AVALON_OBJECT_VERSION_EXPORT: "avalon.object_version.export"; AVALON_OBJECT_VERSION_CREATE_SINGLE: "avalon.object_version.create.single"; AVALON_OBJECT_VERSION_CREATE_BULK: "avalon.object_version.create.bulk"; AVALON_OBJECT_VERSION_UPDATE_SINGLE: "avalon.object_version.update.single"; AVALON_OBJECT_VERSION_UPDATE_BULK: "avalon.object_version.update.bulk"; AVALON_OBJECT_VERSION_DELETE_SINGLE: "avalon.object_version.delete.single"; AVALON_OBJECT_VERSION_DELETE_BULK: "avalon.object_version.delete.bulk"; AVALON_OBJECT_VERSION_RESTORE_SINGLE: "avalon.object_version.restore.single"; AVALON_OBJECT_VERSION_RESTORE_BULK: "avalon.object_version.restore.bulk"; AVALON_OBJECT_VERSION_DUPLICATE_SINGLE: "avalon.object_version.duplicate.single"; AVALON_OBJECT_VERSION_DUPLICATE_BULK: "avalon.object_version.duplicate.bulk"; AVALON_OBJECT_GRANT_READ_ALL: "avalon.object_grant.read.all"; AVALON_OBJECT_GRANT_READ_SINGLE: "avalon.object_grant.read.single"; AVALON_OBJECT_GRANT_READ_AUDIT: "avalon.object_grant.read.audit"; AVALON_OBJECT_GRANT_EXPORT: "avalon.object_grant.export"; AVALON_OBJECT_GRANT_CREATE_SINGLE: "avalon.object_grant.create.single"; AVALON_OBJECT_GRANT_CREATE_BULK: "avalon.object_grant.create.bulk"; AVALON_OBJECT_GRANT_UPDATE_SINGLE: "avalon.object_grant.update.single"; AVALON_OBJECT_GRANT_UPDATE_BULK: "avalon.object_grant.update.bulk"; AVALON_OBJECT_GRANT_DELETE_SINGLE: "avalon.object_grant.delete.single"; AVALON_OBJECT_GRANT_DELETE_BULK: "avalon.object_grant.delete.bulk"; AVALON_OBJECT_GRANT_RESTORE_SINGLE: "avalon.object_grant.restore.single"; AVALON_OBJECT_GRANT_RESTORE_BULK: "avalon.object_grant.restore.bulk"; AVALON_OBJECT_GRANT_DUPLICATE_SINGLE: "avalon.object_grant.duplicate.single"; AVALON_OBJECT_GRANT_DUPLICATE_BULK: "avalon.object_grant.duplicate.bulk"; AVALON_ACCESS_TICKET_READ_ALL: "avalon.access_ticket.read.all"; AVALON_ACCESS_TICKET_READ_SINGLE: "avalon.access_ticket.read.single"; AVALON_ACCESS_TICKET_READ_AUDIT: "avalon.access_ticket.read.audit"; AVALON_ACCESS_TICKET_EXPORT: "avalon.access_ticket.export"; AVALON_ACCESS_TICKET_CREATE_SINGLE: "avalon.access_ticket.create.single"; AVALON_ACCESS_TICKET_CREATE_BULK: "avalon.access_ticket.create.bulk"; AVALON_ACCESS_TICKET_UPDATE_SINGLE: "avalon.access_ticket.update.single"; AVALON_ACCESS_TICKET_UPDATE_BULK: "avalon.access_ticket.update.bulk"; AVALON_ACCESS_TICKET_DELETE_SINGLE: "avalon.access_ticket.delete.single"; AVALON_ACCESS_TICKET_DELETE_BULK: "avalon.access_ticket.delete.bulk"; AVALON_ACCESS_TICKET_RESTORE_SINGLE: "avalon.access_ticket.restore.single"; AVALON_ACCESS_TICKET_RESTORE_BULK: "avalon.access_ticket.restore.bulk"; AVALON_ACCESS_TICKET_DUPLICATE_SINGLE: "avalon.access_ticket.duplicate.single"; AVALON_ACCESS_TICKET_DUPLICATE_BULK: "avalon.access_ticket.duplicate.bulk"; AVALON_SCAN_EVENT_READ_ALL: "avalon.scan_event.read.all"; AVALON_SCAN_EVENT_READ_SINGLE: "avalon.scan_event.read.single"; AVALON_SCAN_EVENT_READ_AUDIT: "avalon.scan_event.read.audit"; AVALON_SCAN_EVENT_EXPORT: "avalon.scan_event.export"; AVALON_SCAN_EVENT_CREATE_SINGLE: "avalon.scan_event.create.single"; AVALON_SCAN_EVENT_CREATE_BULK: "avalon.scan_event.create.bulk"; AVALON_SCAN_EVENT_UPDATE_SINGLE: "avalon.scan_event.update.single"; AVALON_SCAN_EVENT_UPDATE_BULK: "avalon.scan_event.update.bulk"; AVALON_SCAN_EVENT_DELETE_SINGLE: "avalon.scan_event.delete.single"; AVALON_SCAN_EVENT_DELETE_BULK: "avalon.scan_event.delete.bulk"; AVALON_SCAN_EVENT_RESTORE_SINGLE: "avalon.scan_event.restore.single"; AVALON_SCAN_EVENT_RESTORE_BULK: "avalon.scan_event.restore.bulk"; AVALON_SCAN_EVENT_DUPLICATE_SINGLE: "avalon.scan_event.duplicate.single"; AVALON_SCAN_EVENT_DUPLICATE_BULK: "avalon.scan_event.duplicate.bulk"; AVALON_QUARANTINE_CASE_READ_ALL: "avalon.quarantine_case.read.all"; AVALON_QUARANTINE_CASE_READ_SINGLE: "avalon.quarantine_case.read.single"; AVALON_QUARANTINE_CASE_READ_AUDIT: "avalon.quarantine_case.read.audit"; AVALON_QUARANTINE_CASE_EXPORT: "avalon.quarantine_case.export"; AVALON_QUARANTINE_CASE_CREATE_SINGLE: "avalon.quarantine_case.create.single"; AVALON_QUARANTINE_CASE_CREATE_BULK: "avalon.quarantine_case.create.bulk"; AVALON_QUARANTINE_CASE_UPDATE_SINGLE: "avalon.quarantine_case.update.single"; AVALON_QUARANTINE_CASE_UPDATE_BULK: "avalon.quarantine_case.update.bulk"; AVALON_QUARANTINE_CASE_DELETE_SINGLE: "avalon.quarantine_case.delete.single"; AVALON_QUARANTINE_CASE_DELETE_BULK: "avalon.quarantine_case.delete.bulk"; AVALON_QUARANTINE_CASE_RESTORE_SINGLE: "avalon.quarantine_case.restore.single"; AVALON_QUARANTINE_CASE_RESTORE_BULK: "avalon.quarantine_case.restore.bulk"; AVALON_QUARANTINE_CASE_DUPLICATE_SINGLE: "avalon.quarantine_case.duplicate.single"; AVALON_QUARANTINE_CASE_DUPLICATE_BULK: "avalon.quarantine_case.duplicate.bulk"; AVALON_PUBLIC_ASSET_READ_ALL: "avalon.public_asset.read.all"; AVALON_PUBLIC_ASSET_READ_SINGLE: "avalon.public_asset.read.single"; AVALON_PUBLIC_ASSET_READ_AUDIT: "avalon.public_asset.read.audit"; AVALON_PUBLIC_ASSET_EXPORT: "avalon.public_asset.export"; AVALON_PUBLIC_ASSET_CREATE_SINGLE: "avalon.public_asset.create.single"; AVALON_PUBLIC_ASSET_CREATE_BULK: "avalon.public_asset.create.bulk"; AVALON_PUBLIC_ASSET_UPDATE_SINGLE: "avalon.public_asset.update.single"; AVALON_PUBLIC_ASSET_UPDATE_BULK: "avalon.public_asset.update.bulk"; AVALON_PUBLIC_ASSET_DELETE_SINGLE: "avalon.public_asset.delete.single"; AVALON_PUBLIC_ASSET_DELETE_BULK: "avalon.public_asset.delete.bulk"; AVALON_PUBLIC_ASSET_RESTORE_SINGLE: "avalon.public_asset.restore.single"; AVALON_PUBLIC_ASSET_RESTORE_BULK: "avalon.public_asset.restore.bulk"; AVALON_PUBLIC_ASSET_DUPLICATE_SINGLE: "avalon.public_asset.duplicate.single"; AVALON_PUBLIC_ASSET_DUPLICATE_BULK: "avalon.public_asset.duplicate.bulk"; AVALON_NOTIFICATION_RULE_READ_ALL: "avalon.notification_rule.read.all"; AVALON_NOTIFICATION_RULE_READ_SINGLE: "avalon.notification_rule.read.single"; AVALON_NOTIFICATION_RULE_READ_AUDIT: "avalon.notification_rule.read.audit"; AVALON_NOTIFICATION_RULE_EXPORT: "avalon.notification_rule.export"; AVALON_NOTIFICATION_RULE_CREATE_SINGLE: "avalon.notification_rule.create.single"; AVALON_NOTIFICATION_RULE_CREATE_BULK: "avalon.notification_rule.create.bulk"; AVALON_NOTIFICATION_RULE_UPDATE_SINGLE: "avalon.notification_rule.update.single"; AVALON_NOTIFICATION_RULE_UPDATE_BULK: "avalon.notification_rule.update.bulk"; AVALON_NOTIFICATION_RULE_DELETE_SINGLE: "avalon.notification_rule.delete.single"; AVALON_NOTIFICATION_RULE_DELETE_BULK: "avalon.notification_rule.delete.bulk"; AVALON_NOTIFICATION_RULE_RESTORE_SINGLE: "avalon.notification_rule.restore.single"; AVALON_NOTIFICATION_RULE_RESTORE_BULK: "avalon.notification_rule.restore.bulk"; AVALON_NOTIFICATION_RULE_DUPLICATE_SINGLE: "avalon.notification_rule.duplicate.single"; AVALON_NOTIFICATION_RULE_DUPLICATE_BULK: "avalon.notification_rule.duplicate.bulk"; AVALON_S3_CREDENTIAL_READ_ALL: "avalon.s3_credential.read.all"; AVALON_S3_CREDENTIAL_READ_SINGLE: "avalon.s3_credential.read.single"; AVALON_S3_CREDENTIAL_READ_AUDIT: "avalon.s3_credential.read.audit"; AVALON_S3_CREDENTIAL_EXPORT: "avalon.s3_credential.export"; AVALON_S3_CREDENTIAL_CREATE_SINGLE: "avalon.s3_credential.create.single"; AVALON_S3_CREDENTIAL_CREATE_BULK: "avalon.s3_credential.create.bulk"; AVALON_S3_CREDENTIAL_UPDATE_SINGLE: "avalon.s3_credential.update.single"; AVALON_S3_CREDENTIAL_UPDATE_BULK: "avalon.s3_credential.update.bulk"; AVALON_S3_CREDENTIAL_DELETE_SINGLE: "avalon.s3_credential.delete.single"; AVALON_S3_CREDENTIAL_DELETE_BULK: "avalon.s3_credential.delete.bulk"; AVALON_S3_CREDENTIAL_RESTORE_SINGLE: "avalon.s3_credential.restore.single"; AVALON_S3_CREDENTIAL_RESTORE_BULK: "avalon.s3_credential.restore.bulk"; AVALON_S3_CREDENTIAL_DUPLICATE_SINGLE: "avalon.s3_credential.duplicate.single"; AVALON_S3_CREDENTIAL_DUPLICATE_BULK: "avalon.s3_credential.duplicate.bulk"; AVALON_MULTIPART_UPLOAD_READ_ALL: "avalon.multipart_upload.read.all"; AVALON_MULTIPART_UPLOAD_READ_SINGLE: "avalon.multipart_upload.read.single"; AVALON_MULTIPART_UPLOAD_READ_AUDIT: "avalon.multipart_upload.read.audit"; AVALON_MULTIPART_UPLOAD_EXPORT: "avalon.multipart_upload.export"; AVALON_MULTIPART_UPLOAD_CREATE_SINGLE: "avalon.multipart_upload.create.single"; AVALON_MULTIPART_UPLOAD_CREATE_BULK: "avalon.multipart_upload.create.bulk"; AVALON_MULTIPART_UPLOAD_UPDATE_SINGLE: "avalon.multipart_upload.update.single"; AVALON_MULTIPART_UPLOAD_UPDATE_BULK: "avalon.multipart_upload.update.bulk"; AVALON_MULTIPART_UPLOAD_DELETE_SINGLE: "avalon.multipart_upload.delete.single"; AVALON_MULTIPART_UPLOAD_DELETE_BULK: "avalon.multipart_upload.delete.bulk"; AVALON_MULTIPART_UPLOAD_RESTORE_SINGLE: "avalon.multipart_upload.restore.single"; AVALON_MULTIPART_UPLOAD_RESTORE_BULK: "avalon.multipart_upload.restore.bulk"; AVALON_MULTIPART_UPLOAD_DUPLICATE_SINGLE: "avalon.multipart_upload.duplicate.single"; AVALON_MULTIPART_UPLOAD_DUPLICATE_BULK: "avalon.multipart_upload.duplicate.bulk"; AVALON_VAULT_ENTRY_READ_ALL: "avalon.vault_entry.read.all"; AVALON_VAULT_ENTRY_READ_SINGLE: "avalon.vault_entry.read.single"; AVALON_VAULT_ENTRY_READ_AUDIT: "avalon.vault_entry.read.audit"; AVALON_VAULT_ENTRY_CREATE_SINGLE: "avalon.vault_entry.create.single"; AVALON_VAULT_ENTRY_UPDATE_SINGLE: "avalon.vault_entry.update.single"; AVALON_VAULT_ENTRY_DELETE_SINGLE: "avalon.vault_entry.delete.single" }`
 
 | Field | Value |
 |-------|-------|
 | PUBLIC | "_public" |
 | AUTHENTICATED_USER | "_authenticated_user" |
 | AUTHENTICATED_ADMIN | "_authenticated_admin" |
+| SYSTEM_PROCESS | "_system_process" |
 | MODULES_READ_ALL | "modules.read.all" |
 | MODULES_READ_SINGLE | "modules.read.single" |
 | MODULES_UPDATE_SINGLE | "modules.update.single" |
@@ -5169,6 +6298,8 @@ Three pseudo-permissions exist as sentinels handled directly by the middleware
 | CUSTOMER_RESTORE_BULK | "customer.restore.bulk" |
 | CUSTOMER_DUPLICATE_SINGLE | "customer.duplicate.single" |
 | CUSTOMER_DUPLICATE_BULK | "customer.duplicate.bulk" |
+| CUSTOMER_ANONYMIZE_SINGLE | "customer.anonymize.single" |
+| CUSTOMER_PURGE_SINGLE | "customer.purge.single" |
 | CRM_CUSTOMER_TYPE_READ_ALL | "crm.customer_type.read.all" |
 | CRM_CUSTOMER_TYPE_READ_SINGLE | "crm.customer_type.read.single" |
 | CRM_CUSTOMER_TYPE_READ_AUDIT | "crm.customer_type.read.audit" |
@@ -5435,36 +6566,233 @@ Three pseudo-permissions exist as sentinels handled directly by the middleware
 | USER_PROFILE_RESTORE_BULK | "user_profile.restore.bulk" |
 | USER_PROFILE_DUPLICATE_SINGLE | "user_profile.duplicate.single" |
 | USER_PROFILE_DUPLICATE_BULK | "user_profile.duplicate.bulk" |
-| EMAILSENDER_PROVIDER_READ_ALL | "emailsender.provider.read.all" |
-| EMAILSENDER_PROVIDER_READ_SINGLE | "emailsender.provider.read.single" |
-| EMAILSENDER_PROVIDER_READ_AUDIT | "emailsender.provider.read.audit" |
-| EMAILSENDER_PROVIDER_EXPORT | "emailsender.provider.export" |
-| EMAILSENDER_PROVIDER_CREATE_SINGLE | "emailsender.provider.create.single" |
-| EMAILSENDER_PROVIDER_CREATE_BULK | "emailsender.provider.create.bulk" |
-| EMAILSENDER_PROVIDER_UPDATE_SINGLE | "emailsender.provider.update.single" |
-| EMAILSENDER_PROVIDER_UPDATE_BULK | "emailsender.provider.update.bulk" |
-| EMAILSENDER_PROVIDER_DELETE_SINGLE | "emailsender.provider.delete.single" |
-| EMAILSENDER_PROVIDER_DELETE_BULK | "emailsender.provider.delete.bulk" |
-| EMAILSENDER_PROVIDER_RESTORE_SINGLE | "emailsender.provider.restore.single" |
-| EMAILSENDER_PROVIDER_RESTORE_BULK | "emailsender.provider.restore.bulk" |
-| EMAILSENDER_PROVIDER_DUPLICATE_SINGLE | "emailsender.provider.duplicate.single" |
-| EMAILSENDER_PROVIDER_DUPLICATE_BULK | "emailsender.provider.duplicate.bulk" |
-| EMAILSENDER_EMAIL_TEMPLATE_READ_ALL | "emailsender.email_template.read.all" |
-| EMAILSENDER_EMAIL_TEMPLATE_READ_SINGLE | "emailsender.email_template.read.single" |
-| EMAILSENDER_EMAIL_TEMPLATE_READ_AUDIT | "emailsender.email_template.read.audit" |
-| EMAILSENDER_EMAIL_TEMPLATE_EXPORT | "emailsender.email_template.export" |
-| EMAILSENDER_EMAIL_TEMPLATE_CREATE_SINGLE | "emailsender.email_template.create.single" |
-| EMAILSENDER_EMAIL_TEMPLATE_CREATE_BULK | "emailsender.email_template.create.bulk" |
-| EMAILSENDER_EMAIL_TEMPLATE_UPDATE_SINGLE | "emailsender.email_template.update.single" |
-| EMAILSENDER_EMAIL_TEMPLATE_UPDATE_BULK | "emailsender.email_template.update.bulk" |
-| EMAILSENDER_EMAIL_TEMPLATE_DELETE_SINGLE | "emailsender.email_template.delete.single" |
-| EMAILSENDER_EMAIL_TEMPLATE_DELETE_BULK | "emailsender.email_template.delete.bulk" |
-| EMAILSENDER_EMAIL_TEMPLATE_RESTORE_SINGLE | "emailsender.email_template.restore.single" |
-| EMAILSENDER_EMAIL_TEMPLATE_RESTORE_BULK | "emailsender.email_template.restore.bulk" |
-| EMAILSENDER_EMAIL_TEMPLATE_DUPLICATE_SINGLE | "emailsender.email_template.duplicate.single" |
-| EMAILSENDER_EMAIL_TEMPLATE_DUPLICATE_BULK | "emailsender.email_template.duplicate.bulk" |
-| EMAILSENDER_SEND | "emailsender.send" |
-| EMAILSENDER_LOG_CREATE_SINGLE | "emailsender.log.create.single" |
+| GALAHAD_INITIALIZE | "galahad.initialize" |
+| GALAHAD_ROTATE | "galahad.rotate" |
+| HERALD_PROVIDER_READ_ALL | "herald.provider.read.all" |
+| HERALD_PROVIDER_READ_SINGLE | "herald.provider.read.single" |
+| HERALD_PROVIDER_READ_AUDIT | "herald.provider.read.audit" |
+| HERALD_PROVIDER_EXPORT | "herald.provider.export" |
+| HERALD_PROVIDER_CREATE_SINGLE | "herald.provider.create.single" |
+| HERALD_PROVIDER_CREATE_BULK | "herald.provider.create.bulk" |
+| HERALD_PROVIDER_UPDATE_SINGLE | "herald.provider.update.single" |
+| HERALD_PROVIDER_UPDATE_BULK | "herald.provider.update.bulk" |
+| HERALD_PROVIDER_DELETE_SINGLE | "herald.provider.delete.single" |
+| HERALD_PROVIDER_DELETE_BULK | "herald.provider.delete.bulk" |
+| HERALD_PROVIDER_RESTORE_SINGLE | "herald.provider.restore.single" |
+| HERALD_PROVIDER_RESTORE_BULK | "herald.provider.restore.bulk" |
+| HERALD_PROVIDER_DUPLICATE_SINGLE | "herald.provider.duplicate.single" |
+| HERALD_PROVIDER_DUPLICATE_BULK | "herald.provider.duplicate.bulk" |
+| HERALD_EMAIL_TEMPLATE_READ_ALL | "herald.email_template.read.all" |
+| HERALD_EMAIL_TEMPLATE_READ_SINGLE | "herald.email_template.read.single" |
+| HERALD_EMAIL_TEMPLATE_READ_AUDIT | "herald.email_template.read.audit" |
+| HERALD_EMAIL_TEMPLATE_EXPORT | "herald.email_template.export" |
+| HERALD_EMAIL_TEMPLATE_CREATE_SINGLE | "herald.email_template.create.single" |
+| HERALD_EMAIL_TEMPLATE_CREATE_BULK | "herald.email_template.create.bulk" |
+| HERALD_EMAIL_TEMPLATE_UPDATE_SINGLE | "herald.email_template.update.single" |
+| HERALD_EMAIL_TEMPLATE_UPDATE_BULK | "herald.email_template.update.bulk" |
+| HERALD_EMAIL_TEMPLATE_DELETE_SINGLE | "herald.email_template.delete.single" |
+| HERALD_EMAIL_TEMPLATE_DELETE_BULK | "herald.email_template.delete.bulk" |
+| HERALD_EMAIL_TEMPLATE_RESTORE_SINGLE | "herald.email_template.restore.single" |
+| HERALD_EMAIL_TEMPLATE_RESTORE_BULK | "herald.email_template.restore.bulk" |
+| HERALD_EMAIL_TEMPLATE_DUPLICATE_SINGLE | "herald.email_template.duplicate.single" |
+| HERALD_EMAIL_TEMPLATE_DUPLICATE_BULK | "herald.email_template.duplicate.bulk" |
+| HERALD_NOTIFICATION_RULE_READ_ALL | "herald.notification_rule.read.all" |
+| HERALD_NOTIFICATION_RULE_READ_SINGLE | "herald.notification_rule.read.single" |
+| HERALD_NOTIFICATION_RULE_READ_AUDIT | "herald.notification_rule.read.audit" |
+| HERALD_NOTIFICATION_RULE_EXPORT | "herald.notification_rule.export" |
+| HERALD_NOTIFICATION_RULE_CREATE_SINGLE | "herald.notification_rule.create.single" |
+| HERALD_NOTIFICATION_RULE_CREATE_BULK | "herald.notification_rule.create.bulk" |
+| HERALD_NOTIFICATION_RULE_UPDATE_SINGLE | "herald.notification_rule.update.single" |
+| HERALD_NOTIFICATION_RULE_UPDATE_BULK | "herald.notification_rule.update.bulk" |
+| HERALD_NOTIFICATION_RULE_DELETE_SINGLE | "herald.notification_rule.delete.single" |
+| HERALD_NOTIFICATION_RULE_DELETE_BULK | "herald.notification_rule.delete.bulk" |
+| HERALD_NOTIFICATION_RULE_RESTORE_SINGLE | "herald.notification_rule.restore.single" |
+| HERALD_NOTIFICATION_RULE_RESTORE_BULK | "herald.notification_rule.restore.bulk" |
+| HERALD_NOTIFICATION_RULE_DUPLICATE_SINGLE | "herald.notification_rule.duplicate.single" |
+| HERALD_NOTIFICATION_RULE_DUPLICATE_BULK | "herald.notification_rule.duplicate.bulk" |
+| HERALD_SEND_EMAIL | "herald.send.email" |
+| HERALD_LOG_CREATE_SINGLE | "herald.log.create.single" |
+| NIMUE_AI_CONVERSATION_READ_ALL | "nimue.ai_conversation.read.all" |
+| NIMUE_AI_CONVERSATION_READ_SINGLE | "nimue.ai_conversation.read.single" |
+| NIMUE_AI_CONVERSATION_READ_AUDIT | "nimue.ai_conversation.read.audit" |
+| NIMUE_AI_CONVERSATION_READ_OWN | "nimue.ai_conversation.read.own" |
+| NIMUE_AI_CONVERSATION_CREATE_SINGLE | "nimue.ai_conversation.create.single" |
+| NIMUE_AI_CONVERSATION_UPDATE_SINGLE | "nimue.ai_conversation.update.single" |
+| NIMUE_AI_CONVERSATION_UPDATE_OWN | "nimue.ai_conversation.update.own" |
+| NIMUE_AI_CONVERSATION_DELETE_SINGLE | "nimue.ai_conversation.delete.single" |
+| NIMUE_AI_CONVERSATION_DELETE_OWN | "nimue.ai_conversation.delete.own" |
+| NIMUE_AI_MESSAGE_READ_ALL | "nimue.ai_message.read.all" |
+| NIMUE_AI_MESSAGE_READ_SINGLE | "nimue.ai_message.read.single" |
+| NIMUE_AI_MESSAGE_READ_OWN | "nimue.ai_message.read.own" |
+| NIMUE_AI_MESSAGE_CREATE_SINGLE | "nimue.ai_message.create.single" |
+| AVALON_UPLOAD | "avalon.upload" |
+| AVALON_DOWNLOAD | "avalon.download" |
+| AVALON_PUBLISH_ASSET | "avalon.publish_asset" |
+| AVALON_WITHDRAW_ASSET | "avalon.withdraw_asset" |
+| AVALON_SHARE | "avalon.share" |
+| AVALON_RETRY_SCAN | "avalon.retry_scan" |
+| AVALON_BYPASS_GOVERNANCE | "avalon.bypass_governance" |
+| AVALON_PURGE_QUARANTINE | "avalon.purge_quarantine" |
+| AVALON_NAMESPACE_READ_ALL | "avalon.namespace.read.all" |
+| AVALON_NAMESPACE_READ_SINGLE | "avalon.namespace.read.single" |
+| AVALON_NAMESPACE_READ_AUDIT | "avalon.namespace.read.audit" |
+| AVALON_NAMESPACE_EXPORT | "avalon.namespace.export" |
+| AVALON_NAMESPACE_CREATE_SINGLE | "avalon.namespace.create.single" |
+| AVALON_NAMESPACE_CREATE_BULK | "avalon.namespace.create.bulk" |
+| AVALON_NAMESPACE_UPDATE_SINGLE | "avalon.namespace.update.single" |
+| AVALON_NAMESPACE_UPDATE_BULK | "avalon.namespace.update.bulk" |
+| AVALON_NAMESPACE_DELETE_SINGLE | "avalon.namespace.delete.single" |
+| AVALON_NAMESPACE_DELETE_BULK | "avalon.namespace.delete.bulk" |
+| AVALON_NAMESPACE_RESTORE_SINGLE | "avalon.namespace.restore.single" |
+| AVALON_NAMESPACE_RESTORE_BULK | "avalon.namespace.restore.bulk" |
+| AVALON_NAMESPACE_DUPLICATE_SINGLE | "avalon.namespace.duplicate.single" |
+| AVALON_NAMESPACE_DUPLICATE_BULK | "avalon.namespace.duplicate.bulk" |
+| AVALON_OBJECT_READ_ALL | "avalon.object.read.all" |
+| AVALON_OBJECT_READ_SINGLE | "avalon.object.read.single" |
+| AVALON_OBJECT_READ_AUDIT | "avalon.object.read.audit" |
+| AVALON_OBJECT_EXPORT | "avalon.object.export" |
+| AVALON_OBJECT_CREATE_SINGLE | "avalon.object.create.single" |
+| AVALON_OBJECT_CREATE_BULK | "avalon.object.create.bulk" |
+| AVALON_OBJECT_UPDATE_SINGLE | "avalon.object.update.single" |
+| AVALON_OBJECT_UPDATE_BULK | "avalon.object.update.bulk" |
+| AVALON_OBJECT_DELETE_SINGLE | "avalon.object.delete.single" |
+| AVALON_OBJECT_DELETE_BULK | "avalon.object.delete.bulk" |
+| AVALON_OBJECT_RESTORE_SINGLE | "avalon.object.restore.single" |
+| AVALON_OBJECT_RESTORE_BULK | "avalon.object.restore.bulk" |
+| AVALON_OBJECT_DUPLICATE_SINGLE | "avalon.object.duplicate.single" |
+| AVALON_OBJECT_DUPLICATE_BULK | "avalon.object.duplicate.bulk" |
+| AVALON_OBJECT_VERSION_READ_ALL | "avalon.object_version.read.all" |
+| AVALON_OBJECT_VERSION_READ_SINGLE | "avalon.object_version.read.single" |
+| AVALON_OBJECT_VERSION_READ_AUDIT | "avalon.object_version.read.audit" |
+| AVALON_OBJECT_VERSION_EXPORT | "avalon.object_version.export" |
+| AVALON_OBJECT_VERSION_CREATE_SINGLE | "avalon.object_version.create.single" |
+| AVALON_OBJECT_VERSION_CREATE_BULK | "avalon.object_version.create.bulk" |
+| AVALON_OBJECT_VERSION_UPDATE_SINGLE | "avalon.object_version.update.single" |
+| AVALON_OBJECT_VERSION_UPDATE_BULK | "avalon.object_version.update.bulk" |
+| AVALON_OBJECT_VERSION_DELETE_SINGLE | "avalon.object_version.delete.single" |
+| AVALON_OBJECT_VERSION_DELETE_BULK | "avalon.object_version.delete.bulk" |
+| AVALON_OBJECT_VERSION_RESTORE_SINGLE | "avalon.object_version.restore.single" |
+| AVALON_OBJECT_VERSION_RESTORE_BULK | "avalon.object_version.restore.bulk" |
+| AVALON_OBJECT_VERSION_DUPLICATE_SINGLE | "avalon.object_version.duplicate.single" |
+| AVALON_OBJECT_VERSION_DUPLICATE_BULK | "avalon.object_version.duplicate.bulk" |
+| AVALON_OBJECT_GRANT_READ_ALL | "avalon.object_grant.read.all" |
+| AVALON_OBJECT_GRANT_READ_SINGLE | "avalon.object_grant.read.single" |
+| AVALON_OBJECT_GRANT_READ_AUDIT | "avalon.object_grant.read.audit" |
+| AVALON_OBJECT_GRANT_EXPORT | "avalon.object_grant.export" |
+| AVALON_OBJECT_GRANT_CREATE_SINGLE | "avalon.object_grant.create.single" |
+| AVALON_OBJECT_GRANT_CREATE_BULK | "avalon.object_grant.create.bulk" |
+| AVALON_OBJECT_GRANT_UPDATE_SINGLE | "avalon.object_grant.update.single" |
+| AVALON_OBJECT_GRANT_UPDATE_BULK | "avalon.object_grant.update.bulk" |
+| AVALON_OBJECT_GRANT_DELETE_SINGLE | "avalon.object_grant.delete.single" |
+| AVALON_OBJECT_GRANT_DELETE_BULK | "avalon.object_grant.delete.bulk" |
+| AVALON_OBJECT_GRANT_RESTORE_SINGLE | "avalon.object_grant.restore.single" |
+| AVALON_OBJECT_GRANT_RESTORE_BULK | "avalon.object_grant.restore.bulk" |
+| AVALON_OBJECT_GRANT_DUPLICATE_SINGLE | "avalon.object_grant.duplicate.single" |
+| AVALON_OBJECT_GRANT_DUPLICATE_BULK | "avalon.object_grant.duplicate.bulk" |
+| AVALON_ACCESS_TICKET_READ_ALL | "avalon.access_ticket.read.all" |
+| AVALON_ACCESS_TICKET_READ_SINGLE | "avalon.access_ticket.read.single" |
+| AVALON_ACCESS_TICKET_READ_AUDIT | "avalon.access_ticket.read.audit" |
+| AVALON_ACCESS_TICKET_EXPORT | "avalon.access_ticket.export" |
+| AVALON_ACCESS_TICKET_CREATE_SINGLE | "avalon.access_ticket.create.single" |
+| AVALON_ACCESS_TICKET_CREATE_BULK | "avalon.access_ticket.create.bulk" |
+| AVALON_ACCESS_TICKET_UPDATE_SINGLE | "avalon.access_ticket.update.single" |
+| AVALON_ACCESS_TICKET_UPDATE_BULK | "avalon.access_ticket.update.bulk" |
+| AVALON_ACCESS_TICKET_DELETE_SINGLE | "avalon.access_ticket.delete.single" |
+| AVALON_ACCESS_TICKET_DELETE_BULK | "avalon.access_ticket.delete.bulk" |
+| AVALON_ACCESS_TICKET_RESTORE_SINGLE | "avalon.access_ticket.restore.single" |
+| AVALON_ACCESS_TICKET_RESTORE_BULK | "avalon.access_ticket.restore.bulk" |
+| AVALON_ACCESS_TICKET_DUPLICATE_SINGLE | "avalon.access_ticket.duplicate.single" |
+| AVALON_ACCESS_TICKET_DUPLICATE_BULK | "avalon.access_ticket.duplicate.bulk" |
+| AVALON_SCAN_EVENT_READ_ALL | "avalon.scan_event.read.all" |
+| AVALON_SCAN_EVENT_READ_SINGLE | "avalon.scan_event.read.single" |
+| AVALON_SCAN_EVENT_READ_AUDIT | "avalon.scan_event.read.audit" |
+| AVALON_SCAN_EVENT_EXPORT | "avalon.scan_event.export" |
+| AVALON_SCAN_EVENT_CREATE_SINGLE | "avalon.scan_event.create.single" |
+| AVALON_SCAN_EVENT_CREATE_BULK | "avalon.scan_event.create.bulk" |
+| AVALON_SCAN_EVENT_UPDATE_SINGLE | "avalon.scan_event.update.single" |
+| AVALON_SCAN_EVENT_UPDATE_BULK | "avalon.scan_event.update.bulk" |
+| AVALON_SCAN_EVENT_DELETE_SINGLE | "avalon.scan_event.delete.single" |
+| AVALON_SCAN_EVENT_DELETE_BULK | "avalon.scan_event.delete.bulk" |
+| AVALON_SCAN_EVENT_RESTORE_SINGLE | "avalon.scan_event.restore.single" |
+| AVALON_SCAN_EVENT_RESTORE_BULK | "avalon.scan_event.restore.bulk" |
+| AVALON_SCAN_EVENT_DUPLICATE_SINGLE | "avalon.scan_event.duplicate.single" |
+| AVALON_SCAN_EVENT_DUPLICATE_BULK | "avalon.scan_event.duplicate.bulk" |
+| AVALON_QUARANTINE_CASE_READ_ALL | "avalon.quarantine_case.read.all" |
+| AVALON_QUARANTINE_CASE_READ_SINGLE | "avalon.quarantine_case.read.single" |
+| AVALON_QUARANTINE_CASE_READ_AUDIT | "avalon.quarantine_case.read.audit" |
+| AVALON_QUARANTINE_CASE_EXPORT | "avalon.quarantine_case.export" |
+| AVALON_QUARANTINE_CASE_CREATE_SINGLE | "avalon.quarantine_case.create.single" |
+| AVALON_QUARANTINE_CASE_CREATE_BULK | "avalon.quarantine_case.create.bulk" |
+| AVALON_QUARANTINE_CASE_UPDATE_SINGLE | "avalon.quarantine_case.update.single" |
+| AVALON_QUARANTINE_CASE_UPDATE_BULK | "avalon.quarantine_case.update.bulk" |
+| AVALON_QUARANTINE_CASE_DELETE_SINGLE | "avalon.quarantine_case.delete.single" |
+| AVALON_QUARANTINE_CASE_DELETE_BULK | "avalon.quarantine_case.delete.bulk" |
+| AVALON_QUARANTINE_CASE_RESTORE_SINGLE | "avalon.quarantine_case.restore.single" |
+| AVALON_QUARANTINE_CASE_RESTORE_BULK | "avalon.quarantine_case.restore.bulk" |
+| AVALON_QUARANTINE_CASE_DUPLICATE_SINGLE | "avalon.quarantine_case.duplicate.single" |
+| AVALON_QUARANTINE_CASE_DUPLICATE_BULK | "avalon.quarantine_case.duplicate.bulk" |
+| AVALON_PUBLIC_ASSET_READ_ALL | "avalon.public_asset.read.all" |
+| AVALON_PUBLIC_ASSET_READ_SINGLE | "avalon.public_asset.read.single" |
+| AVALON_PUBLIC_ASSET_READ_AUDIT | "avalon.public_asset.read.audit" |
+| AVALON_PUBLIC_ASSET_EXPORT | "avalon.public_asset.export" |
+| AVALON_PUBLIC_ASSET_CREATE_SINGLE | "avalon.public_asset.create.single" |
+| AVALON_PUBLIC_ASSET_CREATE_BULK | "avalon.public_asset.create.bulk" |
+| AVALON_PUBLIC_ASSET_UPDATE_SINGLE | "avalon.public_asset.update.single" |
+| AVALON_PUBLIC_ASSET_UPDATE_BULK | "avalon.public_asset.update.bulk" |
+| AVALON_PUBLIC_ASSET_DELETE_SINGLE | "avalon.public_asset.delete.single" |
+| AVALON_PUBLIC_ASSET_DELETE_BULK | "avalon.public_asset.delete.bulk" |
+| AVALON_PUBLIC_ASSET_RESTORE_SINGLE | "avalon.public_asset.restore.single" |
+| AVALON_PUBLIC_ASSET_RESTORE_BULK | "avalon.public_asset.restore.bulk" |
+| AVALON_PUBLIC_ASSET_DUPLICATE_SINGLE | "avalon.public_asset.duplicate.single" |
+| AVALON_PUBLIC_ASSET_DUPLICATE_BULK | "avalon.public_asset.duplicate.bulk" |
+| AVALON_NOTIFICATION_RULE_READ_ALL | "avalon.notification_rule.read.all" |
+| AVALON_NOTIFICATION_RULE_READ_SINGLE | "avalon.notification_rule.read.single" |
+| AVALON_NOTIFICATION_RULE_READ_AUDIT | "avalon.notification_rule.read.audit" |
+| AVALON_NOTIFICATION_RULE_EXPORT | "avalon.notification_rule.export" |
+| AVALON_NOTIFICATION_RULE_CREATE_SINGLE | "avalon.notification_rule.create.single" |
+| AVALON_NOTIFICATION_RULE_CREATE_BULK | "avalon.notification_rule.create.bulk" |
+| AVALON_NOTIFICATION_RULE_UPDATE_SINGLE | "avalon.notification_rule.update.single" |
+| AVALON_NOTIFICATION_RULE_UPDATE_BULK | "avalon.notification_rule.update.bulk" |
+| AVALON_NOTIFICATION_RULE_DELETE_SINGLE | "avalon.notification_rule.delete.single" |
+| AVALON_NOTIFICATION_RULE_DELETE_BULK | "avalon.notification_rule.delete.bulk" |
+| AVALON_NOTIFICATION_RULE_RESTORE_SINGLE | "avalon.notification_rule.restore.single" |
+| AVALON_NOTIFICATION_RULE_RESTORE_BULK | "avalon.notification_rule.restore.bulk" |
+| AVALON_NOTIFICATION_RULE_DUPLICATE_SINGLE | "avalon.notification_rule.duplicate.single" |
+| AVALON_NOTIFICATION_RULE_DUPLICATE_BULK | "avalon.notification_rule.duplicate.bulk" |
+| AVALON_S3_CREDENTIAL_READ_ALL | "avalon.s3_credential.read.all" |
+| AVALON_S3_CREDENTIAL_READ_SINGLE | "avalon.s3_credential.read.single" |
+| AVALON_S3_CREDENTIAL_READ_AUDIT | "avalon.s3_credential.read.audit" |
+| AVALON_S3_CREDENTIAL_EXPORT | "avalon.s3_credential.export" |
+| AVALON_S3_CREDENTIAL_CREATE_SINGLE | "avalon.s3_credential.create.single" |
+| AVALON_S3_CREDENTIAL_CREATE_BULK | "avalon.s3_credential.create.bulk" |
+| AVALON_S3_CREDENTIAL_UPDATE_SINGLE | "avalon.s3_credential.update.single" |
+| AVALON_S3_CREDENTIAL_UPDATE_BULK | "avalon.s3_credential.update.bulk" |
+| AVALON_S3_CREDENTIAL_DELETE_SINGLE | "avalon.s3_credential.delete.single" |
+| AVALON_S3_CREDENTIAL_DELETE_BULK | "avalon.s3_credential.delete.bulk" |
+| AVALON_S3_CREDENTIAL_RESTORE_SINGLE | "avalon.s3_credential.restore.single" |
+| AVALON_S3_CREDENTIAL_RESTORE_BULK | "avalon.s3_credential.restore.bulk" |
+| AVALON_S3_CREDENTIAL_DUPLICATE_SINGLE | "avalon.s3_credential.duplicate.single" |
+| AVALON_S3_CREDENTIAL_DUPLICATE_BULK | "avalon.s3_credential.duplicate.bulk" |
+| AVALON_MULTIPART_UPLOAD_READ_ALL | "avalon.multipart_upload.read.all" |
+| AVALON_MULTIPART_UPLOAD_READ_SINGLE | "avalon.multipart_upload.read.single" |
+| AVALON_MULTIPART_UPLOAD_READ_AUDIT | "avalon.multipart_upload.read.audit" |
+| AVALON_MULTIPART_UPLOAD_EXPORT | "avalon.multipart_upload.export" |
+| AVALON_MULTIPART_UPLOAD_CREATE_SINGLE | "avalon.multipart_upload.create.single" |
+| AVALON_MULTIPART_UPLOAD_CREATE_BULK | "avalon.multipart_upload.create.bulk" |
+| AVALON_MULTIPART_UPLOAD_UPDATE_SINGLE | "avalon.multipart_upload.update.single" |
+| AVALON_MULTIPART_UPLOAD_UPDATE_BULK | "avalon.multipart_upload.update.bulk" |
+| AVALON_MULTIPART_UPLOAD_DELETE_SINGLE | "avalon.multipart_upload.delete.single" |
+| AVALON_MULTIPART_UPLOAD_DELETE_BULK | "avalon.multipart_upload.delete.bulk" |
+| AVALON_MULTIPART_UPLOAD_RESTORE_SINGLE | "avalon.multipart_upload.restore.single" |
+| AVALON_MULTIPART_UPLOAD_RESTORE_BULK | "avalon.multipart_upload.restore.bulk" |
+| AVALON_MULTIPART_UPLOAD_DUPLICATE_SINGLE | "avalon.multipart_upload.duplicate.single" |
+| AVALON_MULTIPART_UPLOAD_DUPLICATE_BULK | "avalon.multipart_upload.duplicate.bulk" |
+| AVALON_VAULT_ENTRY_READ_ALL | "avalon.vault_entry.read.all" |
+| AVALON_VAULT_ENTRY_READ_SINGLE | "avalon.vault_entry.read.single" |
+| AVALON_VAULT_ENTRY_READ_AUDIT | "avalon.vault_entry.read.audit" |
+| AVALON_VAULT_ENTRY_CREATE_SINGLE | "avalon.vault_entry.create.single" |
+| AVALON_VAULT_ENTRY_UPDATE_SINGLE | "avalon.vault_entry.update.single" |
+| AVALON_VAULT_ENTRY_DELETE_SINGLE | "avalon.vault_entry.delete.single" |
 
 ### `recordCarrier`
 
@@ -5477,6 +6805,17 @@ TextMapCarrier over plain Record&#60;string,string&#62; (e.g. fetch headers).
 | get | "" |
 | set | "" |
 | keys | "" |
+
+### `RESERVED_NAV_GROUP_IDS`
+
+Reserved structural group ids — scoped inside every module tree. A module
+never authors a group with these ids as ordinary operational containers:
+`settings` and `enumerators` are materialized by the recursive derivation,
+`operational_area` is the fallback container for unassigned operational
+leaves when the module declares no `default_operational_group`.
+Frozen — structural vocabulary is immutable by construction.
+
+**Type:** `typeOperator`
 
 ### `resetAuthConfigForTest`
 
@@ -5706,6 +7045,24 @@ jobs, system API keys). Audit columns will record the literal string
 
 **Type:** `"system"`
 
+### `SYSTEM_ROOT`
+
+The platform-root vocabulary core owns — the structural constants the
+recursive nav projection is built around. `global_settings` is NOT a
+service-module group id and may never appear inside service declarations:
+it exists only in the root projection of the BE-owned reserved settings
+module.
+
+**Type:** `"system"`
+
+### `SYSTEM_SETTINGS_GROUP_ID`
+
+**Type:** `"global_settings"`
+
+### `SYSTEM_SETTINGS_GROUP_LABEL_KEY`
+
+**Type:** `"app.nav.global_settings"`
+
 ### `TEN`
 
 **Type:** `Decimal`
@@ -5758,6 +7115,13 @@ Reverse lookup — `UNIT_TO_CATEGORY.meter === 'length'`; compound
 UUID (any version) — matches zod/JSON-Schema `format:"uuid"`.
 
 **Type:** `RegExp`
+
+### `VAULT_ROTATED_SUBJECT`
+
+NATS subject carrying rotation hints — metadata only (scope/key/version),
+ never key material. Pinned in arch-vault-kms.md design section.
+
+**Type:** `"vault.rotated"`
 
 ### `VAULT_SUBJECTS`
 
@@ -5825,8 +7189,8 @@ both. Shared internals still dedupe through the bundler's shared chunks.
 The access key of a leaf route — `create` and `[param]` segments are
 sub-states of the owning leaf, never leaves of their own.
 
-`/system/job/job-schedules/create` under ns `access.system.job` →
-`access.system.job.job-schedules`; `/crm/customers` under `access.crm`
+`/system/chancellor/job-schedules/create` under ns `access.system.chancellor` →
+`access.system.chancellor.job-schedules`; `/crm/customers` under `access.crm`
 → `access.crm.customers`.
 
 `relPath` = the route path with the module prefix already stripped
@@ -5842,7 +7206,7 @@ sub-states of the owning leaf, never leaves of their own.
 A module's access-axis namespace — `access.{app}.{module}` with the
 `part_of === code` collapse (same rule as the URL prefix). Declared
 `access` keys on the nav declaration MUST live under it: job can only
-gate `access.system.job.*`, never `access.system.settings.*`.
+gate `access.system.chancellor.*`, never `access.system.settings.*`.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -5853,7 +7217,7 @@ gate `access.system.job.*`, never `access.system.settings.*`.
 
 The access key of a module sheet — sheet keys are `<code>.<name>`;
 strip the code prefix and attach the name to the module namespace:
-`job.runDetail` under `access.system.job` → `access.system.job.runDetail`.
+`chancellor.runDetail` under `access.system.chancellor` → `access.system.chancellor.runDetail`.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -5888,6 +7252,15 @@ own namespace plus the CORE vocabularies (`app`, `system`).
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | moduleCode | `string` |  |
+
+### `anchorExistsPg(execute): Promise<boolean>`
+
+Canonical PG-metadata anchor probe — existence only, never key material.
+ Wired by the consumer with its own dal pool executor.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| execute | `(sql: string, params: unknown[]) => Promise<{ rows: unknown[] }>` |  |
 
 ### `apiKeyCacheKey(hash): string`
 
@@ -6035,6 +7408,12 @@ First non-`"null"` member of a (possibly union) `type` keyword.
 |-----------|------|-------------|
 | schema | `Record<string, unknown> \| undefined` |  |
 
+### `bootVaultSecrets(deps): Promise<VaultSecrets \| null>`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| deps | `VaultBootDeps` |  |
+
 ### `brandRouteHandler(h): RouteHandler`
 
 | Parameter | Type | Description |
@@ -6076,6 +7455,28 @@ the IDP `sub`. The mapping is performed by the UserResolverPort.
 |-----------|------|-------------|
 | opts | `BuildDocsPackOptions` |  |
 
+### `buildFieldCiphertext(subject, payload): string`
+
+Compose the frozen envelope shape from its segments — the inverse of
+ parse, for producers that already hold ciphertext bytes.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+| payload | `string` |  |
+
+### `buildMsgHeaders(record): MsgHdrs`
+
+Build a real factory-backed `MsgHdrs` from a plain record. REQUIRED for
+any raw JetStream publish: the nats.js v3 client calls `hdrs.encode()` at
+publish time and rejects plain objects with `hdrs.encode is not a
+function` (verified live 2026-12-09 — a compile-time `as never` cast can
+hide this until runtime; never cast around it).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| record | `Record<string, string>` |  |
+
 ### `buildNatsAuthHeaders(user, config): Record<string, string>`
 
 Build NATS headers from a resolved AuthUser (publisher side, BE).
@@ -6103,6 +7504,24 @@ metadata for logs and traces, never consulted for trust decisions.
 |-----------|------|-------------|
 | identity | `PackageIdentity` |  |
 | capabilities | `string` |  |
+
+### `buildWrappedBlob(generation, payload): string`
+
+Compose the frozen blob shape — the inverse of parse, for producers
+ that already hold ciphertext bytes.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| generation | `number` |  |
+| payload | `string` |  |
+
+### `builtinNavContributions(schemas): ModuleNavContribution[]`
+
+Builtin nav contributions from every registered provider.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| schemas | `typeOperator` |  |
 
 ### `Cached(ttl): ClassDecorator`
 
@@ -6393,6 +7812,16 @@ for sending an initial `snapshot` event and setting up keep-alive + cleanup.
 |-----------|------|-------------|
 | res | `ServerResponse` |  |
 
+### `cryptoKeysDdl(schema): string`
+
+Canonical DDL for a schema-owned crypto_keys table. This is THE artifact:
+consumer signed patches are generated from this same constant — the spec
+lifecycle schema and the production table can never drift apart.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| schema | `string` |  |
+
 ### `currencyDecimals(code): number`
 
 Get the number of decimal places for a currency code (e.g. "EUR" → 2, "JPY" → 0). Falls back to 2.
@@ -6423,7 +7852,7 @@ Get the currency symbol for a currency code (e.g. "EUR" → "€"). Falls back t
 
 THE governed way to materialize a module's system jobs — awaited
 end-to-end: request/reply onto `jobs.ctl.triggers.materialize` on
-primebrick-job, which reconciles every declared job against its row
+primebrick-chancellor, which reconciles every declared job against its row
 (insert if absent, delta-update code-owned fields, skip deleted rows).
 Rejects on validation/namespace errors — the caller retries at the
 next registration; it never writes `job_triggers` directly.
@@ -6432,6 +7861,17 @@ next registration; it never writes `job_triggers` directly.
 |-----------|------|-------------|
 | jobs | `SystemJobDecl[]` |  |
 | opts | `{ timeoutMs: number; connection: NatsConnection }` |  |
+
+### `decodeMeshWindow(raw): Map<number, Buffer<ArrayBufferLike>>`
+
+Decode the rendezvous into the window map — reader side (every consumer
+ boot-sync AND the KMS boot adoption). Tolerant of the legacy single-
+ generation shape; strict on corruption (a corrupt rendezvous is a
+ fail-closed boot, never a guess).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| raw | `string` |  |
 
 ### `defaultCurrencyForLang(lang): string`
 
@@ -6448,6 +7888,18 @@ Falls back to "EUR" for unknown locales.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | meta | `EntityMeta` |  |
+
+### `defaultNavLeaf(nodes): ModuleNavLink \| undefined`
+
+The go-to target of a tree scope: the leaf carrying `default:true`
+ (depth-first) when present, otherwise the first leaf in tree order.
+ Operates on the tree AS ORDERED BY THE CALLER — resolution after ordering
+ composes as `defaultNavLeaf(sortNavNodes(tree, labelOf))`. Access-filtered
+ input yields the first visible leaf by construction.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| nodes | `typeOperator` |  |
 
 ### `defaultRouteIcon(kind): string`
 
@@ -6498,6 +7950,19 @@ Group name → participant column keys (members + equality-predicate
 | nav | `ModuleNavDeclaration \| undefined` |  |
 | opts | `DeriveEntityNavOpts` |  |
 
+### `deriveFieldsecurityDeclaration(entityDecls): FieldsecurityDeclaration \| undefined`
+
+Derive the census from served entity metadata — the `secured` class fact
+ is the single source; entities without secured columns are omitted.
+ `write_only` columns are EXCLUDED even when secured: a never-readable
+ column has no legitimate read/export viewer, so the permission
+ vocabulary never offers the leaf — you cannot grant what does not
+ exist (writeMode:"only", arch-object-storage lane).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| entityDecls | `typeOperator` |  |
+
 ### `deriveMessageKey(partA, partB, generation): Buffer`
 
 | Parameter | Type | Description |
@@ -6505,6 +7970,17 @@ Group name → participant column keys (members + equality-predicate
 | partA | `string` |  |
 | partB | `string` |  |
 | generation | `number` |  |
+
+### `deriveModuleEventsDecl(events): ModuleEventsDecl`
+
+Derive the census/registry declaration from the same subject-keyed authoring
+ source used by the emitter. The platform envelope schema is composed
+ mechanically around each event's domain-content schema; zod never enters
+ the registry or the SDK dependency graph.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| events | `DomainEventSourceMap` |  |
 
 ### `derivePeriodKey(kind, at, tz): string`
 
@@ -6540,6 +8016,13 @@ built with an un-incrementable slot.
 |-----------|------|-------------|
 | current | `string` |  |
 | every | `string` |  |
+
+### `deriveTrafficIpKey(req, config): { ip_key: string; proxy_config_invalid: boolean }`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| req | `IncomingMessage` |  |
+| config | `SecurityRateLimitConfig` |  |
 
 ### `deriveVisibleKeyPrefs(visibleKeys, columns): VisibleKeyPrefs`
 
@@ -6670,6 +8153,16 @@ The source's effective format — a `*.uuid` semantic slot IS a uuid.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | input | `EmitServiceDocsInput` |  |
+
+### `encodeMeshWindow(entries): string`
+
+Encode the authoritative window — writer side (KMS). Every generation
+ in-window travels; the current pointer is derived, never a second
+ source of truth.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| entries | `ReadonlyMap<number, Buffer<ArrayBufferLike>>` |  |
 
 ### `enforceHttpRbac(user, requiredPermissions, mode): void`
 
@@ -6984,6 +8477,56 @@ harmless (same trace context).
 | input | `string \| URL \| Request` |  |
 | init | `RequestInit` |  |
 
+### `fieldsecurityPermissionsForDeclaration(decl): string[]`
+
+Derive the exact dynamic permission leaves for a validated census.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| decl | `FieldsecurityDeclaration` |  |
+
+### `filterNavTree(nodes, isLeafVisible): { visible: ModuleNavNode[]; hidden: ModuleNavNode[] }`
+
+Filter the tree by leaf visibility into TWO parallel forests (parent B4):
+
+ - `visible` — leaves passing the predicate in place; a group shell
+   survives exactly while at least one visible descendant survives;
+ - `hidden` — denied leaves reconstructed at their REAL nested position,
+   each carrying the minimum ancestor group shells needed to rebuild its
+   path. The reveal-mode merge never flattens hierarchy away.
+
+ A group with both visible and hidden descendants appears in BOTH forests
+ as a shell, each holding only that forest's surviving children. Order is
+ preserved. Group identity (id/label_key/icon/order) is carried verbatim —
+ shells never gain href/access semantics because groups never had any.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| nodes | `typeOperator` |  |
+| isLeafVisible | `(leaf: ModuleNavLink) => boolean` |  |
+
+### `findNavLeafByHref(nodes, href): { leaf: ModuleNavLink; ancestors: ModuleNavGroup[] } \| undefined`
+
+Find a leaf by href anywhere in the recursive tree — depth-first, first
+ match wins. Returns the leaf and its ancestor group chain root-first:
+ the pairing the breadcrumb path resolution, favorites source-path
+ synthesis and the derivation cosmetic merge all need.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| nodes | `typeOperator` |  |
+| href | `string` |  |
+
+### `flattenNavLeaves(nodes): ModuleNavLink[]`
+
+Every nav leaf in depth-first tree order — groups contribute structure,
+ never leaves. Route/access/census logic consumes leaves only, so this is
+ THE canonical flattening: a group must never leak into leaf consumers.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| nodes | `typeOperator` |  |
+
 ### `floor(d): Decimal`
 
 Largest integer `<= d`.
@@ -7112,6 +8655,8 @@ Returns `undefined` for entities not marked with `@Cached()`.
 |-----------|------|-------------|
 | ctor | `(args: any[]) => any` |  |
 
+### `getInstanceId(): string`
+
 ### `getLogOptions(): Readonly<LoggerState>`
 
 ### `getMessageKeyProvider(): MessageKeyProvider \| null`
@@ -7176,6 +8721,12 @@ script).
 ### `getSharedConfig(): SharedConfig`
 
 ### `getTelemetryConfig(): TelemetryConfig`
+
+### `getVaultSecrets(): VaultSecrets`
+
+The boot-wired vault — throws when accessed before the factory slot ran.
+ A consumer asking for secrets before the loader exists is a wiring bug
+ and must be loud, never a silent null.
 
 ### `hashApiKey(key): string`
 
@@ -7287,7 +8838,7 @@ role_mappings write-path guard (rejection, not silent non-coverage):
   `access.<path>.*`  → LEGAL wildcard (any non-empty path; `*` only as
                        the trailing whole segment)
   `access.<leaf>`    → LEGAL exact — only when the key is a REAL leaf:
-                       bare namespaces (`access.system.job`) and typos
+                       bare namespaces (`access.system.chancellor`) and typos
                        are ILLEGAL, not dead grants. Requires `leafKeys`
                        (the inventory of derived leaf keys); absent =
                        structural check only.
@@ -7357,6 +8908,15 @@ Column is visible by default — opt-out (`default_visible: false`)
 |-----------|------|-------------|
 | v | `unknown` |  |
 
+### `isEntityBackedOptionsSource(source): source is { entity: string; value_field: string; label_field: string }`
+
+Type guard — the entity-backed client-dictionary member of
+ MetaColumnOptionsSource (object shape vs the string literals).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| source | `MetaColumnOptionsSource \| undefined` |  |
+
 ### `isEntityCached(ctor): boolean`
 
 Returns `true` if the entity class is marked with `@Cached()`.
@@ -7380,6 +8940,14 @@ permission check).
 | actions | `typeOperator \| undefined` |  |
 | op | `string` |  |
 
+### `isEnvelope(parsed): parsed is MessageEnvelope`
+
+Type guard — a parsed wire object is an encrypted envelope.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| parsed | `unknown` |  |
+
 ### `isFactoryRouteHandler(h): h is RouteHandler`
 
 True when `h` was produced by an approved factory — `makeRpcRouter`,
@@ -7390,6 +8958,26 @@ refuses to mount anything else at startup.
 |-----------|------|-------------|
 | h | `unknown` |  |
 
+### `isFieldCiphertext(value): value is string`
+
+Type guard — the value is a well-formed v1 field ciphertext.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| value | `unknown` |  |
+
+### `isFieldsecurityPermission(value): boolean`
+
+Dynamic fieldsecurity permission leaf shape —
+`fieldsecurity.{entity}.{column}.{read|export}`.
+
+The family is census-derived at runtime (never enum members): this helper
+is the closed grammar gate used by convention/validation surfaces.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| value | `string` |  |
+
 ### `isIsoDate(v): boolean`
 
 `YYYY-MM-DD` with real calendar semantics.
@@ -7397,6 +8985,23 @@ refuses to mount anything else at startup.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | v | `string` |  |
+
+### `isNavGroup(node): node is ModuleNavGroup`
+
+Discrimination is the `kind` field, never children sniffing:
+ `"group"` is required on groups; leaves carry absent or `"leaf"`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| node | `ModuleNavNode` |  |
+
+### `isNavLeaf(node): node is ModuleNavLink`
+
+A leaf is any node that is not a group — absent kind or explicit `"leaf"`.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| node | `ModuleNavNode` |  |
 
 ### `isNonceReplay(service, nonce): Promise<boolean>`
 
@@ -7644,6 +9249,16 @@ identically — validation of existence is the remote build's job.
 | state | `MigrationBootState` |  |
 | onRecovered | `() => Promise<void>` | Fired once when a remediation run flips degraded → clean (e.g. deferred onReady). |
 
+### `makeDomainEventEmitter(options): DomainEventEmitter<Events>`
+
+Factory bound to the module's closed semantic-event vocabulary. Runtime
+ validation is mandatory on every emission: malformed domain data never
+ reaches the durable ENTITY_EVENTS stream.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| options | `{ serviceCode: string; events: Events }` |  |
+
 ### `makeEntityRouter(config): RouteHandler`
 
 | Parameter | Type | Description |
@@ -7697,6 +9312,12 @@ RouteHandler serving `GET /api/v1/openapi.json` with the given spec.
 |-----------|------|-------------|
 | spec | `Record<string, unknown>` |  |
 
+### `makeRedisTrafficPort(options): TrafficPort`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| options | `{ client: RedisClientType }` |  |
+
 ### `makeRpcRouter(routes, deps): RouteHandler`
 
 Build a routeHandler for `createHttpServer`/`createMicroservice` from a
@@ -7734,6 +9355,17 @@ own error path — ApiError, database-unavailable, generic 500…).
 | err | `unknown` |  |
 | instance | `string` |  |
 
+### `mapNavTree(nodes, fn): ModuleNavNode[]`
+
+Structure-preserving recursive map. Group children are mapped FIRST and
+ the mapper sees the group with already-mapped children — the mapper never
+ recurses itself. Input tree is never mutated.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| nodes | `typeOperator` |  |
+| fn | `(node: ModuleNavNode) => ModuleNavNode` |  |
+
 ### `matchesWildcard(pattern, permission): boolean`
 
 Check if a permission string matches a pattern (supports * wildcard).
@@ -7762,6 +9394,28 @@ the first whose condition matches — a null condition matches everything
 | a | `DecimalInput` |  |
 | b | `DecimalInput` |  |
 
+### `mergeBuiltinNav(nav, schemas): ModuleNavDeclaration \| undefined`
+
+Merge builtin nav contributions into the module's self-declaration —
+ BY CONSTRUCTION, same contract as the entity-route mount:
+
+ - the contribution's sibling is found-or-created under the module's
+   primary route_prefix (`/<prefix>/<sibling_id>`);
+ - leaf + route append inside the sibling's arrays — array position
+   is NOT the ordering anymore (pinned `order` wins, unpinned sort
+   alphabetically at render): builtins that must close the sibling
+   carry an explicit `order` pin by design;
+ - a module-authored leaf or route colliding with the contribution is
+   a BOOT ERROR — builtins may only ever exist through this mount.
+
+ Modules without a nav declaration get none (no route_prefixes to
+ nest under — no surface to hang on).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| nav | `ModuleNavDeclaration \| undefined` |  |
+| schemas | `typeOperator` |  |
+
 ### `mergeTranslationScopes(dicts): Record<string, string>`
 
 Merge translation scopes first-writer-wins — pass scopes ordered by
@@ -7771,6 +9425,20 @@ census-wide lexicon of all service schemas for option labels).
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | dicts | `Record<string, string>[]` |  |
+
+### `migrateAndEnforceDeclarations(vault, execute, ownSchema, serviceName, declarations): Promise<void>`
+
+Just-in-time migration + generation + fail-closed enforcement, extracted
+ from the boot wiring so the unit is testable without Redis/NATS singletons.
+ Exported for the persistent spec — not a consumer API.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| vault | `VaultSecrets` |  |
+| execute | `VaultSqlExecutor` |  |
+| ownSchema | `string` |  |
+| serviceName | `string` |  |
+| declarations | `typeOperator` |  |
 
 ### `migrateVisibleKeyPrefs(stored): VisibleKeyPrefs`
 
@@ -7893,6 +9561,24 @@ roles path. Throws on empty payload or missing `sub` claim.
 |-----------|------|-------------|
 | col | `MetaColumn` |  |
 
+### `openEnvelope(envelope, keyResolver): Promise<OpenedEnvelope>`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| envelope | `MessageEnvelope` |  |
+| keyResolver | `(generation: number) => Uint8Array<ArrayBufferLike> \| null` |  |
+
+### `openFieldValue(dek, value): Promise<string>`
+
+Open a sealed field value. Authentication failure ALWAYS throws
+FieldIntegrityViolationError — a tampered or foreign ciphertext is never
+silently mis-decrypted.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| dek | `Uint8Array` |  |
+| value | `string` |  |
+
 ### `operationIdFor(method, path): string`
 
 operationId from method + path, snake_case:
@@ -7922,6 +9608,14 @@ comparator returns NaN on undefined and corrupts the whole sort.
 |-----------|------|-------------|
 | params | `URLSearchParams` |  |
 
+### `parseCookieHeader(header): Record<string, string>`
+
+Minimal cookie-header parser — split on ';', first '=' separates, values decoded best-effort.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| header | `string \| undefined` |  |
+
 ### `parseDecimal(input): Decimal`
 
 Parse a decimal string into unscaled form.
@@ -7938,6 +9632,15 @@ Scale is preserved as written (`"1.230"` → scale 3).
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | raw | `unknown` |  |
+
+### `parseFieldCiphertext(value): ParsedFieldCiphertext`
+
+Parse a ciphertext value into its self-describing segments.
+ Throws FieldCiphertextFormatError on malformed input.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| value | `string` |  |
 
 ### `parseGraceSpec(text): ReviveSpec \| null`
 
@@ -8019,6 +9722,15 @@ persisted on a sequence row nor accepted on the wire.
 |-----------|------|-------------|
 | source | `string` |  |
 
+### `parseWrappedBlob(value): ParsedWrappedBlob`
+
+Parse a wrapped blob into its self-describing segments.
+ Throws WrappedBlobFormatError on malformed input.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| value | `string` |  |
+
 ### `pathCompatible(target, source): boolean`
 
 Is `source` (a source-schema leaf, e.g. `$.customer.email`'s schema)
@@ -8076,6 +9788,23 @@ declared schema guarantees it (required AND `pathCompatible`).
 | callableSchema | `Record<string, unknown>` |  |
 | sourceSchema | `Record<string, unknown> \| null \| undefined` |  |
 
+### `peekEnvelopeGeneration(payload): number \| null`
+
+Read the key generation of a wire envelope WITHOUT opening it — metadata
+only, for security-log correlation (a tampered ciphertext still carries
+the generation it claims). Returns null for plaintext or unparseable
+payloads. Never throws, never exposes payload content.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| payload | `Uint8Array` |  |
+
+### `peekVaultSecrets(): VaultSecrets \| null`
+
+Presence probe for optional consumption paths (auth wiring resolves
+ before the vault slot in early boot — lazy consumers re-read after
+ `invalidateAuthConfig`). Never use this to skip required secrets.
+
 ### `pgDivScale(a, b): number`
 
 PostgreSQL-faithful result scale for `x / y` (mirrors `select_div_scale`):
@@ -8098,6 +9827,25 @@ The connection URL is printed with the password stripped.
 |-----------|------|-------------|
 | probe | `SqlVersionProbe` |  |
 | databaseUrl | `string` |  |
+
+### `pinSubjectFor(subject, instanceId): string`
+
+The instance-pinned shadow subject for a canonical subject. Pinned
+traffic is ephemeral core NATS by construction: stream captures are
+per-subject exact and no platform stream ever captures `pin.>`, so a
+pinned message can never persist into a durable it does not belong to.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+| instanceId | `string` |  |
+
+### `potUnassignedNavLeaves(nodes, opts): ModuleNavNode[]`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| nodes | `typeOperator` |  |
+| opts | `PotUnassignedNavLeavesOpts` |  |
 
 ### `pow10(n): bigint`
 
@@ -8152,11 +9900,37 @@ itself: `publishPresence(NatsClient, entityType, entityUuid, delta)`.
 | entityUuid | `string` |  |
 | delta | `PresenceDelta` |  |
 
+### `readActiveRotation(execute): Promise<ActiveRotation \| null>`
+
+Pull the in-flight rotation, if any — singular by design (D9.3), so at
+ most one row can be active. Retired rotations are history, not state.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| execute | `QueryExecutor` |  |
+
+### `readSecurityRateLimitConfig(): SecurityRateLimitConfig`
+
 ### `readServiceVersion(): string`
 
 Read service version from the deployed package.json — resolved by
 walking up from the entry file (`detectPackageIdentity`), so it is
 cwd-independent and always the same package as the service identity.
+
+### `rearmSystemJobs(keys, opts): Promise<RetractRearmResult[]>`
+
+Rearm (restore) system-keyed trigger rows — the reverse cascade. This is
+the explicit owner-driven inverse of a retract, never a code-driven
+resurrection: the materialize never-resurrect guard keeps blocking
+re-declarations, while this verb is exactly the restore path the guard
+itself prescribes. A missing row reports `not_found` — pair with a
+declareSystemJobs pass right after so first-enable and re-enable
+converge.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| keys | `string[]` |  |
+| opts | `{ timeoutMs: number; connection: NatsConnection }` |  |
 
 ### `reconcileOrder(dir): { added: string[]; dropped: string[] }`
 
@@ -8273,8 +10047,14 @@ the port on every interface. Explicit host keeps the bind honest:
   socket — IPv4 wildcard, never an implicit IPv6 one);
 - `127.0.0.1` otherwise (dev services never leave the loopback).
 
-There is no opt-in: no config row, no option field — an IPv6 or
-interface-specific bind is simply not a supported deployment shape.
+There is no opt-in beyond the deployment-shape env: no config row, no
+option field — an IPv6 or interface-specific bind is simply not a
+supported deployment shape. The single override is `BIND_HOST` — the
+polyglot-platform deployment-shape variable (python dev containers carry
+it by doctrine): a dev container needs the production socket shape
+(wildcard, or the published port is unreachable-by-construction) WITHOUT
+the production trust/cookie posture that NODE_ENV couples in. Host dev
+never sets it and keeps the loopback bind.
 
 ### `resolvePath(payload, path): unknown`
 
@@ -8386,6 +10166,20 @@ the OLD endpoint) before the delegate swap.
 | serviceName | `string` |  |
 | serviceVersion | `string` |  |
 
+### `retractSystemJobs(keys, opts): Promise<RetractRearmResult[]>`
+
+Retract (soft-delete) system-keyed trigger rows — the disarm half of a
+dynamic arming cascade (e.g. herald notification rules). Same namespace
+prefixing as declareSystemJobs: the caller can only lifecycle its own
+`<svc>.` keys. User disablement stays supreme because the ONLY actor who
+can retract a key is the owner service itself, driven by its own
+governed surface.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| keys | `string[]` |  |
+| opts | `{ timeoutMs: number; connection: NatsConnection }` |  |
+
 ### `reviveAddInterval(at, interval, tz): Date`
 
 Add a `'N unit'` interval to `at` on the WALL calendar of `tz`
@@ -8428,6 +10222,24 @@ This is the successor's `default_from` — the `at`-axis boundary.
 | at | `Date` |  |
 | every | `string` |  |
 | tz | `string` |  |
+
+### `rewrapEnvelope(envelope, keyResolver, newKey, newGeneration): Promise<string>`
+
+Cryptographic copy — the KMS ReEncrypt primitive (TOC-5b, D2-(ii)
+ratified 2026-12-09): decrypt the ciphertext and re-encrypt the EXACT
+same plaintext bytes under the current generation, a fresh iv the only
+difference. The plaintext is never parsed and never re-serialized —
+byte-identity holds even if the payload schema or the ext-json codec
+evolves under a long-lived schedule. FABRIC MACHINERY ONLY: the sole
+legitimate caller is the payload-source resealer; business code must
+never rewrap — it publishes fresh messages instead.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| envelope | `MessageEnvelope` |  |
+| keyResolver | `(generation: number) => Uint8Array<ArrayBufferLike> \| null` |  |
+| newKey | `Uint8Array` |  |
+| newGeneration | `number` |  |
 
 ### `rewriteLucideBarrelImports(code): LucideRewriteResult`
 
@@ -8565,6 +10377,18 @@ keeps croner.
 |-----------|------|-------------|
 | raw | `unknown` |  |
 
+### `schemaHasStaleRows(execute, schema, belowGeneration): Promise<boolean>`
+
+Does the given schema still hold live rows below the target generation?
+ The service-local completion probe — small-table reality makes the scan
+ irrelevant cost-wise (piece 10: il costo è irrilevante).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| execute | `QueryExecutor` |  |
+| schema | `string` |  |
+| belowGeneration | `number` |  |
+
 ### `schemaHonestyIssue(field, prop): string \| null`
 
 `property` honesty gate — the declared name implies a format the schema
@@ -8576,6 +10400,30 @@ satisfies the hint; a bare `type:"string"` is a lie.
 |-----------|------|-------------|
 | field | `string` |  |
 | prop | `Record<string, unknown>` |  |
+
+### `sealEnvelope(key, generation, payload, headers): Promise<string>`
+
+Seal payload + sensitive headers into the wire envelope string.
+`key` is the 32-byte generation key from the MessageKeyProvider.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| key | `Uint8Array` |  |
+| generation | `number` |  |
+| payload | `unknown` |  |
+| headers | `Record<string, string>` |  |
+
+### `sealFieldValue(dek, subject, plaintext): Promise<string>`
+
+Seal a plaintext field value under the subject's DEK.
+`subject` must never contain `:` — the format grammar forbids it
+(uuids satisfy this by construction).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| dek | `Uint8Array` |  |
+| subject | `string` |  |
+| plaintext | `string` |  |
 
 ### `searchableTextColumns(columns): MetaColumn[]`
 
@@ -8607,7 +10455,7 @@ never masquerade as user edits.
 |-----------|------|-------------|
 | targetSchema | `Record<string, unknown> \| undefined` |  |
 | sourceSchema | `Record<string, unknown> \| undefined` |  |
-| sourceEntity | `{ key: string; entity: string; table: string } \| undefined` |  |
+| sourceEntity | `{ entity: string; table: string } \| undefined` |  |
 | map | `PayloadMap` |  |
 
 ### `sequencePartitionKey(_pattern, partitions): string`
@@ -8764,6 +10612,12 @@ Store the cache port and Redis info (called once after Redis connects).
 |-----------|------|-------------|
 | config | `SharedConfig` |  |
 
+### `setVaultSecrets(vault): void`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| vault | `VaultSecrets` |  |
+
 ### `sheetsFromNav(nav): DocSheet[]`
 
 `nav.sheets` → documentable sheet surfaces.
@@ -8790,6 +10644,37 @@ material this THROWS — an unsigned internal request must never reach the wire.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | d | `DecimalInput` |  |
+
+### `snapshotCallables(): typeOperator`
+
+Live snapshot read by createMicroservice after `onReady` subscriptions run.
+
+### `sortNavNodes(nodes, labelOf): ModuleNavNode[]`
+
+The recursive render-ordering contract (user-ratified 2026-11-27, extended
+ node-aware in the 2026-12 contract wave):
+
+ 1. pinned nodes occupy their 1-based `order` position — clamped to the
+    array length, colliding pins shifting forward, ties broken
+    alphabetically; every unpinned node fills the remaining slots
+    alphabetically by translated label (`labelOf` is injected — the wire
+    payload stays language-neutral);
+ 2. CREATE PAIRING: a popover-only leaf (`sidebar:false`) whose href is
+    exactly `<listHref>/create` with the list leaf in the same scope sits
+    immediately BEFORE its list leaf; the pair keeps the list leaf's
+    sorted position. Orphaned popover-only leaves (no list sibling in
+    scope) append last — visibility beats hiding;
+ 3. SETTINGS CLAMP: nodes with the reserved `settings` id are structurally
+    clamped last in their scope (parent A4) — never label-dependent, so
+    a translation can never float settings above operational groups;
+ 4. groups recurse under the same rule at every depth.
+
+ The input tree is never mutated; ordering is a pure re-arrangement.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| nodes | `typeOperator` |  |
+| labelOf | `(labelKey: string) => string` |  |
 
 ### `specifierTopPackage(specifier): string`
 
@@ -8853,14 +10738,38 @@ Example:
   &#125;); |
 | verify | `NatsRouteVerify` |  |
 
+### `sweepCryptoKeys(ports): Promise<SweepOutcome>`
+
+Execute one sweep pass over the owned schema. Never throws for row-level
+ physics — per-row failures are counted evidence, the pass completes and
+ the truth is reported; infrastructure failures (executor throws) DO
+ propagate — a dead database is not a partial sweep, it is no sweep.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| ports | `SweepPorts` |  |
+
+### `syncMeshFromInfra(store, ports): Promise<MeshSyncOutcome>`
+
+Boot/hint sync — pull the mesh rendezvous into the RAM store and pin the
+ custody-seal fact. Idempotent and monotonic: safe on every hint event.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| store | `RedisMeshRootStore` |  |
+| ports | `MeshSyncPorts` |  |
+
 ### `systemAuthUser(initiator): AuthUser`
 
 Synthetic `is_system` AuthUser for service-initiated outbound calls —
 the governed path for operations with no acting user (welcome emails on
-self-registration, scheduled jobs, lifecycle work). Same shape the
-is_system API-key path produces in verify-api-key.ts: RBAC bypasses via
-`isSystem`, so the call must ALWAYS travel the governed fabric — the
-sealed envelope (NATS) / provenance signature (HTTP) IS the proof, and a user-less service cannot forge it.
+self-registration, scheduled jobs, lifecycle work). A system process is
+NOT a user: it carries NO permissions at all, and RBAC lets it pass ONLY
+where the route explicitly declares `Permission.SYSTEM_PROCESS` — every
+legitimate machine flow is visible in the route's declaration, never
+implicit in a bypass. The call must ALWAYS travel the governed fabric —
+the sealed envelope (NATS) / provenance signature (HTTP) IS the proof,
+and a user-less service cannot forge it.
 
 `initiator` records WHO triggered the send (the real session actor when
 one exists, else the service code) — it is audit metadata, not identity.
@@ -8918,6 +10827,30 @@ Accessor — returns the capability record for a type.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | type | `ConfigType` |  |
+
+### `upsertNavLeaf(nodes, leaf, opts): ModuleNavNode[]`
+
+Insert-or-merge a leaf into the recursive tree — THE merge algebra of the
+ derivation (parent B3):
+
+ 1. the leaf's href already exists ANYWHERE in the tree → the leaf merges
+    IN PLACE through `merge` (or is replaced), preserving the authored
+    placement — a derived leaf NEVER duplicates because an authored
+    override exists and never pulls the leaf back to the fallback path;
+ 2. otherwise the leaf inserts into the group at `group_path` (empty =
+    root), materializing missing virtual groups deterministically through
+    `makeGroup` — appended in insertion order, since final ordering is
+    the render-time `sortNavNodes` composition;
+ 3. a path segment colliding with a LEAF id is a structural conflict and
+    throws — a leaf can never become a container.
+
+ Pure: the input tree is never mutated.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| nodes | `typeOperator` |  |
+| leaf | `ModuleNavLink` |  |
+| opts | `UpsertNavLeafOpts` |  |
 
 ### `usedSequenceTokens(source): Set<string>`
 
@@ -9003,7 +10936,18 @@ Pure process.env — no DB dependency.
 | code | `string` |  |
 | decl | `unknown` |  |
 
-### `validateNavDeclaration(code, decl, partOf): string \| null`
+### `validateFieldsecurityDeclaration(code, decl): string \| null`
+
+Validate an `endpoints.fieldsecurity` declaration — returns an error
+ string or null. Called at service.register enrollment so malformed census
+ data never reaches service_registry.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| code | `string` |  |
+| decl | `unknown` |  |
+
+### `validateNavDeclaration(code, decl, partOf, opts): string \| null`
 
 Validate a service's self-declared `endpoints.nav` contract — called at
 `service.register` time so a malformed declaration is REJECTED at
@@ -9027,6 +10971,7 @@ Every nav href / routes entry must live under SOME declared prefix.
 | code | `string` |  |
 | decl | `unknown` |  |
 | partOf | `string` |  |
+| opts | `{ platform_owner: boolean }` |  |
 
 ### `validateSequencePartitions(pattern, partitions): SequencePartitions`
 
@@ -9038,6 +10983,20 @@ every used token requires its field; unused slots must NOT be supplied
 |-----------|------|-------------|
 | pattern | `SequencePattern` |  |
 | partitions | `Partial<Record<SequenceSezToken, string>> \| undefined` |  |
+
+### `vaultSubject(scope, key): string`
+
+The DEK custody subject for a vault secret — one DEK per secret, the
+ unit of crypto-shredding and rotation. DASH-separated, never colons:
+ the envelope grammar embeds the subject in the ciphertext itself
+ (`enc:v1:<subject>:<payload>` — field-crypto.ts), so colons are format-
+ forbidden. Dash is unambiguous because scope/key are snake-only
+ identifiers (`[a-z0-9_]`) — the separator can never appear inside them.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| scope | `string` |  |
+| key | `string` |  |
 
 ### `verifyAccessToken(token, oidc): Promise<JwtClaims>`
 
@@ -9161,6 +11120,18 @@ Iterate every property schema a JSON schema declares — nested objects
 | schema | `Record<string, unknown>` |  |
 | prefix | `string` |  |
 
+### `wireCoreConsoleTransport(identity): void`
+
+Wire the core transport to the environment's own console floor — the ONE
+legitimate console writer, owned here where the floor already lives. Host
+runtimes without their own pipeline yet (browser apps pre-OTel, playwright
+harnesses, thin CLIs) call this once at boot; emissions then surface with
+core formatting instead of vanishing into the pre-wire buffer.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| identity | `CoreConsoleIdentity` |  |
+
 ### `wireEntityEventEmission(dal, serviceCode): Promise<void>`
 
 Composition-root wiring for the dal-pg entity-event emission —
@@ -9176,8 +11147,18 @@ with a settable `eventPort`.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| dal | `{ eventPort: EntityEventPort }` |  |
+| dal | `{ eventPort: EntityEventPort; ramIndexEventHandler: (event: { entity: string; uuid: string; action: string; version: bigint }) => Promise<void> }` |  |
 | serviceCode | `string` |  |
+
+### `wireRotationSweep(ports): Promise<void>`
+
+Wire both triggers. Returns nothing — the wiring is fire-and-forget
+ lifecycle machinery, and every failure mode inside is loud-but-never-
+ fatal (the next trigger or the next boot converges).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| ports | `RotationSweepWiringPorts` |  |
 
 ### `withCache(repo, port, logger): R`
 

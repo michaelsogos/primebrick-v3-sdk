@@ -60,13 +60,22 @@ function warnLegacyInboundOnce(): void {
  * transitional fallback and is warned once per process. Envelope integrity or
  * key failures throw — undecryptable content must never reach a handler.
  */
-export function decodeInboundMessage<T = unknown>(
+export async function decodeInboundMessage<T = unknown>(
   payload: Uint8Array,
   transportHeaders?: MsgHdrs,
-): InboundMessagePayload<T> {
+): Promise<InboundMessagePayload<T>> {
   const text = new TextDecoder().decode(payload);
   if (text === "") return { data: null as T, headers: transportHeaders, encrypted: false };
-  const parsed = extJsonParse(text) as unknown;
+  let parsed: unknown;
+  try {
+    parsed = extJsonParse(text) as unknown;
+  } catch {
+    // TOC-6(b): malformed non-JSON inbound IS plaintext/foreign traffic — a
+    // raw parse error must never escape the typed classification, because
+    // the consumer's instanceof chain would mislabel it MESSAGE_DECRYPT_FAILED
+    // and nak-loop a message that can NEVER become valid (deterministic poison).
+    throw new MessagePlaintextRejectedError();
+  }
   if (!isEnvelope(parsed)) {
     // A7 — hard reject: plaintext inbound is an attack or an ungoverned
     // publisher. The transitional passthrough is closed.
@@ -74,7 +83,7 @@ export function decodeInboundMessage<T = unknown>(
   }
   const provider = getMessageKeyProvider();
   if (!provider) throw new Error("MESSAGE_KEY_PROVIDER_UNAVAILABLE: encrypted payload cannot be opened");
-  const opened = openEnvelope(parsed, (generation) => provider.keyForGeneration(generation));
+  const opened = await openEnvelope(parsed, (generation) => provider.keyForGeneration(generation));
   return {
     data: opened.payload as T,
     headers: mergeInboundHeaders(transportHeaders, opened.headers),
@@ -128,10 +137,10 @@ export function messageWithInboundView<T>(msg: Msg, inbound: InboundMessagePaylo
   });
 }
 
-export function encodeOutboundMessage(
+export async function encodeOutboundMessage(
   data: unknown,
   hdrs?: Record<string, string>,
-): { payload: Uint8Array; transportHeaders: Record<string, string> } {
+): Promise<{ payload: Uint8Array; transportHeaders: Record<string, string> }> {
   const current = getMessageKeyProvider()?.currentKey() ?? null;
   if (current) {
     const configuredAuthHeaders = new Set<string>();
@@ -150,7 +159,7 @@ export function encodeOutboundMessage(
         transportHeaders[key] = value;
       }
     }
-    const wire = sealEnvelope(current.key, current.generation, data, sensitiveHeaders);
+    const wire = await sealEnvelope(current.key, current.generation, data, sensitiveHeaders);
     return { payload: new TextEncoder().encode(wire), transportHeaders };
   }
   // A7 — fail-closed by construction: no key material means something is

@@ -37,7 +37,7 @@
  * a bare `jobs.>`.
  *
  * NO ARM/DISARM API HERE: schedules are materialized exclusively by
- * primebrick-job's triggers engine — every `jobs.schedule.*` mirror is
+ * primebrick-chancellor's triggers engine — every `jobs.schedule.*` mirror is
  * owned by a `job_triggers` row. Modules declare jobs through
  * `declareSystemJobs` (`jobs.ctl.triggers.materialize`, system-jobs.ts);
  * user-made triggers ride the canonical entity API. The raw publish

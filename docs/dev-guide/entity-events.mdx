@@ -59,10 +59,10 @@ trigger may legitimately react to belongs under `events.`.
 `createMicroservice` derives the census emits from the same `entityDecls`
 that produce the CRUD routes — every served entity declares
 `events.<code>.<entity>.>` with a `payload_schema` typed from the entity's
-meta columns (real `after`/`before`/`delta` leaves), a `label_key` pointing
-at the entity's `.singular` translation, and an `entity` pointer marking
-where the snapshot lives in the payload (`after`). Hand-declared semantic
-emits merge on top via `options.events.emits`.
+meta columns (real `entity_diff.after`/`entity_diff.before`/`entity_diff.delta`
+leaves), a `label_key` pointing at the entity's `.singular` translation, and an
+`entity` pointer naming the entity/table context. Hand-declared semantic emits
+merge on top via `options.events.emits`.
 
 ## Retention
 
@@ -76,7 +76,7 @@ never block on a full subject (verified on NATS 2.14.3).
 ```ts
 {
   event: {                            // the STANDARD envelope — no op data
-    schema: 2,
+    schema: 3,
     service: "crm",
     subject: "events.crm.customer.019ae31f-…",
     emitted_at: "…",                  // ISO timestamp of the write
@@ -86,7 +86,7 @@ never block on a full subject (verified on NATS 2.14.3).
     uuid: "019ae31f-…",
     version: 7,                       // auditable entities only
   },
-  entity: {                           // row state — the single-row specialization
+  entity_diff: {                      // write state — lifecycle/write events only
     before: { … } | null,             // old row (optimistic-lock); null on create/bulk
     after:  { … } | null,             // RETURNING row; null on bulk
     delta:  { status: { old: "A", new: "B" } } | null,
@@ -107,13 +107,61 @@ self-contained. Deferred-tx (`beginTransaction`) commits drain the same
 individual writes atomically committed, not a bulk op. A consumer that
 needs row state re-reads via `svc.get`.
 
+## Semantic event emission
+
+Semantic `.on.<name>` events are emitted through `makeDomainEventEmitter` —
+never by hand-building an envelope and calling `publish` directly. The module
+authors one subject-keyed source map: the key is the complete subject, the
+value carries the consumer-owned parser (normally zod), the JSON Schema
+derived from that same parser, census i18n keys, and entity/table metadata.
+The SDK stays zod-less: it sees only the structural `safeParse` boundary.
+
+```ts
+const ACCOUNT_EVENTS = {
+  "events.crm.customer.on.high_value": {
+    schema: CustomerHighValueEvent,              // zod stays consumer-side
+    payload_schema: z.toJSONSchema(CustomerHighValueEvent),
+    label_key: "crm.events.customer_high_value.label",
+    description_key: "crm.events.customer_high_value.desc",
+    entity: { entity: "customer", table: "customers" },
+  },
+} as const;
+
+export const ACCOUNT_EVENTS_DECL = deriveModuleEventsDecl(ACCOUNT_EVENTS);
+const emitEvent = makeDomainEventEmitter({ serviceCode: "crm", events: ACCOUNT_EVENTS });
+
+await emitEvent("events.crm.customer.on.high_value", {
+  actor: actor.uuid,
+  entity: { uuid: customer.uuid },
+  headers: forwardAuthHeaders(msg),
+  payload: {
+    entity: customerSnapshot,      // direct snapshot — never before/after/delta
+    trigger: { metric: "annual_revenue", amount: 125000, threshold: 100000 },
+  },
+});
+```
+
+The primitive owns the platform envelope: callers never write `event`.
+Validation is mandatory on every emission in every environment. Undeclared
+subjects are compile-time impossible when the source map typing is preserved
+and are rejected at runtime regardless; malformed payloads throw before any
+message reaches `ENTITY_EVENTS`. `event.uuid` is the canonical row identity —
+snapshots are business/template content, never identity. Top-level `entity` in
+a semantic event is the direct entity snapshot; lifecycle write state lives
+only under `entity_diff`.
+
 ## API
 
+- `makeDomainEventEmitter({ serviceCode, events })` — governed semantic-event
+  emitter bound to the module's closed subject vocabulary.
+- `deriveModuleEventsDecl(events)` — derives the census/registry declaration
+  from the same authoring source, composing the platform envelope schema
+  around each event's domain schema.
 - `wireEntityEventEmission(dal, code)` — composition-root call, once per
   boot: ensures the stream and binds `dal.eventPort`.
 - `entityEventSubject(code, entity, uuid)` — canonical subject builder.
-- `entityEventPayloadSchema(meta)` — per-entity typed schema.
-- `ENTITY_EVENT_PAYLOAD_SCHEMA` — the generic wire contract.
+- `entityEventPayloadSchema(meta)` — per-entity typed lifecycle schema.
+- `ENTITY_EVENT_PAYLOAD_SCHEMA` — the generic lifecycle wire contract.
 
 Entities opt out with `@Entity(name, { events: false })` or silence single
 actions with `{ events: { except: ["delete", "purge"] } }` — absent means

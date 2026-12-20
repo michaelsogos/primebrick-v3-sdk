@@ -11,12 +11,13 @@
  *   service.relationFacet  → NEVER a leaf — bridge/edge entities (the
  *                            CRUD API stays for machine consumers; "not
  *                            consultable" means no standalone UI surface)
- *   service.dictFacet      → one `dict` leaf under the settings sibling —
- *                            the inline-editing vocabulary archetype
- *   otherwise              → standard list leaf at the module root +
- *                            `create` route when `permissions.create` is
- *                            declared (a read/audit-only entity derives
- *                            list-only by construction)
+ *   service.dictFacet      → one `dict` leaf under the recursive
+ *                            settings/enumerators group path — the
+ *                            inline-editing vocabulary archetype
+ *   otherwise              → standard list leaf in the module's operational
+ *                            placement + `create` route when
+ *                            `permissions.create` is declared (a read/audit-
+ *                            only entity derives list-only by construction)
  *
  * Opt-out: `nav: false` on the decl — the entity keeps its routes but
  * contributes no leaf (the ONLY escape hatch; absence must be chosen).
@@ -26,9 +27,30 @@
  * default merge onto the derived leaf by href, they NEVER suppress the
  * autowire, NEVER change a route, NEVER change a page kind. Nothing in
  * any module is non-standard because someone wanted a custom icon.
+ *
+ * 2026-12 contract wave (parent B3): the derivation emits the RECURSIVE
+ * virtual-group tree, never the legacy flat+siblings shape. Every tree
+ * manipulation composes the core nav-tree algebra (`upsertNavLeaf`) —
+ * placement precedence (user-ratified, parent A6):
+ *   1. an authored leaf with the same href ANYWHERE in the tree wins —
+ *      placement preserved, only cosmetics merge;
+ *   2. otherwise `EntityMeta.navigation.group_path` supplies placement;
+ *   3. otherwise structural derivation: dict → settings/enumerators,
+ *      standard → the module's `default_operational_group` when declared,
+ *      else the reserved `operational_area` group (self-rooted modules) or
+ *      the module tree root (shared-system modules — their owner folder in
+ *      the launcher projection is already the operational container).
  */
 
-import type { ModuleNavDeclaration, ModuleNavLink, PageRouteDeclaration } from "@primebrick/core";
+import {
+  isNavGroup,
+  upsertNavLeaf,
+  type ModuleNavDeclaration,
+  type ModuleNavGroup,
+  type ModuleNavLink,
+  type ModuleNavNode,
+  type PageRouteDeclaration,
+} from "@primebrick/core";
 import type { EntityRouteDecl } from "./service-routes.js";
 
 export interface DeriveEntityNavOpts {
@@ -39,13 +61,90 @@ export interface DeriveEntityNavOpts {
   suppress_entities?: ReadonlySet<string>;
 }
 
-function authoredEntities(nav: ModuleNavDeclaration): Set<string> {
-  const owned = new Set<string>();
-  for (const r of nav.routes ?? []) if (r.entity) owned.add(r.entity);
-  for (const sib of nav.siblings ?? []) {
-    for (const r of sib.routes ?? []) if (r.entity) owned.add(r.entity);
+/** The structural group-label conventions (parent B3) — the ONLY labels the
+ *  derivation may invent, because they belong to structure, never to
+ *  entities: settings is module-namespaced, enumerators/operational_area
+ *  are shared platform keys, authored custom groups follow the
+ *  `<module>.nav.groups.<id>` convention. Shared with the builtin merge —
+ *  one convention, one home. */
+export function derivedNavGroupFactory(module_ns: string) {
+  return (id: string): ModuleNavGroup => ({
+    kind: "group",
+    id,
+    label_key:
+      id === "settings"
+        ? `${module_ns}.settings.nav.label`
+        : id === "enumerators"
+          ? "app.nav.enumerators"
+          : id === "operational_area"
+            ? "app.nav.groups.operational_area"
+            : `${module_ns}.nav.groups.${id}`,
+    ...(id === "settings" ? { icon: "settings" } : id === "enumerators" ? { icon: "tables-dictionary" } : {}),
+    children: [],
+  });
+}
+
+/** The cosmetic merge policy (user-ratified 2026-11-27): the DERIVED leaf
+ *  owns structure — id, href, sidebar semantics; the AUTHored leaf
+ *  contributes ONLY cosmetics — label_key/icon/order/default. An icon can
+ *  never rewrite placement. Shared with the builtin merge. */
+export function cosmeticNavMerge(existing: ModuleNavLink, incoming: ModuleNavLink): ModuleNavLink {
+  return {
+    ...incoming,
+    ...(existing.label_key ? { label_key: existing.label_key } : {}),
+    ...(existing.icon ? { icon: existing.icon } : {}),
+    ...(existing.order !== undefined ? { order: existing.order } : {}),
+    ...(existing.default !== undefined ? { default: existing.default } : {}),
+  };
+}
+
+/** The catch-all potting — user-ratified doctrine 2026-12-20 (verbatim):
+ *  "la NAV NON PUO ESSERE MAI A 2 COLONNE, la 2° colonna serve a definire
+ *  cartelle di navigazione, mai leaf", and the correction: "esiste un preciso
+ *  default a colonna 2 che se non viene dichiarato finisce tutto li! calderone
+ *  unico — sibling di settings propri". The doctrine is ABSORPTION, never
+ *  rejection: any leaf sitting loose at the module root is unassigned, and
+ *  unassigned leaves default into the module's `default_operational_group`
+ *  when declared, otherwise the reserved `operational_area` group — the same
+ *  precedence entity derivation already applies (parent A6 step 3). Because
+ *  this runs inside `createMicroservice` on the FINAL merged tree, a loose
+ *  leaf at module root is impossible by construction: no authoring, no
+ *  derivation, no builtin contribution can produce one.
+ *
+ *  Scope discipline (the same algebra the entity derivation uses):
+ *  - self-rooted modules only: shared-system modules are wrapped in their
+ *    owner folder by the launcher projection — that folder IS the container;
+ *  - authored groups and their nested children are never touched;
+ *  - an existing catch-all group absorbs, never duplicates;
+ *  - leaf order is preserved; `default`/`sidebar`/cosmetics ride along.
+ *
+ *  Pure: the input tree is never mutated. */
+export interface PotUnassignedNavLeavesOpts {
+  /** Module code ("crm") — seeds the i18n label keys for a materialized group. */
+  module_code: string;
+  /** The module's declared default operational group, when any — absorbs
+   *  loose leaves in precedence over the reserved `operational_area`. */
+  default_operational_group?: string;
+  /** Self-rooted modules fuse at level 2 of their own root — loose leaves
+   *  there violate the folders-only doctrine. Shared-system modules render
+   *  inside the owner folder, which already is the operational container. */
+  self_rooted: boolean;
+}
+
+export function potUnassignedNavLeaves(
+  nodes: readonly ModuleNavNode[],
+  opts: PotUnassignedNavLeavesOpts,
+): ModuleNavNode[] {
+  if (!opts.self_rooted) return [...nodes];
+  const loose = nodes.filter((n): n is ModuleNavLink => !isNavGroup(n));
+  if (loose.length === 0) return [...nodes];
+  const target = opts.default_operational_group ?? "operational_area";
+  const makeGroup = derivedNavGroupFactory(opts.module_code);
+  let tree: ModuleNavNode[] = nodes.filter((n) => isNavGroup(n));
+  for (const leaf of loose) {
+    tree = upsertNavLeaf(tree, leaf, { group_path: [target], makeGroup, merge: cosmeticNavMerge });
   }
-  return owned;
+  return tree;
 }
 
 /** Columns editable on a create surface — class-derived semantics decide,
@@ -84,10 +183,26 @@ export function deriveEntityNav(
   const primary = nav.route_prefixes[0];
   if (!primary) return nav;
   const suppressed = opts.suppress_entities ?? new Set<string>();
+  const makeGroup = derivedNavGroupFactory(opts.module_code);
+  // Self-rooted ⟺ the collapsed single-segment primary prefix — the exact
+  // structure the enrollment validator derives (`/{part_of}/{code}`
+  // collapsing to `/{code}` when partOf === code). Shared-system modules
+  // carry a two-segment prefix (`/system/job`) by the same contract.
+  const selfRooted = primary === `/${opts.module_code}`;
 
-  const rootNav = [...nav.nav];
-  const rootRoutes = [...(nav.routes ?? [])];
-  const siblings = (nav.siblings ?? []).map((s) => ({ ...s, nav: [...s.nav], routes: [...(s.routes ?? [])] }));
+  let tree: ModuleNavNode[] = [...nav.nav];
+  const routes: PageRouteDeclaration[] = [...(nav.routes ?? [])];
+
+  /** Operational placement for standard entities — precedence step 3. */
+  const operationalPath = (metaPath: readonly string[] | undefined): readonly string[] => {
+    if (metaPath && metaPath.length > 0) return [...metaPath];
+    if (nav.default_operational_group) return [nav.default_operational_group];
+    return selfRooted ? ["operational_area"] : [];
+  };
+
+  const upsert = (leaf: ModuleNavLink, groupPath: readonly string[]) => {
+    tree = upsertNavLeaf(tree, leaf, { group_path: groupPath, makeGroup, merge: cosmeticNavMerge });
+  };
 
   for (const decl of decls) {
     if ((decl as { nav?: false }).nav === false) continue;
@@ -108,21 +223,10 @@ export function deriveEntityNav(
     }
     const table = svc.tableName;
     const isDict = svc.dictFacet !== undefined;
+    const metaGroupPath = decl.meta?.navigation?.group_path;
 
     if (isDict) {
       const settingsPrefix = `${primary}/settings`;
-      let sib = siblings.find((s) => s.id === "settings");
-      if (!sib) {
-        sib = {
-          id: "settings",
-          label_key: `${opts.module_code}.settings.nav.label`,
-          icon: "settings",
-          route_prefixes: [settingsPrefix],
-          nav: [],
-          routes: [],
-        };
-        siblings.push(sib);
-      }
       // `@ReasonOf` companions get the VERTICAL path by construction
       // (TIC-26, user-ratified): the flat table slug would condense the
       // meaning into one monster segment (`/settings/customers_deleted_at_reasons`);
@@ -139,60 +243,44 @@ export function deriveEntityNav(
       // seeds that already exist for every entity resolve with zero
       // duplication and a leaf never renames when it moves.
       const label_key = `${opts.module_code}.${table}.nav`;
-      if (!sib.nav.some((l) => l.href === href)) {
-        sib.nav.push({ id: table, label_key, href });
+      upsert(
+        { id: table, label_key, href },
+        metaGroupPath && metaGroupPath.length > 0 ? [...metaGroupPath] : ["settings", "enumerators"],
+      );
+      if (!routes.some((r) => r.route === href)) {
+        routes.push({ route: href, kind: "dict", entity: decl.entityName, label_key });
       }
-      (sib.routes ??= []).push({ route: href, kind: "dict", entity: decl.entityName, label_key });
       continue;
     }
 
-    // Standard entity — list leaf at the module root; create when the
-    // permission is declared (presence registers the route — the leaf
+    // Standard entity — list leaf in the operational placement; create when
+    // the permission is declared (presence registers the route — the leaf
     // never outlives the surface it points at).
     if (!decl.permissions.list) continue;
     const label_key = `${opts.module_code}.${table}.nav`;
     const listHref = `${primary}/${table}`;
-    if (!rootNav.some((l) => l.href === listHref)) {
-      rootNav.push({ id: table, label_key, href: listHref });
-    }
+    const placement = operationalPath(metaGroupPath);
+    upsert({ id: table, label_key, href: listHref }, placement);
     if (decl.permissions.create) {
       // The create leaf ALWAYS follows the route's fate (user-ratified
-      // 2026-11-27): the route exists ⟺ the leaf exists. What impacts the
-      // route impacts the leaf; the leaf-only opt-out never impacts the
-      // route. Placement (user-ratified same day): POPOVER-ONLY — the
-      // sidebar stays flat single-level, so the leaf is a flat sibling
-      // flagged `sidebar: false` (the sidebar skips it, the popover
-      // lists it). NOT nav_hidden: that channel is the server's
-      // access-denied reveal list, computed per-user — never declared.
-      const createHrefNav = `${listHref}/create`;
-      const derivedCreateLeaf = { id: `${table}-create`, label_key: `${opts.module_code}.${table}.nav.create`, href: createHrefNav, sidebar: false as boolean | undefined };
-      const authoredIdx = rootNav.findIndex((l) => l.href === createHrefNav);
-      if (authoredIdx >= 0) {
-        // Cosmetic merge (user-ratified 2026-11-27): the authored leaf contributes
-        // ONLY cosmetics — icon/label_key/order/default. The structure is the
-        // derivation's own: id, href, and sidebar:false (popover-only) are never
-        // overridable — an icon can never rewrite placement.
-        const a = rootNav[authoredIdx];
-        rootNav[authoredIdx] = {
-          ...derivedCreateLeaf,
-          ...(a.label_key ? { label_key: a.label_key } : {}),
-          ...(a.icon ? { icon: a.icon } : {}),
-          ...(a.order !== undefined ? { order: a.order } : {}),
-          ...(a.default !== undefined ? { default: a.default } : {}),
-        };
-      } else {
-        rootNav.push(derivedCreateLeaf);
-      }
+      // 2026-11-27): the route exists ⟺ the leaf exists. Placement
+      // (user-ratified same day): POPOVER-ONLY — `sidebar:false` is
+      // derived structure, never authored-overridable.
+      const createHref = `${listHref}/create`;
+      upsert(
+        { id: `${table}-create`, label_key: `${opts.module_code}.${table}.nav.create`, href: createHref, sidebar: false },
+        placement,
+      );
     }
-    if (!rootRoutes.some((r) => r.route === listHref)) {
-      rootRoutes.push({ route: listHref, kind: "list", entity: decl.entityName, label_key });
+    if (!routes.some((r) => r.route === listHref)) {
+      routes.push({ route: listHref, kind: "list", entity: decl.entityName, label_key });
     }
 
     if (decl.permissions.create) {
       const createHref = `${listHref}/create`;
-      if (!rootRoutes.some((r) => r.route === createHref)) {
+      if (!routes.some((r) => r.route === createHref)) {
         const fields = createFormFields(decl);
-        rootRoutes.push({
+        routes.push({
           route: createHref,
           kind: "create",
           entity: decl.entityName,
@@ -205,8 +293,7 @@ export function deriveEntityNav(
 
   return {
     ...nav,
-    nav: rootNav,
-    routes: rootRoutes,
-    ...(siblings.length ? { siblings } : {}),
+    nav: tree,
+    routes,
   };
 }

@@ -4,9 +4,9 @@
  * surface (`@Partition`, `@AuditTrail`, or `@Retention`).
  *
  * The job is declared in code (the code owns the interchange contract)
- * and materialized onto `job.job_triggers` via `declareSystemJobs` →
- * `jobs.ctl.triggers.materialize` on primebrick-job. The trigger row is
- * the declaration of record: primebrick-job's triggers engine arms the
+ * and materialized onto `chancellor.job_triggers` via `declareSystemJobs` →
+ * `jobs.ctl.triggers.materialize` on primebrick-chancellor. The trigger row is
+ * the declaration of record: primebrick-chancellor's triggers engine arms the
  * JetStream schedule, the due-forwarder republishes onto the
  * `<svc>.partition_maintenance` callable mounted here, and the owning
  * service executes the DAL partition maintenance inside its own
@@ -25,7 +25,7 @@
  * `needed=false` means no maintained surface — nothing is mounted and
  * nothing is materialized (a trigger for a job that can't run is a lie).
  *
- * Materialize goes through the governed control route (primebrick-job
+ * Materialize goes through the governed control route (primebrick-chancellor
  * down = the call rejects): retried every 30s and on
  * `service.gateway_online`. The reconcile is idempotent — re-declaring
  * the same contract is a pure read; a disabled (soft-deleted) trigger
@@ -98,8 +98,10 @@ export async function mountPartitionMaintenanceJob(
   const i18nNs = job.i18nNs();
 
   // The callable route — the actual executor, inside this process. A
-  // work item (queue `<svc>`): exactly one replica runs each fire. A
-  // system-lane dispatch carries NO user context (run_as:"system"
+  // durable work item: exactly one replica runs each fire, and the fire
+  // SURVIVES the service being down — retention enforcement must never be
+  // silently losable (a missed night is a compliance breach nobody sees).
+  // A system-lane dispatch carries NO user context (run_as:"system"
   // arms headers-free), so `verify: serviceLaneVerify` replaces the default
   // verifyNatsMessage L2 chain: the sealed-envelope provenance is the gate,
   // exactly as `dueLaneVerify("system")` defines the lane.
@@ -107,7 +109,7 @@ export async function mountPartitionMaintenanceJob(
     [
       {
         subject,
-        queue: svc,
+        durable: true,
         permissions: [],
         verify: serviceLaneVerify,
         payload_schema: { schema: PAYLOAD_JSON_SCHEMA, parse: parsePayload },
@@ -129,7 +131,7 @@ export async function mountPartitionMaintenanceJob(
   /** One materialize attempt — idempotent (an unchanged contract is a
    *  pure read). A failure is never fatal: the callable route above is
    *  ready regardless, and the retry loop re-attempts until
-   *  primebrick-job answers. */
+   *  primebrick-chancellor answers. */
   const tryDeclare = async (reason: string): Promise<void> => {
     if (armed) return;
     try {
@@ -158,7 +160,7 @@ export async function mountPartitionMaintenanceJob(
     }
   };
 
-  // Materialize now; if primebrick-job is unreachable the interval + the
+  // Materialize now; if primebrick-chancellor is unreachable the interval + the
   // gateway_online broadcast (ecosystem restart — services re-register)
   // keep retrying.
   void tryDeclare("boot");

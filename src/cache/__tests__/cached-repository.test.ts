@@ -85,6 +85,12 @@ class FakeCachePort implements CachePort {
     if (this.setShouldThrow) throw new Error("FakeCachePort.set forced throw");
     this.store.set(key, extJsonStringify(value));
   }
+  async setIfAbsent<T>(key: string, value: T, ttl: number): Promise<boolean> {
+    if (!Number.isFinite(ttl) || ttl <= 0) throw new Error("ttl must be positive");
+    if (this.store.has(key)) return false;
+    this.store.set(key, extJsonStringify(value));
+    return true;
+  }
   async del(key: string): Promise<void> {
     this.store.delete(key);
   }

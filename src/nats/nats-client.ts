@@ -5,7 +5,8 @@ import type { JetStreamClient, JetStreamManager, JsMsg } from "@nats-io/jetstrea
 import { context, propagation, trace, SpanKind, SpanStatusCode } from "@opentelemetry/api";
 import { logger } from "../lifecycle/logger.js";
 import { extJsonStringify } from "../json/ext-json.js";
-import { MessageIntegrityViolationError, MessagePlaintextRejectedError } from "./message-envelope.js";
+import { MessageIntegrityViolationError, MessageKeyUnknownError, MessagePlaintextRejectedError } from "./message-envelope.js";
+import { getMessageKeyProvider } from "./message-key-provider.js";
 import {
   decodeInboundMessage,
   encodeOutboundMessage,
@@ -35,11 +36,29 @@ import { getRedisClient } from "../cache/redis-client.js";
  * chain so completed-work stragglers are ack'd without re-execution.
  */
 const DEDUPE_LEASE_MS = 30_000;
+/** Compare-and-delete release (TOC-6(a)): the lease is only ours to delete
+ *  while the stored value is still our acquisition token — a lease since
+ *  re-acquired by a concurrent owner (expiry mid-processing under heartbeat
+ *  failure) must survive, or a third copy could enter the race. */
+const DEDUPE_RELEASE_LUA = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end`;
 const DEDUPE_HEARTBEAT_MS = 10_000;
 const DEDUPE_DONE_TTL_MS = 6 * 60 * 60 * 1000;
+
+/** Transport failures that self-classify by code-at-message-head — the
+ *  wire convention every MESSAGE_* error follows. At delivery-budget
+ *  exhaustion, a terminal error provably carrying one of these embeds
+ *  `cause:<CODE>` in the exhaustion detail (GAP-2/D8); anything else is
+ *  unproven and never re-labelled. */
+const TRANSPORT_SELF_CLASSIFYING_CODES = [
+  "MESSAGE_KEY_GENERATION_UNKNOWN",
+  "MESSAGE_KEY_PROVIDER_UNAVAILABLE",
+  "MESSAGE_PLAINTEXT_REJECTED",
+  "MESSAGE_INTEGRITY_VIOLATION",
+  "MESSAGE_DECRYPT_FAILED",
+];
 import type { AuthUser } from "../auth/types.js";
 
-export { msgHeader };
+export { msgHeader, buildMsgHeaders } from "./msg-headers.js";
 
 const natsTracer = trace.getTracer("@primebrick/sdk");
 
@@ -89,7 +108,7 @@ export async function publishJobResultMessage(
   headers: MsgHdrs | undefined,
   result: Pick<
     JobResultMessage,
-    "status" | "error_code" | "error_detail" | "fire_seq" | "duration_ms" | "report"
+    "status" | "error_code" | "error_detail" | "fire_seq" | "duration_ms" | "report" | "fire_attempts"
   >,
   /** Correlation the consumed message did NOT carry in headers but its
    *  payload declares (the `jobs.due.*` envelope contract stamps
@@ -136,6 +155,28 @@ export class NatsClient {
   private static serverVersion: string | null = null;
   private static serverUrl: string | null = null;
   private static connecting: Promise<NatsConnection> | null = null;
+  /**
+   * Work registered to run once the configured connection exists. Boot-time
+   * wiring that happens before the config-table connect (e.g. dal-init entity
+   * event emission) must NEVER open its own connection — it would resolve the
+   * loopback default and make the `nats_url` row dead everywhere (latent on
+   * host where the default coincides with dev truth, fatal inside containers).
+   */
+  private static connectHooks: Array<() => Promise<void>> = [];
+
+  /**
+   * Register work to execute once a connection is established. If one is
+   * already alive the hook is scheduled on the microtask queue. Hooks fire
+   * once, inside the establishing connect — boot ordering guarantee: the
+   * work completes before `getConnection` resolves, hence before traffic.
+   */
+  static onConnect(hook: () => Promise<void>): void {
+    if (NatsClient.isConnected()) {
+      void Promise.resolve().then(hook);
+      return;
+    }
+    NatsClient.connectHooks.push(hook);
+  }
 
   static async getConnection(url?: string): Promise<NatsConnection> {
     if (NatsClient.nc && !NatsClient.nc.isClosed()) return NatsClient.nc;
@@ -170,6 +211,11 @@ export class NatsClient {
         // ServerInfo.version is a string like "2.14.3".
         NatsClient.serverVersion = nc.info?.version ?? null;
         logger.done(`NATS ${NatsClient.serverVersion ?? "unknown"} connected (${natsUrl})`, { tags: ["core"] });
+        // Deferred boot wiring runs inside the establishing connect — the
+        // stream ensures/subscriptions it performs land on THIS configured
+        // connection, and boot does not proceed until they complete.
+        const hooks = NatsClient.connectHooks.splice(0);
+        for (const hook of hooks) await hook();
         return nc;
       } finally {
         NatsClient.connecting = null;
@@ -247,7 +293,7 @@ export class NatsClient {
    */
   static async publishEphemeralLossy(subject: string, data: unknown, hdrs?: Record<string, string>): Promise<void> {
     const nc = await NatsClient.getConnection();
-    const outbound = encodeOutboundMessage(data, hdrs);
+    const outbound = await encodeOutboundMessage(data, hdrs);
     const natsHeaders = headers();
     for (const [key, value] of Object.entries(outbound.transportHeaders)) {
       natsHeaders.set(key, value);
@@ -305,7 +351,7 @@ export class NatsClient {
         await context.with(trace.setSpan(parentCtx, span), async () => {
           const t0 = performance.now();
           try {
-            const inbound = decodeInboundMessage<T>(msg.data, msg.headers);
+            const inbound = await decodeInboundMessage<T>(msg.data, msg.headers);
             const view = messageWithInboundView(msg, inbound);
             const out = await handler(inbound.data, view);
             await publishJobResultMessage(subject, msg.headers, {
@@ -430,7 +476,7 @@ export class NatsClient {
     hdrs?: Record<string, string>,
   ): Promise<bigint> {
     const js = NatsClient.getJetStream();
-    const outbound = encodeOutboundMessage(data, hdrs);
+    const outbound = await encodeOutboundMessage(data, hdrs);
     const natsHeaders = headers();
     for (const [key, value] of Object.entries(outbound.transportHeaders)) {
       natsHeaders.set(key, value);
@@ -458,6 +504,22 @@ export class NatsClient {
    * `consumer` tunes the durable: `ackWaitMs` is the redelivery delay (size
    * it above the handler's worst case), `maxAckPending` caps in-flight
    * messages (concurrency), `maxDeliver` bounds retries.
+   *
+   * Consumer config convergence — when the durable already exists its
+   * live config is reconciled IN PLACE with the declaration (JetStream
+   * freezes creation-time config otherwise): `filterSubject` always, and
+   * each of `ackWaitMs`/`maxDeliver`/`maxAckPending` only when declared
+   * (undeclared fields carry no opinion and are never touched). The
+   * consumer is never deleted/recreated — that would replay the entire
+   * stream history. Convergence failure is logged and never boot-fatal.
+   *
+   * Delivery exhaustion — with `maxDeliver` declared, a handler/decode
+   * failure on the LAST delivery (deliveryCount >= maxDeliver) is
+   * terminal-by-budget: the server would never redeliver, so instead of
+   * a meaningless `nak()` the message is `term()`inated with a governed
+   * `MESSAGE_DELIVERY_EXHAUSTED` failure result (one single result per
+   * fire) and metadata-only evidence. Below the budget, failure semantics
+   * are unchanged (`nak(5000)` transient redelivery).
    *
    * @returns A handle whose `close()` stops the fetch loop.
    */
@@ -519,8 +581,80 @@ export class NatsClient {
         break;
       } catch (error) {
         const errCode = apiErrCode(error);
-        // 10014/10148 = consumer name already in use — already ensured.
-        if (errCode === 10014 || errCode === 10148) break;
+        // 10014/10148 = consumer name already in use. "Exists" is NOT "as
+        // declared": the server freezes creation-time config and add()
+        // never updates an existing durable, so without reconciliation the
+        // live consumer drifts forever from the code's declaration — this
+        // is exactly how `maxDeliver: 5` stayed dormant for months while
+        // the live durable kept max_deliver=-1. Converge IN PLACE only:
+        // delete+recreate is never acceptable because a fresh durable
+        // replays the entire stream history (proven empirically), while
+        // consumers.update preserves ack floor, term state and pending.
+        if (errCode === 10014 || errCode === 10148) {
+          try {
+            const info = await jsm.consumers.info(opts.stream, opts.durable);
+            const live = info.config;
+            // Undeclared fields carry no opinion and are never touched —
+            // otherwise two call sites with different intents would
+            // oscillate the shared config on every boot.
+            const delta: { filter_subject?: string; ack_wait?: number; max_deliver?: number; max_ack_pending?: number } = {};
+            const previous: Record<string, unknown> = {};
+            if (live.filter_subject !== opts.filterSubject) {
+              delta.filter_subject = opts.filterSubject;
+              previous.filter_subject = live.filter_subject;
+            }
+            if (opts.consumer?.ackWaitMs !== undefined) {
+              const desired = opts.consumer.ackWaitMs * 1e6;
+              if (live.ack_wait !== desired) {
+                delta.ack_wait = desired;
+                previous.ack_wait = live.ack_wait;
+              }
+            }
+            if (opts.consumer?.maxDeliver !== undefined && (live.max_deliver ?? -1) !== opts.consumer.maxDeliver) {
+              delta.max_deliver = opts.consumer.maxDeliver;
+              previous.max_deliver = live.max_deliver ?? -1;
+            }
+            if (opts.consumer?.maxAckPending !== undefined && live.max_ack_pending !== opts.consumer.maxAckPending) {
+              delta.max_ack_pending = opts.consumer.maxAckPending;
+              previous.max_ack_pending = live.max_ack_pending;
+            }
+            if (Object.keys(delta).length > 0) {
+              await jsm.consumers.update(opts.stream, opts.durable, delta);
+              const verify = await jsm.consumers.info(opts.stream, opts.durable);
+              const reconverged = Object.entries(delta).every(
+                ([key, value]) => (verify.config as unknown as Record<string, unknown>)[key] === value,
+              );
+              if (reconverged) {
+                logger.info(`JetStream consumer config converged on ${opts.stream}/${opts.durable}`, {
+                  tags: ["nats"],
+                  stream: opts.stream,
+                  durable: opts.durable,
+                  previous,
+                  applied: delta,
+                });
+              } else {
+                logger.error(`JetStream consumer config convergence verification failed on ${opts.stream}/${opts.durable} — continuing with live config`, {
+                  tags: ["nats"],
+                  stream: opts.stream,
+                  durable: opts.durable,
+                  delta_keys: Object.keys(delta),
+                });
+              }
+            }
+          } catch (convergenceError) {
+            // Convergence is best-effort, never boot-fatal: a consumer
+            // running with stale config is still functional, and the error
+            // surface here makes the drift visible instead of silent.
+            logger.error(`JetStream consumer config convergence failed on ${opts.stream}/${opts.durable} — continuing with live config`, {
+              tags: ["nats"],
+              stream: opts.stream,
+              durable: opts.durable,
+              err_code: apiErrCode(convergenceError),
+              error: convergenceError,
+            });
+          }
+          break;
+        }
         if (errCode === 10059) {
           logger.warn(`JetStream stream "${opts.stream}" not found — retrying in 5s`, { tags: ["nats"], attempt });
           await new Promise((r) => setTimeout(r, 5000));
@@ -546,11 +680,85 @@ export class NatsClient {
         let heartbeat: ReturnType<typeof setInterval> | undefined;
         let dedupeKey: string | undefined;
         let dedupeAcquired = false;
+        // Ownership token written at acquire time and reused verbatim by the
+        // heartbeat — freshness lives in the PX expiry, the VALUE is the
+        // compare-and-delete ownership proof (TOC-6(a)).
+        let dedupeLeaseValue: string | undefined;
         try {
           let inbound: InboundMessagePayload<T>;
-          try {
-            inbound = decodeInboundMessage<T>(m.data, m.headers);
-          } catch (decryptError) {
+          // Unknown-generation decode loop — a missing key is NOT proof of
+          // poison on first failure: the reactive self-heal is debounced
+          // fire-and-forget, so a rotation-hint loss or boot race would
+          // false-terminal honest traffic. Exactly ONE foreground vault
+          // refresh + ONE decode retry separate the two realities:
+          //   - retry decodes          → stale cache, normal path resumes;
+          //   - retry still misses on a ready vault → PROVEN terminal
+          //     (foreign/cross-env or trimmed generation — redelivery can
+          //     never heal it) → precise wire result + term();
+          //   - vault read throws / vault not ready → UNPROVEN — rethrow
+          //     into the outer transient nak, never term, never a failure
+          //     result (a later healthy read may still heal the message
+          //     and a false terminal row would be a lie).
+          // The loop re-enters the SAME classification on the retry decode:
+          // a generation healed by the refresh may still reveal an
+          // integrity violation, which must keep its terminal security
+          // semantics instead of falling into the transient path.
+          let keyRefreshAttempted = false;
+          for (;;) {
+            try {
+              inbound = await decodeInboundMessage<T>(m.data, m.headers);
+              break;
+            } catch (decryptError) {
+            if (decryptError instanceof MessageKeyUnknownError) {
+              if (!keyRefreshAttempted) {
+                keyRefreshAttempted = true;
+                // The provider cannot be null in practice — decodeInbound
+                // would have failed earlier with PROVIDER_UNAVAILABLE —
+                // but if it is, the failure stays transient by rethrow.
+                const provider = getMessageKeyProvider();
+                if (!provider) throw decryptError;
+                // ONE foreground truth read. If the vault read itself
+                // throws, the exception propagates into the outer catch:
+                // unproven state is a transient nak, never a term.
+                await provider.refresh();
+                if (!provider.ready()) throw decryptError;
+                continue;
+              }
+              const provider = getMessageKeyProvider();
+              if (provider?.ready()) {
+                // Terminal proof complete: a ready vault was just re-read
+                // in the foreground and still lacks the generation.
+                // Metadata-only security evidence FIRST — the term()+return
+                // bypasses the outer error logger, same invariant as the
+                // plaintext/integrity path below.
+                span.recordException(decryptError);
+                span.setStatus({ code: SpanStatusCode.ERROR });
+                logger.error("NATS terminal message rejection — terminating without delivery", {
+                  tags: ["nats", "security"],
+                  security_event: "nats_message_key_generation_unknown",
+                  subject,
+                  stream: opts.stream,
+                  durable: opts.durable,
+                  stream_sequence: m.seq,
+                  key_generation: peekEnvelopeGeneration(m.data),
+                  error_code: "MESSAGE_KEY_GENERATION_UNKNOWN",
+                });
+                await publishJobResultMessage(subject, m.headers, {
+                  status: "failed",
+                  error_code: "MESSAGE_KEY_GENERATION_UNKNOWN",
+                  error_detail: decryptError.message,
+                  fire_seq: m.seq,
+                  fire_attempts: m.info.deliveryCount,
+                });
+                // term() — redelivery stops here. The stream message is
+                // NOT deleted: it stays as forensic evidence.
+                m.term();
+                return;
+              }
+              // The vault became incomplete/unavailable between refresh
+              // and retry — unproven, redelivery is still correct.
+              throw decryptError;
+            }
             if (decryptError instanceof MessageIntegrityViolationError || decryptError instanceof MessagePlaintextRejectedError) {
               // Security evidence FIRST, before anything else: the term()+return
               // below bypasses the outer error logger, so without this log a
@@ -574,6 +782,7 @@ export class NatsClient {
                 error_code: decryptError instanceof MessagePlaintextRejectedError ? "MESSAGE_PLAINTEXT_REJECTED" : "MESSAGE_INTEGRITY_VIOLATION",
                 error_detail: decryptError.message,
                 fire_seq: m.seq,
+                fire_attempts: m.info.deliveryCount,
               });
               m.term();
               return;
@@ -583,8 +792,10 @@ export class NatsClient {
               error_code: "MESSAGE_DECRYPT_FAILED",
               error_detail: decryptError instanceof Error ? decryptError.message : String(decryptError),
               fire_seq: m.seq,
+              fire_attempts: m.info.deliveryCount,
             });
             throw decryptError;
+            }
           }
           let authUser: AuthUser | undefined;
           if (opts.verify) {
@@ -609,7 +820,7 @@ export class NatsClient {
               await publishJobResultMessage(
                 subject,
                 m.headers,
-                { status: "failed", error_code: "DENIED", fire_seq: m.seq },
+                { status: "failed", error_code: "DENIED", fire_seq: m.seq, fire_attempts: m.info.deliveryCount },
                 fallback,
               );
               m.term();
@@ -632,9 +843,9 @@ export class NatsClient {
           // process without dedupe, logged once below.
           dedupeKey = `natsjs:dedupe:${opts.stream}:${m.seq}`;
           const redis = getRedisClient();
-          let dedupeAcquired = false;
           if (redis !== null) {
-            const acquired = await redis.set(dedupeKey, String(Date.now()), {
+            dedupeLeaseValue = String(Date.now());
+            const acquired = await redis.set(dedupeKey, dedupeLeaseValue, {
               NX: true,
               PX: DEDUPE_LEASE_MS,
             });
@@ -659,7 +870,7 @@ export class NatsClient {
             m.working();
             if (dedupeAcquired) {
               getRedisClient()
-                ?.set(dedupeKey!, String(Date.now()), { PX: DEDUPE_LEASE_MS, XX: true })
+                ?.set(dedupeKey!, dedupeLeaseValue!, { PX: DEDUPE_LEASE_MS, XX: true })
                 .catch(() => {});
             }
           }, DEDUPE_HEARTBEAT_MS);
@@ -673,15 +884,24 @@ export class NatsClient {
               authUser,
             });
           } catch (handlerError) {
-            await publishJobResultMessage(subject, m.headers, {
-              status: "failed",
-              error_code: "HANDLER_ERROR",
-              error_detail:
-                handlerError instanceof Error ? handlerError.message : String(handlerError),
-              fire_seq: m.seq,
-              duration_ms: Math.round(performance.now() - t0),
-            });
-            if (opts.isTerminal?.(handlerError) === true) {
+            const terminal = opts.isTerminal?.(handlerError) === true;
+            const exhausted =
+              opts.consumer?.maxDeliver !== undefined && m.info.deliveryCount >= opts.consumer.maxDeliver;
+            // Exhausted-and-not-terminal publishes NOTHING here: the outer
+            // catch owns the single MESSAGE_DELIVERY_EXHAUSTED result —
+            // two results for one fire would double-publish the failure.
+            if (terminal || !exhausted) {
+              await publishJobResultMessage(subject, m.headers, {
+                status: "failed",
+                error_code: "HANDLER_ERROR",
+                error_detail:
+                  handlerError instanceof Error ? handlerError.message : String(handlerError),
+                fire_seq: m.seq,
+                fire_attempts: m.info.deliveryCount,
+                duration_ms: Math.round(performance.now() - t0),
+              });
+            }
+            if (terminal) {
               // Poison message — redelivery can never succeed, so terminate
               // instead of nak-looping. The lease is released: nothing will
               // ever reprocess this key, and DONE must not be written (the
@@ -689,7 +909,7 @@ export class NatsClient {
               clearInterval(heartbeat);
               if (dedupeAcquired) {
                 await getRedisClient()
-                  ?.del(dedupeKey!)
+                  ?.eval(DEDUPE_RELEASE_LUA, { keys: [dedupeKey!], arguments: [dedupeLeaseValue!] })
                   .catch(() => {});
               }
               m.term();
@@ -700,6 +920,7 @@ export class NatsClient {
           await publishJobResultMessage(subject, m.headers, {
             status: "succeeded",
             fire_seq: m.seq,
+            fire_attempts: m.info.deliveryCount,
             duration_ms: Math.round(performance.now() - t0),
             report: typeof out === "object" && out !== null ? out : undefined,
           });
@@ -720,15 +941,57 @@ export class NatsClient {
           clearInterval(heartbeat);
           // Failure path — release the lease so redelivery reprocesses
           // fresh instead of deferring against a dead worker's key.
+          // Compare-and-delete: only while the token is still ours (TOC-6).
           if (dedupeAcquired) {
             await getRedisClient()
-              ?.del(dedupeKey!)
+              ?.eval(DEDUPE_RELEASE_LUA, { keys: [dedupeKey!], arguments: [dedupeLeaseValue!] })
               .catch(() => {});
           }
           span.recordException(error as Error);
           span.setStatus({ code: SpanStatusCode.ERROR });
-          logger.error(`Error processing JetStream message on "${subject}"`, { tags: ["nats"], error: error });
-          m.nak(5000);
+          // Delivery-budget exhaustion: with maxDeliver declared, at the
+          // last delivery a nak() is semantically empty — the server will
+          // never redeliver, so the message would die silently (proven
+          // empirically: num_pending=0, num_ack_pending=0, no log, no row).
+          // Terminate VISIBLY instead: metadata-only evidence + one
+          // governed failure result. The wire code states the exhaustion
+          // fact, not the underlying error class — an unproven decrypt or
+          // infrastructure failure is never re-labelled as poison.
+          const exhausted =
+            opts.consumer?.maxDeliver !== undefined && m.info.deliveryCount >= opts.consumer.maxDeliver;
+          if (exhausted) {
+            logger.error(`NATS delivery exhaustion — terminating without redelivery on "${subject}"`, {
+              tags: ["nats"],
+              event: "nats_delivery_exhausted",
+              subject,
+              stream: opts.stream,
+              durable: opts.durable,
+              stream_sequence: m.seq,
+              delivery_count: m.info.deliveryCount,
+              error_name: error instanceof Error ? error.name : "unknown",
+            });
+            // GAP-2/D8 cause chain: transport failures self-classify by
+            // code-at-message-head (the wire convention — MESSAGE_* errors
+            // carry their own code). When the terminal error is provably
+            // one of those, embed `cause:<CODE>` so the failure budget
+            // attributes the truthful class (crypto-caused exhaustion must
+            // never misattribute job_fault). An arbitrary handler throw is
+            // NOT proof of anything — never re-labelled, the detail stays
+            // bare (the original design invariant).
+            const rawError = error instanceof Error ? error.message : String(error);
+            const cause = TRANSPORT_SELF_CLASSIFYING_CODES.find((c) => rawError.startsWith(c));
+            await publishJobResultMessage(subject, m.headers, {
+              status: "failed",
+              error_code: "MESSAGE_DELIVERY_EXHAUSTED",
+              error_detail: `MESSAGE_DELIVERY_EXHAUSTED: delivery budget exhausted after ${m.info.deliveryCount} deliveries${cause ? ` — cause:${cause}` : ""} — last error: ${rawError}`,
+              fire_seq: m.seq,
+              fire_attempts: m.info.deliveryCount,
+            });
+            m.term();
+          } else {
+            logger.error(`Error processing JetStream message on "${subject}"`, { tags: ["nats"], error: error });
+            m.nak(5000);
+          }
         } finally {
           span.end();
         }

@@ -19,10 +19,16 @@
 // entity rows. The sanctioned seam is declared in .devin/check-standards.json
 // (raw-sql allowPaths) — never via inline suppression.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { createRequire } from "node:module";
+import { readTextFile } from "../fs-bun/fs-bun.js";
+import { joinPath } from "../path/path-utils.js";
+
+// bun-native resolution (R.26 option A — empirically probed on Bun v1.4):
+// Bun.resolveSync(spec, service_root) resolves from the SERVICE's own
+// node_modules exactly like createRequire(servicePkg), and the global
+// require() of the resolved absolute path loads CJS synchronously — the
+// dependency-posture contract (the engine never hardcodes a dependency)
+// is preserved bit for bit. Bun.pathToFileURL replaces node:url.
+declare const require: (id: string) => unknown;
 import {
   claimedRoutesFromRegistry,
   collectCensusOptions,
@@ -67,9 +73,8 @@ export interface DocsPgClient {
 export async function loadDocsDbDrivers(
   service_root: string,
 ): Promise<Pick<DocsCompilers, "ts" | "PgClient">> {
-  const req = createRequire(join(service_root, "package.json"));
-  const ts = req("typescript") as typeof import("typescript");
-  const { Client } = req("pg") as {
+  const ts = require(Bun.resolveSync("typescript", service_root)) as typeof import("typescript");
+  const { Client } = require(Bun.resolveSync("pg", service_root)) as {
     Client: new (cfg: { connectionString: string }) => DocsPgClient;
   };
   return { ts, PgClient: Client };
@@ -82,8 +87,8 @@ export async function loadDocsCompilers(
   const drivers = await loadDocsDbDrivers(service_root);
   const svelte = (
     await import(
-      pathToFileURL(
-        join(svelte_root ?? service_root, "node_modules/svelte/compiler/index.js"),
+      Bun.pathToFileURL(
+        joinPath(svelte_root ?? service_root, "node_modules/svelte/compiler/index.js"),
       ).href
     )
   ).default as SvelteCompilerPort;
@@ -180,16 +185,16 @@ export interface RemoteDocsFe {
  * `openSheet('<key>')`). Mutates the passed collections (the scripts'
  * historical behavior).
  */
-export function applyRemoteFacts(
+export async function applyRemoteFacts(
   fe: RemoteDocsFe,
   routes: DocRoute[],
   sheets: DocSheet[],
   deps: ExtractDeps,
-): void {
+): Promise<void> {
   const dispatch: RemoteDispatchMap = { pages: {}, sheets: {} };
   for (const entry of fe.dispatch ?? [{ file: "index.ts", pages: true, sheets: true }]) {
     const d = parseRemoteDispatch(
-      readFileSync(join(fe.src_dir, entry.file), "utf8"),
+      await readTextFile(joinPath(fe.src_dir, entry.file)),
       {
         ...(entry.pages !== false
           ? { component_url_routes: routes.filter((r) => r.component_url).map((r) => r.route) }
@@ -204,15 +209,15 @@ export function applyRemoteFacts(
   for (const r of routes) {
     const file = dispatch.pages[r.route];
     if (!file) continue;
-    fe.assertWithinRoot(fe.src_dir, join(fe.src_dir, file));
-    r.facts = extractRemoteFacts(readFileSync(join(fe.src_dir, file), "utf8"), r.route, deps);
+    fe.assertWithinRoot(fe.src_dir, joinPath(fe.src_dir, file));
+    r.facts = extractRemoteFacts(await readTextFile(joinPath(fe.src_dir, file)), r.route, deps);
   }
   for (const s of sheets) {
     const file = dispatch.sheets[s.key];
     if (!file) continue;
-    fe.assertWithinRoot(fe.src_dir, join(fe.src_dir, file));
+    fe.assertWithinRoot(fe.src_dir, joinPath(fe.src_dir, file));
     s.facts = extractRemoteFacts(
-      readFileSync(join(fe.src_dir, file), "utf8"),
+      await readTextFile(joinPath(fe.src_dir, file)),
       `sheet:${s.key}`,
       deps,
     );
@@ -241,16 +246,16 @@ export interface HostDocsFe {
  * Returns the final route list (routeMap mutated in place — declared
  * routes gain `.facts`).
  */
-export function applyHostFacts(
+export async function applyHostFacts(
   fe: HostDocsFe,
   routes: DocRoute[],
   registry: RegistryRow[],
   service_code: string,
   deps: ExtractDeps,
-): DocRoute[] {
+): Promise<DocRoute[]> {
   const routeMap = new Map(routes.map((r) => [r.route, r]));
   const claimed = new Set(claimedRoutesFromRegistry(registry, service_code));
-  const allHostRoutes = walkHostPages(fe.routes_root).map((f) =>
+  const allHostRoutes = (await walkHostPages(fe.routes_root)).map((f) =>
     routeFromHostFile(f, fe.routes_root),
   );
   const unclaimed = allHostRoutes.filter(
@@ -263,7 +268,7 @@ export function applyHostFacts(
       !r.startsWith("/dev/") &&
       !(fe.exclude?.(r) ?? false),
   );
-  const hostFacts = extractHostRouteSet(
+  const hostFacts = await extractHostRouteSet(
     fe.routes_root,
     allHostRoutes.filter((r) => routeMap.has(r) || unclaimed.includes(r)),
     deps,
@@ -282,7 +287,7 @@ export function applyHostFacts(
 // ── report + order reconcile (identical console block) ──────────────────
 
 /** Print the generation report and reconcile `_order.json` on disk. */
-export function printDocsReport(report: RenderReport, out_dir: string): void {
+export async function printDocsReport(report: RenderReport, out_dir: string): Promise<void> {
   console.log(`generated ${report.emitted.length} page(s) → docs/user-guide/generated`);
   for (const f of report.emitted) console.log(`  + ${f}`);
   if (report.skipped.length) {
@@ -294,7 +299,7 @@ export function printDocsReport(report: RenderReport, out_dir: string): void {
   if (report.ghosts_deleted.length) {
     console.log(`ghosts deleted: ${report.ghosts_deleted.join(", ")}`);
   }
-  const ord = reconcileOrder(out_dir);
+  const ord = await reconcileOrder(out_dir);
   if (ord.added.length || ord.dropped.length) {
     console.log(`_order.json: +${ord.added.length} -${ord.dropped.length}`);
   }
