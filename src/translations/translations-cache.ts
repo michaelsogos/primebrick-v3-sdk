@@ -46,8 +46,16 @@ export class TranslationsCache {
       if (cached && typeof cached === "object" && "data" in cached && "etag" in cached) {
         return cached as CacheEntry<I18nDict>;
       }
-      // Legacy: wrap the raw dict into a CacheEntry
-      return await wrapCacheEntry(cached as I18nDict);
+      // Legacy: wrap the raw dict into a CacheEntry — but with cached_at 0,
+      // never Date.now(). A legacy entry carries no provenance: wrapping it
+      // with a fresh timestamp mints false freshness and blinds the
+      // read-side rebuild check (latestWrite <= cached_at) forever — a
+      // poisoned empty dict then serves raw keys to every user permanently
+      // (the system:it-IT incident, 2026-12-20). cached_at 0 is the honest
+      // value: infinitely stale, so the consumer rebuilds on first read and
+      // rewrites a proper envelope — self-healing by construction.
+      const legacy = await wrapCacheEntry(cached as I18nDict);
+      return { ...legacy, cached_at: 0 };
     } catch {
       return null;
     }
