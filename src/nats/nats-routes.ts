@@ -352,7 +352,7 @@ export async function makeNatsRoutes<TReq = unknown>(
     const processCore = async (msg: Msg): Promise<void> => {
       const t0 = performance.now();
       try {
-        const inbound = decodeInboundMessage(msg.data, msg.headers);
+        const inbound = await decodeInboundMessage(msg.data, msg.headers);
         const view = messageWithInboundView(msg, inbound);
         const user = await verifyAndAuthorize(view, route);
         const request = runContract(route, inbound.data);
@@ -439,20 +439,20 @@ export async function makeNatsRequestRoute<TReq = unknown, TRes = unknown>(
     // request/reply chain runs identically on `pin.<instance-id>.<subject>`,
     // so a test can callNats its own replica deterministically.
     const processCore = async (msg: Msg): Promise<void> => {
-      const replyError = (code: string, message: string, extra?: Record<string, unknown>) => {
+      const replyError = async (code: string, message: string, extra?: Record<string, unknown>) => {
         if (msg.reply) {
-          const outbound = encodeOutboundMessage({ error: { code, message, ...(extra ? { extra } : {}) } });
+          const outbound = await encodeOutboundMessage({ error: { code, message, ...(extra ? { extra } : {}) } });
           msg.respond(outbound.payload);
         }
       };
       const t0 = performance.now();
       try {
-        const inbound = decodeInboundMessage(msg.data, msg.headers);
+        const inbound = await decodeInboundMessage(msg.data, msg.headers);
         const view = messageWithInboundView(msg, inbound);
         const user = await verifyAndAuthorize(view, route);
         const request = runContract(route, inbound.data);
         const result = await route.handler({ user, request, msg: view });
-        if (msg.reply) msg.respond(encodeOutboundMessage(result ?? null).payload);
+        if (msg.reply) msg.respond((await encodeOutboundMessage(result ?? null)).payload);
         await publishJobResultMessage(route.subject, msg.headers, {
           status: "succeeded",
           duration_ms: Math.round(performance.now() - t0),
@@ -516,6 +516,7 @@ export async function callNats<TRes = unknown>(
   const inbox = createInbox();
   const timeoutMs = opts.timeoutMs ?? 5000;
 
+  const outbound = await encodeOutboundMessage(data, opts.headers);
   return new Promise<TRes>((resolve, reject) => {
     const timer = setTimeout(() => {
       sub.unsubscribe();
@@ -537,7 +538,7 @@ export async function callNats<TRes = unknown>(
             reject(new Error(`no responders for ${subject}`));
             continue;
           }
-          const decoded = decodeInboundMessage<unknown>(msg.data, msg.headers).data;
+          const decoded = (await decodeInboundMessage<unknown>(msg.data, msg.headers)).data;
           if (isReplyError(decoded)) {
             reject(new Error(`${decoded.error.code}: ${decoded.error.message}`));
           } else {
@@ -549,7 +550,6 @@ export async function callNats<TRes = unknown>(
       }
     })();
 
-    const outbound = encodeOutboundMessage(data, opts.headers);
     let hdrs;
     const transportEntries = Object.entries(outbound.transportHeaders);
     if (transportEntries.length > 0) {

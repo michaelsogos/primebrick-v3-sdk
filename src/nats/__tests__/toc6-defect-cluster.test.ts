@@ -155,20 +155,20 @@ function endlessAfterFirst(first: ReturnType<typeof fakeJsMsg>) {
     .mockImplementation(async () => new Promise(() => {}));
 }
 
-function decodePublishedResult(call: unknown[]): Record<string, unknown> {
+async function decodePublishedResult(call: unknown[]): Promise<Record<string, unknown>> {
   const payload = call[1] as Uint8Array | string;
   const text = typeof payload === "string" ? payload : new TextDecoder().decode(payload);
   const parsed = extJsonParse(text) as Record<string, unknown>;
   // Result publications are envelope-sealed when the provider is ready.
   if (typeof parsed.gen === "number" || typeof parsed.gen === "bigint") {
     const key = deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material", Number(parsed.gen));
-    const opened = openEnvelope(parsed as never, () => key);
+    const opened = await openEnvelope(parsed as never, () => key);
     return opened.payload as Record<string, unknown>;
   }
   return parsed;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
   mocks.redisStore.clear();
   setMessageKeyProvider(null);
@@ -177,14 +177,14 @@ beforeEach(() => {
   NatsClient.close();
 });
 
-describe("TOC-6 (a) — dedupe lease release on transient failure", () => {
+describe("TOC-6 (a) — dedupe lease release on transient failure", async () => {
   it("a transient handler failure releases the lease so redelivery reprocesses fresh", async () => {
     const provider = await readyProvider();
     setMessageKeyProvider(provider);
     const current = provider.currentKey();
     const outer = natsHeaders();
     outer.set(JOB_RUN_ID_HEADER, "run-aaa");
-    const wire = sealEnvelope(current!.key, current!.generation, { x: 1 }, {});
+    const wire = await sealEnvelope(current!.key, current!.generation, { x: 1 }, {});
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer, 1);
     endlessAfterFirst(msg);
     const handler = vi.fn(async () => {
@@ -216,7 +216,7 @@ describe("TOC-6 (a) — dedupe lease release on transient failure", () => {
     const current = provider.currentKey();
     const outer = natsHeaders();
     outer.set(JOB_RUN_ID_HEADER, "run-bbb");
-    const wire = sealEnvelope(current!.key, current!.generation, { x: 1 }, {});
+    const wire = await sealEnvelope(current!.key, current!.generation, { x: 1 }, {});
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer, 1);
     endlessAfterFirst(msg);
     const leaseKey = "natsjs:dedupe:SVC:77";
@@ -259,7 +259,7 @@ describe("TOC-6 (a) — dedupe lease release on transient failure", () => {
   });
 });
 
-describe("TOC-6 (b) — malformed plaintext terminates, never nak-loops", () => {
+describe("TOC-6 (b) — malformed plaintext terminates, never nak-loops", async () => {
   it("garbage bytes are terminal MESSAGE_PLAINTEXT_REJECTED — term once, never nak, handler never runs", async () => {
     const provider = await readyProvider();
     setMessageKeyProvider(provider);
@@ -291,7 +291,7 @@ describe("TOC-6 (b) — malformed plaintext terminates, never nak-loops", () => 
       typeof subject === "string" && subject.startsWith("jobs.result."),
     );
     expect(resultCalls.length).toBeGreaterThan(0);
-    const payload = decodePublishedResult(resultCalls[0]);
+    const payload = await decodePublishedResult(resultCalls[0]);
     expect(payload.error_code).toBe("MESSAGE_PLAINTEXT_REJECTED");
 
     const securityLogs = errorSpy.mock.calls.filter(
@@ -303,14 +303,14 @@ describe("TOC-6 (b) — malformed plaintext terminates, never nak-loops", () => 
   });
 });
 
-describe("TOC-6 (c) — the result carries the FIRE attempt count (1-based)", () => {
+describe("TOC-6 (c) — the result carries the FIRE attempt count (1-based)", async () => {
   it("a fire consumed at deliveryCount=3 publishes its result with fire_attempts=3", async () => {
     const provider = await readyProvider();
     setMessageKeyProvider(provider);
     const current = provider.currentKey();
     const outer = natsHeaders();
     outer.set(JOB_RUN_ID_HEADER, "run-ddd");
-    const wire = sealEnvelope(current!.key, current!.generation, { x: 1 }, {});
+    const wire = await sealEnvelope(current!.key, current!.generation, { x: 1 }, {});
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer, 3);
     endlessAfterFirst(msg);
     const handler = vi.fn(async () => ({ ok: true }));
@@ -329,7 +329,7 @@ describe("TOC-6 (c) — the result carries the FIRE attempt count (1-based)", ()
       typeof subject === "string" && subject.startsWith("jobs.result."),
     );
     expect(resultCalls.length).toBeGreaterThan(0);
-    const payload = decodePublishedResult(resultCalls[0]);
+    const payload = await decodePublishedResult(resultCalls[0]);
     expect(payload.status).toBe("succeeded");
     expect(Number(payload.fire_attempts)).toBe(3);
   });
@@ -340,7 +340,7 @@ describe("TOC-6 (c) — the result carries the FIRE attempt count (1-based)", ()
     const current = provider.currentKey();
     const outer = natsHeaders();
     outer.set(JOB_RUN_ID_HEADER, "run-eee");
-    const wire = sealEnvelope(current!.key, current!.generation, { x: 1 }, {});
+    const wire = await sealEnvelope(current!.key, current!.generation, { x: 1 }, {});
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer, 1);
     endlessAfterFirst(msg);
     const handler = vi.fn(async () => ({ ok: true }));
@@ -359,7 +359,7 @@ describe("TOC-6 (c) — the result carries the FIRE attempt count (1-based)", ()
       typeof subject === "string" && subject.startsWith("jobs.result."),
     );
     expect(resultCalls.length).toBeGreaterThan(0);
-    const payload = decodePublishedResult(resultCalls[0]);
+    const payload = await decodePublishedResult(resultCalls[0]);
     expect(Number(payload.fire_attempts)).toBe(1);
   });
 });

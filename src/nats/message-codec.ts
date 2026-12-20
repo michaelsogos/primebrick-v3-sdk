@@ -60,10 +60,10 @@ function warnLegacyInboundOnce(): void {
  * transitional fallback and is warned once per process. Envelope integrity or
  * key failures throw — undecryptable content must never reach a handler.
  */
-export function decodeInboundMessage<T = unknown>(
+export async function decodeInboundMessage<T = unknown>(
   payload: Uint8Array,
   transportHeaders?: MsgHdrs,
-): InboundMessagePayload<T> {
+): Promise<InboundMessagePayload<T>> {
   const text = new TextDecoder().decode(payload);
   if (text === "") return { data: null as T, headers: transportHeaders, encrypted: false };
   let parsed: unknown;
@@ -83,7 +83,7 @@ export function decodeInboundMessage<T = unknown>(
   }
   const provider = getMessageKeyProvider();
   if (!provider) throw new Error("MESSAGE_KEY_PROVIDER_UNAVAILABLE: encrypted payload cannot be opened");
-  const opened = openEnvelope(parsed, (generation) => provider.keyForGeneration(generation));
+  const opened = await openEnvelope(parsed, (generation) => provider.keyForGeneration(generation));
   return {
     data: opened.payload as T,
     headers: mergeInboundHeaders(transportHeaders, opened.headers),
@@ -137,10 +137,10 @@ export function messageWithInboundView<T>(msg: Msg, inbound: InboundMessagePaylo
   });
 }
 
-export function encodeOutboundMessage(
+export async function encodeOutboundMessage(
   data: unknown,
   hdrs?: Record<string, string>,
-): { payload: Uint8Array; transportHeaders: Record<string, string> } {
+): Promise<{ payload: Uint8Array; transportHeaders: Record<string, string> }> {
   const current = getMessageKeyProvider()?.currentKey() ?? null;
   if (current) {
     const configuredAuthHeaders = new Set<string>();
@@ -159,7 +159,7 @@ export function encodeOutboundMessage(
         transportHeaders[key] = value;
       }
     }
-    const wire = sealEnvelope(current.key, current.generation, data, sensitiveHeaders);
+    const wire = await sealEnvelope(current.key, current.generation, data, sensitiveHeaders);
     return { payload: new TextEncoder().encode(wire), transportHeaders };
   }
   // A7 — fail-closed by construction: no key material means something is

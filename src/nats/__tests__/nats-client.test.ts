@@ -82,13 +82,13 @@ function resetPlaintextWarningForTest(): void {
 }
 
 describe("NatsClient", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     // Reset singleton state via close
     NatsClient.close();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.restoreAllMocks();
   });
 
@@ -99,7 +99,7 @@ describe("NatsClient", () => {
     expect(natsConnect).toHaveBeenCalledTimes(1);
   });
 
-  it("getJetStream throws before getConnection()", () => {
+  it("getJetStream throws before getConnection()", async () => {
     expect(() => NatsClient.getJetStream()).toThrow(/not initialized/);
   });
 
@@ -123,7 +123,7 @@ describe("NatsClient", () => {
 });
 
 describe("NatsClient.publishEphemeralLossy", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     setMessageKeyProvider(null);
     resetAuthConfigForTest();
@@ -161,7 +161,7 @@ describe("NatsClient.publishEphemeralLossy", () => {
 
     const parsed = extJsonParse(wireText);
     expect(isEnvelope(parsed)).toBe(true);
-    const opened = openEnvelope(parsed as never, (generation) => provider.keyForGeneration(generation));
+    const opened = await openEnvelope(parsed as never, (generation) => provider.keyForGeneration(generation));
     expect(opened.payload).toEqual({ secret_field: "topsecret-value", count: 42n });
     expect(opened.headers).toEqual({ "x-user-id": "user-123", "X-User-Email": "user@example.com" });
   });
@@ -205,7 +205,7 @@ describe("NatsClient.publishEphemeralLossy", () => {
     const [, payload, opts] = mocks.mockPublish.mock.calls[0];
     expect(opts.headers.get("auth-principal")).toBeUndefined();
     expect(opts.headers.get("auth-permissions")).toBeUndefined();
-    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(payload)) as never, (generation) =>
+    const opened = await openEnvelope(extJsonParse(new TextDecoder().decode(payload)) as never, (generation) =>
       provider.keyForGeneration(generation),
     );
     expect((opened.headers as Record<string, string>)["auth-principal"]).toBe("user-custom");
@@ -221,7 +221,7 @@ describe("NatsClient.publishEphemeralLossy", () => {
     const [subject, payload] = mocks.mockPublish.mock.calls[0];
     expect(subject).toBe("test.subject");
     expect(payload).toBeInstanceOf(Uint8Array);
-    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(payload)) as never, (g) => provider.keyForGeneration(g));
+    const opened = await openEnvelope(extJsonParse(new TextDecoder().decode(payload)) as never, (g) => provider.keyForGeneration(g));
     expect((opened.payload as { id: bigint }).id).toBe(42n);
     expect((opened.payload as { name: string }).name).toBe("test");
   });
@@ -233,14 +233,14 @@ describe("NatsClient.publishEphemeralLossy", () => {
     const data = { count: 9007199254740993n, nested: { value: 123n } };
     await NatsClient.publishEphemeralLossy("bigint.subject", data);
     const payload = mocks.mockPublish.mock.calls[0][1] as Uint8Array;
-    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(payload)) as never, (g) => provider.keyForGeneration(g));
+    const opened = await openEnvelope(extJsonParse(new TextDecoder().decode(payload)) as never, (g) => provider.keyForGeneration(g));
     expect((opened.payload as typeof data).count).toBe(9007199254740993n);
     expect((opened.payload as typeof data).nested.value).toBe(123n);
   });
 });
 
 describe("NatsClient.publish", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     setMessageKeyProvider(null);
     resetAuthConfigForTest();
@@ -269,14 +269,14 @@ describe("NatsClient.publish", () => {
 
     const parsed = extJsonParse(wireText);
     expect(isEnvelope(parsed)).toBe(true);
-    const opened = openEnvelope(parsed as never, (generation) => provider.keyForGeneration(generation));
+    const opened = await openEnvelope(parsed as never, (generation) => provider.keyForGeneration(generation));
     expect(opened.payload).toEqual({ secret_field: "durable-secret", entity_id: 99n });
     expect(opened.headers).toEqual({ "x-user-id": "user-456" });
   });
 });
 
 describe("NatsClient.jetstreamSubscribe encryption", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     setMessageKeyProvider(null);
     resetAuthConfigForTest();
@@ -313,7 +313,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     expect(current).not.toBeNull();
     const outer = natsHeaders();
     outer.set("traceparent", "00-test-trace");
-    const wire = sealEnvelope(current!.key, current!.generation, { durable_secret: "sealed-durable" }, { "x-user-id": "user-js" });
+    const wire = await sealEnvelope(current!.key, current!.generation, { durable_secret: "sealed-durable" }, { "x-user-id": "user-js" });
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer);
     endlessAfterFirst(msg);
     const handler = vi.fn(async () => {});
@@ -344,7 +344,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     setMessageKeyProvider(provider);
     const current = provider.currentKey();
     expect(current).not.toBeNull();
-    const wire = extJsonParse(sealEnvelope(current!.key, current!.generation, { durable_secret: "sealed-durable" }, {})) as {
+    const wire = extJsonParse(await sealEnvelope(current!.key, current!.generation, { durable_secret: "sealed-durable" }, {})) as {
       enc: number;
       gen: number;
       iv: string;
@@ -405,7 +405,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     material = { generation: 8, generations: { "7": "test-partb-material-7", "8": "test-partb-material-8" } };
 
     const gen8Key = deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material-8", 8);
-    const wire = sealEnvelope(gen8Key, 8, { durable_secret: "sealed-with-gen-8" }, {});
+    const wire = await sealEnvelope(gen8Key, 8, { durable_secret: "sealed-with-gen-8" }, {});
     const outer = natsHeaders();
     outer.set("x-job-schedule-subject", "jobs.schedule.chancellor.test-schedule");
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer);
@@ -433,7 +433,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     // the only result published is the success after the handler ran.
     const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
     expect(resultPublishes).toHaveLength(1);
-    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
+    const opened = await openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
       provider.keyForGeneration(g),
     );
     const resultPayload = opened.payload as { status?: string; error_code?: string };
@@ -445,7 +445,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     const provider = await readyProvider(); // vault knows generation 7 only — generation 37 never exists
     setMessageKeyProvider(provider);
     const foreignKey = deriveMessageKey(MESSAGE_KEY_PART_A, "foreign-partb-material", 37);
-    const wire = sealEnvelope(foreignKey, 37, { durable_secret: "undecryptable-poison" }, {});
+    const wire = await sealEnvelope(foreignKey, 37, { durable_secret: "undecryptable-poison" }, {});
     const outer = natsHeaders();
     outer.set("x-job-schedule-subject", "jobs.schedule.chancellor.poison-schedule");
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer);
@@ -490,7 +490,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     // never the legacy umbrella MESSAGE_DECRYPT_FAILED.
     const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
     expect(resultPublishes).toHaveLength(1);
-    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
+    const opened = await openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
       provider.keyForGeneration(g),
     );
     const resultPayload = opened.payload as Record<string, unknown>;
@@ -515,7 +515,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     failReads = true;
 
     const foreignKey = deriveMessageKey(MESSAGE_KEY_PART_A, "foreign-partb-material", 37);
-    const wire = sealEnvelope(foreignKey, 37, { durable_secret: "undecryptable-poison" }, {});
+    const wire = await sealEnvelope(foreignKey, 37, { durable_secret: "undecryptable-poison" }, {});
     const outer = natsHeaders();
     outer.set("x-job-schedule-subject", "jobs.schedule.chancellor.poison-schedule");
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer);
@@ -545,7 +545,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
 });
 
 describe("NatsClient.jetstreamSubscribe consumer convergence", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     setMessageKeyProvider(null);
     resetAuthConfigForTest();
@@ -589,7 +589,7 @@ describe("NatsClient.jetstreamSubscribe consumer convergence", () => {
     setMessageKeyProvider(provider);
     const current = provider.currentKey();
     expect(current).not.toBeNull();
-    const wire = sealEnvelope(current!.key, current!.generation, { job_secret: "convergence-test" }, {});
+    const wire = await sealEnvelope(current!.key, current!.generation, { job_secret: "convergence-test" }, {});
     const outer = natsHeaders();
     outer.set("x-job-schedule-subject", "jobs.schedule.chancellor.exhaustion-schedule");
     const msg = fakeJsMsg(new TextEncoder().encode(wire), outer, deliveryCount);
@@ -715,7 +715,7 @@ describe("NatsClient.jetstreamSubscribe consumer convergence", () => {
     // would double-publish for a single fire.
     const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
     expect(resultPublishes).toHaveLength(1);
-    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
+    const opened = await openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
       provider.keyForGeneration(g),
     );
     const resultPayload = opened.payload as Record<string, unknown>;
@@ -731,7 +731,7 @@ describe("NatsClient.jetstreamSubscribe consumer convergence", () => {
 // errors self-classify by code-at-message-head (the wire convention). A
 // provable cause embeds `cause:<CODE>` in the detail so the failure budget
 // attributes the truthful class; an unproven error is never re-labelled.
-describe("NatsClient.jetstreamSubscribe delivery-exhaustion cause chain (GAP-2)", () => {
+describe("NatsClient.jetstreamSubscribe delivery-exhaustion cause chain (GAP-2)", async () => {
   it("crypto-caused exhaustion embeds the classified cause — the budget can attribute platform_crypto", async () => {
     const { msg, provider } = await sealedJobMsg(5);
     const handler = vi.fn(async () => { throw new Error("MESSAGE_DECRYPT_FAILED: envelope integrity check failed"); });
@@ -749,7 +749,7 @@ describe("NatsClient.jetstreamSubscribe delivery-exhaustion cause chain (GAP-2)"
 
     const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
     expect(resultPublishes).toHaveLength(1);
-    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
+    const opened = await openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
       provider.keyForGeneration(g),
     );
     const resultPayload = opened.payload as Record<string, unknown>;
@@ -774,7 +774,7 @@ describe("NatsClient.jetstreamSubscribe delivery-exhaustion cause chain (GAP-2)"
 
     const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
     expect(resultPublishes).toHaveLength(1);
-    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
+    const opened = await openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
       provider.keyForGeneration(g),
     );
     const resultPayload = opened.payload as Record<string, unknown>;
@@ -800,7 +800,7 @@ describe("NatsClient.jetstreamSubscribe delivery-exhaustion cause chain (GAP-2)"
     expect(msg.term).not.toHaveBeenCalled();
     const resultPublishes = mocks.mockJsPublish.mock.calls.filter(([subject]) => subject === "jobs.result.durable.subject");
     expect(resultPublishes).toHaveLength(1);
-    const opened = openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
+    const opened = await openEnvelope(extJsonParse(new TextDecoder().decode(resultPublishes[0]![1] as Uint8Array)) as never, (g) =>
       provider.keyForGeneration(g),
     );
     expect((opened.payload as Record<string, unknown>).error_code).toBe("HANDLER_ERROR");
@@ -824,8 +824,12 @@ describe("NatsClient.jetstreamSubscribe delivery-exhaustion cause chain (GAP-2)"
   });
 });
 
+async function flushAsyncProcessing(attempts = 40): Promise<void> {
+  for (let i = 0; i < attempts; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
 describe("NatsClient.subscribe", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     setMessageKeyProvider(null);
     resetAuthConfigForTest();
@@ -837,7 +841,7 @@ describe("NatsClient.subscribe", () => {
     setMessageKeyProvider(provider);
     const key = await provider.currentKey();
     const handler = vi.fn();
-    const wire = sealEnvelope(key.key, key.generation, { id: 99n, action: "create" }, {});
+    const wire = await sealEnvelope(key.key, key.generation, { id: 99n, action: "create" }, {});
     const testMsg = {
       data: new TextEncoder().encode(wire),
       reply: "",
@@ -853,7 +857,7 @@ describe("NatsClient.subscribe", () => {
     await NatsClient.getConnection();
     await NatsClient.subscribe("test.subject", handler);
     // Wait for the async handler to process
-    await new Promise((resolve) => setImmediate(resolve));
+    await flushAsyncProcessing();
 
     expect(handler).toHaveBeenCalledTimes(1);
     const [parsed] = handler.mock.calls[0];
@@ -868,7 +872,7 @@ describe("NatsClient.subscribe", () => {
     expect(current).not.toBeNull();
     const outerHeaders = natsHeaders();
     outerHeaders.set("x-job-run-id", "run-9");
-    const wire = sealEnvelope(current!.key, current!.generation, { secret_field: "sealed-value" }, { "x-user-id": "user-999" });
+    const wire = await sealEnvelope(current!.key, current!.generation, { secret_field: "sealed-value" }, { "x-user-id": "user-999" });
     const handler = vi.fn();
     const testMsg = {
       data: new TextEncoder().encode(wire),
@@ -883,7 +887,7 @@ describe("NatsClient.subscribe", () => {
 
     await NatsClient.getConnection();
     await NatsClient.subscribe("test.subject", handler);
-    await new Promise((resolve) => setImmediate(resolve));
+    await flushAsyncProcessing();
 
     expect(handler).toHaveBeenCalledTimes(1);
     const [data, raw] = handler.mock.calls[0];
@@ -897,7 +901,7 @@ describe("NatsClient.subscribe", () => {
     setMessageKeyProvider(provider);
     const current = provider.currentKey();
     expect(current).not.toBeNull();
-    const wire = sealEnvelope(current!.key, current!.generation, { secret_field: "sealed-value" }, { "x-user-id": "user-view" });
+    const wire = await sealEnvelope(current!.key, current!.generation, { secret_field: "sealed-value" }, { "x-user-id": "user-view" });
     const respond = vi.fn(() => true);
     const testMsg = {
       data: new TextEncoder().encode(wire),
@@ -914,7 +918,7 @@ describe("NatsClient.subscribe", () => {
 
     await NatsClient.getConnection();
     await NatsClient.subscribe("test.subject", handler);
-    await new Promise((resolve) => setImmediate(resolve));
+    await flushAsyncProcessing();
 
     expect(handler).toHaveBeenCalledTimes(1);
     const [, view] = handler.mock.calls[0] as [unknown, {
@@ -937,7 +941,7 @@ describe("NatsClient.subscribe", () => {
     setMessageKeyProvider(provider);
     const current = provider.currentKey();
     expect(current).not.toBeNull();
-    const wire = extJsonParse(sealEnvelope(current!.key, current!.generation, { secret_field: "sealed-value" }, {})) as {
+    const wire = extJsonParse(await sealEnvelope(current!.key, current!.generation, { secret_field: "sealed-value" }, {})) as {
       enc: number;
       gen: number;
       iv: string;
@@ -953,7 +957,7 @@ describe("NatsClient.subscribe", () => {
 
     await NatsClient.getConnection();
     await NatsClient.subscribe("test.subject", handler);
-    await new Promise((resolve) => setImmediate(resolve));
+    await flushAsyncProcessing();
 
     expect(handler).not.toHaveBeenCalled();
   });
@@ -976,7 +980,7 @@ describe("NatsClient.subscribe", () => {
     await NatsClient.getConnection();
     await NatsClient.subscribe("test.subject", handler);
 
-    await new Promise((resolve) => setImmediate(resolve));
+    await flushAsyncProcessing();
 
     expect(handler).toHaveBeenCalledTimes(1);
     expect(handler.mock.calls[0][0]).toBeNull();

@@ -293,7 +293,7 @@ export class NatsClient {
    */
   static async publishEphemeralLossy(subject: string, data: unknown, hdrs?: Record<string, string>): Promise<void> {
     const nc = await NatsClient.getConnection();
-    const outbound = encodeOutboundMessage(data, hdrs);
+    const outbound = await encodeOutboundMessage(data, hdrs);
     const natsHeaders = headers();
     for (const [key, value] of Object.entries(outbound.transportHeaders)) {
       natsHeaders.set(key, value);
@@ -351,7 +351,7 @@ export class NatsClient {
         await context.with(trace.setSpan(parentCtx, span), async () => {
           const t0 = performance.now();
           try {
-            const inbound = decodeInboundMessage<T>(msg.data, msg.headers);
+            const inbound = await decodeInboundMessage<T>(msg.data, msg.headers);
             const view = messageWithInboundView(msg, inbound);
             const out = await handler(inbound.data, view);
             await publishJobResultMessage(subject, msg.headers, {
@@ -476,7 +476,7 @@ export class NatsClient {
     hdrs?: Record<string, string>,
   ): Promise<bigint> {
     const js = NatsClient.getJetStream();
-    const outbound = encodeOutboundMessage(data, hdrs);
+    const outbound = await encodeOutboundMessage(data, hdrs);
     const natsHeaders = headers();
     for (const [key, value] of Object.entries(outbound.transportHeaders)) {
       natsHeaders.set(key, value);
@@ -706,7 +706,7 @@ export class NatsClient {
           let keyRefreshAttempted = false;
           for (;;) {
             try {
-              inbound = decodeInboundMessage<T>(m.data, m.headers);
+              inbound = await decodeInboundMessage<T>(m.data, m.headers);
               break;
             } catch (decryptError) {
             if (decryptError instanceof MessageKeyUnknownError) {

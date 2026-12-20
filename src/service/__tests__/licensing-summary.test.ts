@@ -34,7 +34,7 @@ function makeNatsMock() {
       [Symbol.asyncIterator]: async function* () {
         yield {
           data: new TextEncoder().encode(
-            sealEnvelope(REG_TEST_KEY, REG_TEST_GENERATION, { registered: true }, {}),
+            await sealEnvelope(REG_TEST_KEY, REG_TEST_GENERATION, { registered: true }, {}),
           ),
         };
         await new Promise(() => {});
@@ -50,11 +50,11 @@ function makeNatsMock() {
   };
 }
 
-function registerPayload(raw: Uint8Array): Record<string, unknown> {
-  return openEnvelope(
+async function registerPayload(raw: Uint8Array): Promise<Record<string, unknown>> {
+  return (await openEnvelope(
     extJsonParse(new TextDecoder().decode(raw)) as never,
     (generation) => (generation === REG_TEST_GENERATION ? REG_TEST_KEY : null),
-  ).payload as Record<string, unknown>;
+  )).payload as Record<string, unknown>;
 }
 
 const baseConfig = {
@@ -65,7 +65,7 @@ const baseConfig = {
 };
 
 describe("summarizeLicensingManifest — end-user licensing summary", () => {
-  it("derives a truthful MIT/compliant summary from a legacy clean-MIT manifest", () => {
+  it("derives a truthful MIT/compliant summary from a legacy clean-MIT manifest", async () => {
     expect(
       summarizeLicensingManifest({
         artifact: "brick-probe",
@@ -84,7 +84,7 @@ describe("summarizeLicensingManifest — end-user licensing summary", () => {
     });
   });
 
-  it("marks conditional matrix verdicts as compliant-with-obligations and copies a commercial self-license verbatim", () => {
+  it("marks conditional matrix verdicts as compliant-with-obligations and copies a commercial self-license verbatim", async () => {
     expect(
       summarizeLicensingManifest({
         artifact: "commercial-brick",
@@ -113,7 +113,7 @@ describe("summarizeLicensingManifest — end-user licensing summary", () => {
     });
   });
 
-  it("marks copyleft obligations beyond the notice/license-text baseline as compliant-with-obligations without needing a policy verdict", () => {
+  it("marks copyleft obligations beyond the notice/license-text baseline as compliant-with-obligations without needing a policy verdict", async () => {
     expect(
       summarizeLicensingManifest({
         artifact: "legacy-lgpl-brick",
@@ -132,7 +132,7 @@ describe("summarizeLicensingManifest — end-user licensing summary", () => {
     });
   });
 
-  it("copies undeclared verbatim and never invents a self-license", () => {
+  it("copies undeclared verbatim and never invents a self-license", async () => {
     expect(
       summarizeLicensingManifest({
         artifact: "undeclared-brick",
@@ -149,7 +149,7 @@ describe("summarizeLicensingManifest — end-user licensing summary", () => {
     });
   });
 
-  it("copies invalid-declaration verbatim and never invents a self-license", () => {
+  it("copies invalid-declaration verbatim and never invents a self-license", async () => {
     expect(
       summarizeLicensingManifest({
         artifact: "invalid-brick",
@@ -166,7 +166,7 @@ describe("summarizeLicensingManifest — end-user licensing summary", () => {
     });
   });
 
-  it("never emits the future violations state from pack-time evidence", () => {
+  it("never emits the future violations state from pack-time evidence", async () => {
     const summary = summarizeLicensingManifest({
       artifact: "gated-brick",
       packages: [{ packageKey: "alpha@1.0.0", policyVerdict: "allowed", obligations: ["notice"] }],
@@ -175,7 +175,7 @@ describe("summarizeLicensingManifest — end-user licensing summary", () => {
     expect(summary?.deps_violations).toBe(0);
   });
 
-  it("rejects non-object or malformed manifest shapes as unreadable evidence", () => {
+  it("rejects non-object or malformed manifest shapes as unreadable evidence", async () => {
     expect(summarizeLicensingManifest(null)).toBeUndefined();
     expect(summarizeLicensingManifest("not-a-manifest")).toBeUndefined();
     expect(summarizeLicensingManifest({ artifact: "broken", packages: "not-an-array" })).toBeUndefined();
@@ -201,21 +201,21 @@ describe("summarizeLicensingManifest — end-user licensing summary", () => {
 describe("readLicensingSummary — boot-time manifest evidence", () => {
   let dir: string;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), "licensing-summary-"));
     return () => rmSync(dir, { recursive: true, force: true });
   });
 
-  it("returns undefined when licensing-manifest.json is absent", () => {
+  it("returns undefined when licensing-manifest.json is absent", async () => {
     expect(readLicensingSummary(dir)).toBeUndefined();
   });
 
-  it("returns undefined instead of throwing when licensing-manifest.json is invalid JSON", () => {
+  it("returns undefined instead of throwing when licensing-manifest.json is invalid JSON", async () => {
     writeFileSync(join(dir, "licensing-manifest.json"), "{not json", "utf8");
     expect(readLicensingSummary(dir)).toBeUndefined();
   });
 
-  it("reads a valid manifest from the service cwd as end-user evidence", () => {
+  it("reads a valid manifest from the service cwd as end-user evidence", async () => {
     writeFileSync(
       join(dir, "licensing-manifest.json"),
       extJsonStringify({
@@ -254,7 +254,7 @@ describe("ServiceRegistrar licensing payload", () => {
     } as const;
     const registrar = new ServiceRegistrar(nats as never, { ...baseConfig, licensing });
     await registrar.register();
-    const payload = registerPayload(nats.conn.publish.mock.calls[0][1]);
+    const payload = await registerPayload(nats.conn.publish.mock.calls[0][1]);
     expect(nats.conn.publish.mock.calls[0][0]).toBe(SERVICE_SUBJECTS.REGISTER);
     expect(payload.licensing).toEqual({
       ...licensing,
@@ -268,7 +268,7 @@ describe("ServiceRegistrar licensing payload", () => {
   it("omits the licensing key in service.register when no manifest summary exists", async () => {
     const registrar = new ServiceRegistrar(nats as never, baseConfig);
     await registrar.register();
-    const payload = registerPayload(nats.conn.publish.mock.calls[0][1]);
+    const payload = await registerPayload(nats.conn.publish.mock.calls[0][1]);
     expect("licensing" in payload).toBe(false);
   });
 

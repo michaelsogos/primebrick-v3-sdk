@@ -2,16 +2,19 @@ import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { internalFetch, configureInternalClient, resetInternalClient } from "../internal-client.js";
 import { MessageKeyProvider, setMessageKeyProvider } from "../../nats/message-key-provider.js";
 import { resetHttpSigningForTest } from "../../auth/http-signing.js";
+import { setCurrentServiceCode, currentServiceCode } from "../../service/service-identity.js";
 
 describe("internalFetch", () => {
   beforeEach(async () => {
+    setCurrentServiceCode("testsvc");
     resetInternalClient();
     const provider = new MessageKeyProvider(async () => ({ generation: 7, generations: { "7": "test-partb-material" } }));
     await provider.refresh();
     setMessageKeyProvider(provider);
     resetHttpSigningForTest();
   });
-  afterEach(() => vi.unstubAllGlobals());
+  const realFetch = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = realFetch; });
 
   it("throws fail-closed when not configured", async () => {
     await expect(internalFetch("http://x/health")).rejects.toThrow("not configured");
@@ -23,7 +26,7 @@ describe("internalFetch", () => {
       "x-primebrick-client-shield-key": "k1",
     }));
     const spy = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", spy);
+    globalThis.fetch = spy as never;
 
     await internalFetch("http://us/api", {
       method: "POST",
@@ -43,7 +46,7 @@ describe("internalFetch", () => {
       "x-primebrick-client-shield-key": "k1",
     }));
     const spy = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", spy);
+    globalThis.fetch = spy as never;
 
     await internalFetch("http://us/api", {
       headers: { "User-Agent": "evil/1.0", "x-primebrick-client-shield-key": "spoofed" },
