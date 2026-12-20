@@ -98,7 +98,8 @@ describe("MessageKeyProvider reactive self-heal", () => {
     expect(reads).toBeLessThanOrEqual(2);
   });
 
-  it("derivation stays stable — reactive path changes no crypto", () => {
-    expect(deriveMessageKey("a", "b", 1)).toEqual(deriveMessageKey("a", "b", 1));
+  it("derivation stays stable — reactive path changes no crypto", async () => {
+    const [ka, kb] = await Promise.all([deriveMessageKey("a", "b", 1), deriveMessageKey("a", "b", 1)]);
+    expect(Array.from(ka)).toEqual(Array.from(kb));
   });
 });

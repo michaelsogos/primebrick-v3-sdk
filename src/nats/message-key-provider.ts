@@ -23,7 +23,7 @@
  * this constant without the certification mechanism in place: removing it
  * silently downgrades fabric encryption to single-control.
  */
-import { createHmac } from "node:crypto";
+import { hmacSha256Web } from "../crypto/hmac-web.js";
 
 /**
  * parte_A — fleet-common derivation root. See the posterity note above.
@@ -38,8 +38,10 @@ export interface MessageKeyMaterial {
   generations: Record<string, string>;
 }
 
-export function deriveMessageKey(partA: string, partB: string, generation: number): Buffer {
-  return createHmac("sha256", partA).update(`${partB}:${generation}`).digest();
+export async function deriveMessageKey(partA: string, partB: string, generation: number): Promise<Uint8Array> {
+  // byte-identical digest by algorithm definition — HMAC-SHA256 has no
+  // implementation degrees of freedom, so keys derived pre/post purge match.
+  return hmacSha256Web(new TextEncoder().encode(partA), `${partB}:${generation}`);
 }
 
 /**
@@ -50,7 +52,7 @@ export function deriveMessageKey(partA: string, partB: string, generation: numbe
 export type MessageKeyMaterialReader = () => Promise<MessageKeyMaterial | null>;
 
 export class MessageKeyProvider {
-  private keys = new Map<number, Buffer>();
+  private keys = new Map<number, Uint8Array>();
   private currentGeneration: number | null = null;
 
   constructor(
@@ -89,10 +91,12 @@ export class MessageKeyProvider {
     this.keys.clear();
     this.currentGeneration = null;
     if (!material) return;
-    for (const [gen, partB] of Object.entries(material.generations ?? {})) {
-      const g = Number(gen);
-      if (Number.isFinite(g) && partB) this.keys.set(g, deriveMessageKey(this.partA, partB, g));
-    }
+    await Promise.all(
+      Object.entries(material.generations ?? {}).map(async ([gen, partB]) => {
+        const g = Number(gen);
+        if (Number.isFinite(g) && partB) this.keys.set(g, await deriveMessageKey(this.partA, partB, g));
+      }),
+    );
     if (this.keys.has(material.generation)) this.currentGeneration = material.generation;
   }
 
@@ -101,7 +105,7 @@ export class MessageKeyProvider {
   }
 
   /** Publishers seal ONLY with the current generation. */
-  currentKey(): { key: Buffer; generation: number } | null {
+  currentKey(): { key: Uint8Array; generation: number } | null {
     if (this.currentGeneration === null) {
       this.refreshReactive();
       return null;
@@ -112,7 +116,7 @@ export class MessageKeyProvider {
 
   /** Consumers open with whatever generation the message was sealed with —
    *  any generation inside the retained window (7-day cap, autowired). */
-  keyForGeneration(generation: number): Buffer | null {
+  keyForGeneration(generation: number): Uint8Array | null {
     const key = this.keys.get(generation) ?? null;
     if (!key) this.refreshReactive();
     return key;

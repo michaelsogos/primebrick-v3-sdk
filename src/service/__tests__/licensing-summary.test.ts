@@ -15,7 +15,7 @@ import { SERVICE_SUBJECTS } from "../service-lifecycle-subjects.js";
 import { ServiceRegistrar } from "../service-registrar.js";
 
 const REG_TEST_GENERATION = 7;
-const REG_TEST_KEY = deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material", REG_TEST_GENERATION);
+const REG_TEST_KEY = await deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material", REG_TEST_GENERATION);
 
 async function wireRegProvider(): Promise<void> {
   const provider = new MessageKeyProvider(async () => ({

@@ -61,7 +61,7 @@ describe("http-server provenance enforcement", () => {
     ({ server } = await bootServer("enforce"));
     const port = (server!.address() as { port: number }).port;
     const payload = extJsonStringify({ probe: 1 });
-    const signed = signInternalRequest({
+    const signed = await signInternalRequest({
       service: "backend",
       method: "POST",
       path: "/api/v1/test",
@@ -101,7 +101,7 @@ describe("http-server provenance enforcement", () => {
     ({ server } = await bootServer("enforce"));
     const port = (server!.address() as { port: number }).port;
     const payload = "{}";
-    const signed = signInternalRequest({
+    const signed = await signInternalRequest({
       service: "backend",
       method: "POST",
       path: "/api/v1/test",

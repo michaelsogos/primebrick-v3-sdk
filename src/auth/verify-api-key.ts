@@ -50,7 +50,7 @@ export async function verifyApiKey(
     throw new AuthError("AUTH_API_KEY_MISSING", "Empty API key");
   }
 
-  const hash = hashApiKey(key);
+  const hash = await hashApiKey(key);
   const record = await apiKeyPort.findByHash(hash);
   if (!record) {
     throw new AuthError("AUTH_API_KEY_INVALID", "Invalid API key");

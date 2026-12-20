@@ -47,7 +47,7 @@ export class TranslationsCache {
         return cached as CacheEntry<I18nDict>;
       }
       // Legacy: wrap the raw dict into a CacheEntry
-      return wrapCacheEntry(cached as I18nDict);
+      return await wrapCacheEntry(cached as I18nDict);
     } catch {
       return null;
     }
@@ -56,7 +56,7 @@ export class TranslationsCache {
   async setI18nDict(language: string, dict: I18nDict): Promise<void> {
     if (!this.port) return;
     try {
-      const entry = wrapCacheEntry(dict);
+      const entry = await wrapCacheEntry(dict);
       await this.port.set(i18nCacheKey(this.schema, language), entry, I18N_CACHE_TTL);
     } catch {
       // best-effort — cache is a feature, not a requirement

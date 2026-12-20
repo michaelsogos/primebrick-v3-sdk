@@ -14,7 +14,7 @@ const testKey = (gen: number) => deriveMessageKey(MESSAGE_KEY_PART_A, "test-part
 
 describe("message-envelope", () => {
   it("roundtrips payload + sensitive headers through seal/open", async () => {
-    const key = testKey(1);
+    const key = await testKey(1);
     const payload = { requestId: "req-1", amount: 42n, nested: { list: [1, 2, 3] } };
     const headers = { "x-user-id": "u-1", "x-user-roles": "admin" };
     const wire = await sealEnvelope(key, 1, payload, headers);
@@ -28,7 +28,7 @@ describe("message-envelope", () => {
   });
 
   it("wire format is opaque — no payload or user-header content leaks in cleartext", async () => {
-    const wire = await sealEnvelope(testKey(1), 1, { secret_field: "topsecret-value" }, { "x-user-id": "user-123" });
+    const wire = await sealEnvelope(await testKey(1), 1, { secret_field: "topsecret-value" }, { "x-user-id": "user-123" });
     expect(wire).not.toContain("topsecret-value");
     expect(wire).not.toContain("secret_field");
     expect(wire).not.toContain("user-123");
@@ -36,7 +36,7 @@ describe("message-envelope", () => {
   });
 
   it("bit-flipped ciphertext is rejected as integrity violation, never delivered", async () => {
-    const key = testKey(1);
+    const key = await testKey(1);
     const wire = await sealEnvelope(key, 1, { a: 1 }, {});
     const parsed = extJsonParse(wire) as { enc: number; gen: number; iv: string; data: string };
     const raw = Buffer.from(parsed.data, "base64url");
@@ -46,7 +46,7 @@ describe("message-envelope", () => {
   });
 
   it("bit-flipped auth tag is rejected as integrity violation", async () => {
-    const key = testKey(1);
+    const key = await testKey(1);
     const wire = await sealEnvelope(key, 1, { a: 1 }, {});
     const parsed = extJsonParse(wire) as { enc: number; gen: number; iv: string; data: string };
     const raw = Buffer.from(parsed.data, "base64url");
@@ -56,13 +56,14 @@ describe("message-envelope", () => {
   });
 
   it("wrong key is rejected — cross-generation ciphertext is undecryptable", async () => {
-    const wire = await sealEnvelope(testKey(1), 1, { a: 1 }, {});
+    const wrongKey = await testKey(2);
+    const wire = await sealEnvelope(await testKey(1), 1, { a: 1 }, {});
     const parsed = extJsonParse(wire) as never;
-    await expect(openEnvelope(parsed, () => testKey(2))).rejects.toThrow(MessageIntegrityViolationError);
+    await expect(openEnvelope(parsed, () => wrongKey)).rejects.toThrow(MessageIntegrityViolationError);
   });
 
   it("unknown generation is rejected distinctly from tampering", async () => {
-    const wire = await sealEnvelope(testKey(1), 1, { a: 1 }, {});
+    const wire = await sealEnvelope(await testKey(1), 1, { a: 1 }, {});
     const parsed = extJsonParse(wire) as never;
     await expect(openEnvelope(parsed, () => null)).rejects.toThrow(MessageKeyUnknownError);
   });
@@ -75,7 +76,7 @@ describe("message-envelope", () => {
   });
 
   it("null payload roundtrips (empty publish shape)", async () => {
-    const key = testKey(1);
+    const key = await testKey(1);
     const wire = await sealEnvelope(key, 1, null, {});
     const opened = await openEnvelope(extJsonParse(wire) as never, () => key);
     expect(opened.payload).toBeNull();
@@ -84,18 +85,20 @@ describe("message-envelope", () => {
 
 describe("message-key-provider", () => {
   it("derivation is deterministic and generation-sensitive", async () => {
-    const k1a = deriveMessageKey("A", "B", 1);
-    const k1b = deriveMessageKey("A", "B", 1);
-    const k2 = deriveMessageKey("A", "B", 2);
-    expect(k1a.equals(k1b)).toBe(true);
-    expect(k1a.equals(k2)).toBe(false);
+    const k1a = await deriveMessageKey("A", "B", 1);
+    const k1b = await deriveMessageKey("A", "B", 1);
+    const k2 = await deriveMessageKey("A", "B", 2);
+    const bytesEqual = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
+    expect(bytesEqual(k1a, k1b)).toBe(true);
+    expect(bytesEqual(k1a, k2)).toBe(false);
     expect(k1a.length).toBe(32); // raw AES-256 key bytes
   });
 
   it("derivation is partA-sensitive — the split actually splits", async () => {
-    const leaked = deriveMessageKey("WRONG-PART-A", "B", 1);
-    const real = deriveMessageKey(MESSAGE_KEY_PART_A, "B", 1);
-    expect(leaked.equals(real)).toBe(false);
+    const leaked = await deriveMessageKey("WRONG-PART-A", "B", 1);
+    const real = await deriveMessageKey(MESSAGE_KEY_PART_A, "B", 1);
+    const bytesEqual = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
+    expect(bytesEqual(leaked, real)).toBe(false);
   });
 
   it("provider caches the generation window and exposes current only when complete", async () => {

@@ -74,7 +74,7 @@ async function openResponse(bytes: Uint8Array): Promise<{ payload: unknown; head
   return await openEnvelope(extJsonParse(new TextDecoder().decode(bytes)) as never, (g) => (g === TEST_GENERATION ? TEST_KEY : null));
 }
 const TEST_GENERATION = 7;
-const TEST_KEY = deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material", TEST_GENERATION);
+const TEST_KEY = await deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material", TEST_GENERATION);
 async function readyProvider(): Promise<MessageKeyProvider> {
   const provider = new MessageKeyProvider(async () => ({
     generation: 7,

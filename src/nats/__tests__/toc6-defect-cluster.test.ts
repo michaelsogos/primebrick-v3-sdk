@@ -161,7 +161,7 @@ async function decodePublishedResult(call: unknown[]): Promise<Record<string, un
   const parsed = extJsonParse(text) as Record<string, unknown>;
   // Result publications are envelope-sealed when the provider is ready.
   if (typeof parsed.gen === "number" || typeof parsed.gen === "bigint") {
-    const key = deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material", Number(parsed.gen));
+    const key = await deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material", Number(parsed.gen));
     const opened = await openEnvelope(parsed as never, () => key);
     return opened.payload as Record<string, unknown>;
   }

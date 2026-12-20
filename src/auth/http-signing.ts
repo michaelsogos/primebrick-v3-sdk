@@ -23,7 +23,9 @@
  *   configured auth headers) so identity never travels in cleartext.
  */
 
-import { createHash, createHmac, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
+import { aesGcmOpen, aesGcmSeal } from "../crypto/aes-gcm.js";
+import { hmacSha256Web, hmacSha256HexWeb, sha256HexWeb, timingSafeEqualBytes } from "../crypto/hmac-web.js";
+import { base64ToBytes, bytesToBase64url, hexToBytes, randomBytesWeb } from "../crypto/random-web.js";
 import { getMessageKeyProvider } from "../nats/message-key-provider.js";
 import { getLoadedAuthConfig } from "./auth-config-cache.js";
 import { extJsonStringify, extJsonParse } from "../json/ext-json.js";
@@ -63,59 +65,59 @@ const IV_BYTES = 12;
 
 // Derived-key caches — derivations are deterministic, so no invalidation is
 // ever needed; memory is bounded by the key window (few hundred entries).
-const signingCache = new Map<string, Buffer>();
-const sealingCache = new Map<number, Buffer>();
+const signingCache = new Map<string, Uint8Array>();
+const sealingCache = new Map<number, Uint8Array>();
 
-function messageKeyForGeneration(generation: number): Buffer | null {
+function messageKeyForGeneration(generation: number): Uint8Array | null {
   const provider = getMessageKeyProvider();
   return provider ? provider.keyForGeneration(generation) : null;
 }
 
-function currentMessageKey(): { key: Buffer; generation: number } | null {
+function currentMessageKey(): { key: Uint8Array; generation: number } | null {
   const provider = getMessageKeyProvider();
   return provider ? provider.currentKey() : null;
 }
 
-function deriveSigningKey(service: string, generation: number): Buffer | null {
+async function deriveSigningKey(service: string, generation: number): Promise<Uint8Array | null> {
   const cacheKey = `${service}:${generation}`;
   const hit = signingCache.get(cacheKey);
   if (hit) return hit;
   const material = messageKeyForGeneration(generation);
   if (!material) return null;
-  const key = createHmac("sha256", material).update(`http-sign:${service}:${generation}`).digest();
+  const key = await hmacSha256Web(material, `http-sign:${service}:${generation}`);
   signingCache.set(cacheKey, key);
   return key;
 }
 
-function deriveSealingKey(generation: number): Buffer | null {
+async function deriveSealingKey(generation: number): Promise<Uint8Array | null> {
   const hit = sealingCache.get(generation);
   if (hit) return hit;
   const material = messageKeyForGeneration(generation);
   if (!material) return null;
-  const key = createHmac("sha256", material).update(`http-seal:${generation}`).digest();
+  const key = await hmacSha256Web(material, `http-seal:${generation}`);
   sealingCache.set(generation, key);
   return key;
 }
 
-function sha256hex(data: string | Buffer): string {
-  return createHash("sha256").update(data).digest("hex");
+async function sha256hex(data: string | Uint8Array): Promise<string> {
+  return sha256HexWeb(data);
 }
 
-function hmacHex(key: Buffer, data: string): string {
-  return createHmac("sha256", key).update(data).digest("hex");
+async function hmacHex(key: Uint8Array, data: string): Promise<string> {
+  return hmacSha256HexWeb(key, data);
 }
 
 /** Canonical string the signature commits to — order and separators are the contract. */
-export function buildCanonical(opts: {
+export async function buildCanonical(opts: {
   method: string;
   path: string;
   timestamp: string;
   nonce: string;
-  body: string | Buffer | undefined;
+  body: string | Uint8Array | undefined;
   sealed: string;
-}): string {
-  const bodyHash = sha256hex(opts.body ?? "");
-  const sealedHash = sha256hex(opts.sealed);
+}): Promise<string> {
+  const bodyHash = await sha256hex(opts.body ?? "");
+  const sealedHash = await sha256hex(opts.sealed);
   return [
     opts.method.toUpperCase(),
     opts.path,
@@ -133,38 +135,36 @@ function authError(code: string, message: string): AuthError {
 // --- sensitive header sealing ---
 
 /** Seal sensitive headers into the transport blob (current generation). */
-export function sealSensitiveHeaders(headers: Record<string, string>): { blob: string; generation: number } | null {
+export async function sealSensitiveHeaders(headers: Record<string, string>): Promise<{ blob: string; generation: number } | null> {
   const current = currentMessageKey();
   if (!current) return null;
-  const key = deriveSealingKey(current.generation);
+  const key = await deriveSealingKey(current.generation);
   if (!key) return null;
-  const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const iv = randomBytesWeb(IV_BYTES);
   const plaintext = extJsonStringify(headers);
-  const sealed = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final(), cipher.getAuthTag()]);
+  // aesGcmSeal emette ciphertext ‖ tag — byte-identico al concat dell'era node:
+  // i blob in transito restano apribili a prescindere dall'era che li ha prodotti.
+  const sealed = await aesGcmSeal(key, iv, new TextEncoder().encode(plaintext));
   return {
-    blob: `${iv.toString("base64url")}.${sealed.toString("base64url")}`,
+    blob: `${bytesToBase64url(iv)}.${bytesToBase64url(sealed)}`,
     generation: current.generation,
   };
 }
 
 /** Open a transport blob. Throws on tampering — GCM authentication is the integrity proof. */
-export function openSensitiveHeaders(blob: string, generation: number): Record<string, string> {
-  const key = deriveSealingKey(generation);
+export async function openSensitiveHeaders(blob: string, generation: number): Promise<Record<string, string>> {
+  const key = await deriveSealingKey(generation);
   if (!key) {
     throw authError("AUTH_KEY_GENERATION_UNKNOWN", `no sealing key for generation ${generation}`);
   }
   const dot = blob.indexOf(".");
   if (dot <= 0) throw authError("AUTH_SEALED_MALFORMED", "sealed header blob is malformed");
-  const iv = Buffer.from(blob.slice(0, dot), "base64url");
-  const sealed = Buffer.from(blob.slice(dot + 1), "base64url");
-  const tag = sealed.subarray(sealed.length - 16);
-  const ciphertext = sealed.subarray(0, sealed.length - 16);
+  const iv = base64ToBytes(blob.slice(0, dot));
+  // ciphertext ‖ tag contigui — la forma nativa di subtle.decrypt.
+  const sealed = base64ToBytes(blob.slice(dot + 1));
   try {
-    const decipher = createDecipheriv("aes-256-gcm", key, iv);
-    decipher.setAuthTag(tag);
-    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
-    return extJsonParse<Record<string, string>>(plaintext);
+    const plaintext = await aesGcmOpen(key, iv, sealed);
+    return extJsonParse<Record<string, string>>(new TextDecoder().decode(plaintext));
   } catch (err) {
     if (err instanceof AuthError) throw err;
     throw authError("AUTH_SEALED_INTEGRITY", "sealed headers failed GCM authentication — tampered or foreign");
@@ -180,7 +180,7 @@ export interface SignInternalRequestInput {
   /** Path + query as sent on the wire (no scheme/host). */
   path: string;
   /** Raw body bytes exactly as transmitted — undefined for bodyless methods. */
-  body?: string | Buffer;
+  body?: string | Uint8Array;
   /** Sensitive headers to seal (x-user-*, configured auth headers). */
   sensitiveHeaders?: Record<string, string>;
   nonce?: string;
@@ -191,14 +191,14 @@ export interface SignInternalRequestInput {
  * Sign an outbound internal request. Fail-closed (A7 doctrine): without key
  * material this THROWS — an unsigned internal request must never reach the wire.
  */
-export function signInternalRequest(input: SignInternalRequestInput): Record<string, string> {
+export async function signInternalRequest(input: SignInternalRequestInput): Promise<Record<string, string>> {
   const current = currentMessageKey();
   if (!current) {
     throw authError("AUTH_SIGNING_KEY_UNAVAILABLE",
       "refusing to emit an unsigned internal request — vault key material not provisioned (boot ordering broken)",
     );
   }
-  const signingKey = deriveSigningKey(input.service, current.generation);
+  const signingKey = await deriveSigningKey(input.service, current.generation);
   if (!signingKey) {
     throw authError("AUTH_SIGNING_KEY_UNAVAILABLE", `no signing key derivable for service ${input.service}`);
   }
@@ -206,11 +206,11 @@ export function signInternalRequest(input: SignInternalRequestInput): Record<str
   const nonce = input.nonce ?? crypto.randomUUID();
   let sealed = "";
   if (input.sensitiveHeaders && Object.keys(input.sensitiveHeaders).length > 0) {
-    const s = sealSensitiveHeaders(input.sensitiveHeaders);
+    const s = await sealSensitiveHeaders(input.sensitiveHeaders);
     if (!s) throw authError("AUTH_SIGNING_KEY_UNAVAILABLE", "no sealing key available for sensitive headers");
     sealed = s.blob;
   }
-  const canonical = buildCanonical({
+  const canonical = await buildCanonical({
     method: input.method,
     path: input.path,
     timestamp,
@@ -218,7 +218,7 @@ export function signInternalRequest(input: SignInternalRequestInput): Record<str
     body: input.body,
     sealed,
   });
-  const signature = hmacHex(signingKey, canonical);
+  const signature = await hmacHex(signingKey, canonical);
   const headers: Record<string, string> = {
     [SIGNING_HEADERS.service]: input.service,
     [SIGNING_HEADERS.keygen]: String(current.generation),
@@ -235,7 +235,7 @@ export function signInternalRequest(input: SignInternalRequestInput): Record<str
 export interface VerifyInternalRequestInput {
   method: string;
   path: string;
-  body?: string | Buffer;
+  body?: string | Uint8Array;
   getHeader(name: string): string | undefined;
   /** Anti-replay gate (write methods only — wired in WP-2/WP-4). Receives
    *  (service, nonce), returns true if the nonce was already seen. */
@@ -279,12 +279,12 @@ export async function verifyInternalRequest(input: VerifyInternalRequestInput): 
   if (!Number.isFinite(generation)) {
     throw authError("AUTH_KEY_GENERATION_UNKNOWN", `malformed key generation header`);
   }
-  const signingKey = deriveSigningKey(service, generation);
+  const signingKey = await deriveSigningKey(service, generation);
   if (!signingKey) {
     throw authError("AUTH_KEY_GENERATION_UNKNOWN", `no signing key for generation ${generation}`);
   }
   const sealed = input.getHeader(SIGNING_HEADERS.sealed) ?? "";
-  const canonical = buildCanonical({
+  const canonical = await buildCanonical({
     method: input.method,
     path: input.path,
     timestamp,
@@ -292,12 +292,12 @@ export async function verifyInternalRequest(input: VerifyInternalRequestInput): 
     body: input.body,
     sealed,
   });
-  const expected = Buffer.from(hmacHex(signingKey, canonical), "hex");
-  const provided = Buffer.from(signature, "hex");
-  if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
+  const expected = hexToBytes(await hmacHex(signingKey, canonical));
+  const provided = hexToBytes(signature);
+  if (expected.length !== provided.length || !timingSafeEqualBytes(expected, provided)) {
     throw authError("AUTH_SIGNATURE_INVALID", "internal provenance signature mismatch — forged or tampered");
   }
-  const sensitiveHeaders = sealed ? openSensitiveHeaders(sealed, generation) : {};
+  const sensitiveHeaders = sealed ? await openSensitiveHeaders(sealed, generation) : {};
   return { service, sensitiveHeaders };
 }
 

@@ -404,7 +404,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     setMessageKeyProvider(provider);
     material = { generation: 8, generations: { "7": "test-partb-material-7", "8": "test-partb-material-8" } };
 
-    const gen8Key = deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material-8", 8);
+    const gen8Key = await deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material-8", 8);
     const wire = await sealEnvelope(gen8Key, 8, { durable_secret: "sealed-with-gen-8" }, {});
     const outer = natsHeaders();
     outer.set("x-job-schedule-subject", "jobs.schedule.chancellor.test-schedule");
@@ -444,7 +444,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
   it("unknown-after-refresh-is-terminal: a ready vault still lacking the generation terms exactly once with a precise MESSAGE_KEY_GENERATION_UNKNOWN result", async () => {
     const provider = await readyProvider(); // vault knows generation 7 only — generation 37 never exists
     setMessageKeyProvider(provider);
-    const foreignKey = deriveMessageKey(MESSAGE_KEY_PART_A, "foreign-partb-material", 37);
+    const foreignKey = await deriveMessageKey(MESSAGE_KEY_PART_A, "foreign-partb-material", 37);
     const wire = await sealEnvelope(foreignKey, 37, { durable_secret: "undecryptable-poison" }, {});
     const outer = natsHeaders();
     outer.set("x-job-schedule-subject", "jobs.schedule.chancellor.poison-schedule");
@@ -514,7 +514,7 @@ describe("NatsClient.jetstreamSubscribe encryption", () => {
     setMessageKeyProvider(provider);
     failReads = true;
 
-    const foreignKey = deriveMessageKey(MESSAGE_KEY_PART_A, "foreign-partb-material", 37);
+    const foreignKey = await deriveMessageKey(MESSAGE_KEY_PART_A, "foreign-partb-material", 37);
     const wire = await sealEnvelope(foreignKey, 37, { durable_secret: "undecryptable-poison" }, {});
     const outer = natsHeaders();
     outer.set("x-job-schedule-subject", "jobs.schedule.chancellor.poison-schedule");
