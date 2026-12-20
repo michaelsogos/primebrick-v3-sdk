@@ -715,7 +715,7 @@ export async function createMicroservice(
   const branded = options.routeHandler as
     | (RouteHandler & { entityDecls?: EntityRouteDecl[]; spec?: Record<string, unknown>; fieldsecurity?: FieldsecurityDeclaration })
     | undefined;
-  if (emitFlag || emitCheck || docsPackStale(process.cwd(), docsPackDir)) {
+  if (emitFlag || emitCheck || (await docsPackStale(process.cwd(), docsPackDir))) {
     const emitResult = await emitServiceDocs({
       service_root: process.cwd(),
       service_code: serviceCode,
