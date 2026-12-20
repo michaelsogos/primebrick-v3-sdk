@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { fileExists, readTextFile } from "../fs-bun/fs-bun.js";
+import { joinPath } from "../path/path-utils.js";
 import { extJsonParse } from "../json/ext-json.js";
 import type { LicensingState, LicensingSummary } from "./service-lifecycle-subjects.js";
 
@@ -75,11 +75,11 @@ export function summarizeLicensingManifest(manifest: unknown): LicensingSummary 
   };
 }
 
-export function readLicensingSummary(cwd = process.cwd()): LicensingSummary | undefined {
+export async function readLicensingSummary(cwd = process.cwd()): Promise<LicensingSummary | undefined> {
   try {
-    const manifestPath = join(cwd, "licensing-manifest.json");
-    if (!existsSync(manifestPath)) return undefined;
-    return summarizeLicensingManifest(extJsonParse(readFileSync(manifestPath, "utf8")));
+    const manifestPath = joinPath(cwd, "licensing-manifest.json");
+    if (!(await fileExists(manifestPath))) return undefined;
+    return summarizeLicensingManifest(extJsonParse(await readTextFile(manifestPath)));
   } catch {
     return undefined;
   }

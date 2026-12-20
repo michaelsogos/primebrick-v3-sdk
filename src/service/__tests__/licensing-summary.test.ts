@@ -207,12 +207,12 @@ describe("readLicensingSummary — boot-time manifest evidence", () => {
   });
 
   it("returns undefined when licensing-manifest.json is absent", async () => {
-    expect(readLicensingSummary(dir)).toBeUndefined();
+    expect(await readLicensingSummary(dir)).toBeUndefined();
   });
 
   it("returns undefined instead of throwing when licensing-manifest.json is invalid JSON", async () => {
     writeFileSync(join(dir, "licensing-manifest.json"), "{not json", "utf8");
-    expect(readLicensingSummary(dir)).toBeUndefined();
+    expect(await readLicensingSummary(dir)).toBeUndefined();
   });
 
   it("reads a valid manifest from the service cwd as end-user evidence", async () => {
@@ -224,7 +224,7 @@ describe("readLicensingSummary — boot-time manifest evidence", () => {
       }),
       "utf8",
     );
-    expect(readLicensingSummary(dir)).toEqual({
+    expect(await readLicensingSummary(dir)).toEqual({
       self_license: "MIT",
       state: "compliant",
       deps_total: 1,

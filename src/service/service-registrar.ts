@@ -1,5 +1,9 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { joinPath } from "../path/path-utils.js";
+
+// require-probe (bun-native ESM, R.26 option A): the docs-pack capability
+// check is a boot-once existence probe inside the sync constructor — the
+// require throw IS the probe, no async conversion of the constructor needed.
+declare const require: (id: string) => unknown;
 import { NatsClient } from "../nats/nats-client.js";
 import { DOCS_PACK_CAPABILITY } from "../docs-pack/manifest.js";
 import { callNats } from "../nats/nats-routes.js";
@@ -102,6 +106,15 @@ export type HealthCheckFn = () => Promise<{
  * The healthCheckFn is called on each heartbeat to include the current
  * health status (HTTP + NATS + custom checks).
  */
+function docsPackManifestExists(docsPackDir: string): boolean {
+  try {
+    require(joinPath(docsPackDir, "manifest.json"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class ServiceRegistrar {
   private readonly config: Required<ServiceRegistrarConfig>;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -123,7 +136,7 @@ export class ServiceRegistrar {
     // manual config — the AI service pulls it on registration.
     if (
       config.docsPackDir &&
-      existsSync(join(config.docsPackDir, "manifest.json")) &&
+      docsPackManifestExists(config.docsPackDir) &&
       !(this.capabilities ?? []).includes(DOCS_PACK_CAPABILITY)
     ) {
       this.capabilities = [...(this.capabilities ?? []), DOCS_PACK_CAPABILITY];
