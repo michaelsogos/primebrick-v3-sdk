@@ -1,90 +1,54 @@
 {
- "_doctrine": "harness migration vitest\u2192bun test \u2014 il ratchet pu\u00f2 solo restringersi: check-test-ratchet.mjs blocca rossi non ratificati, esige shrink a debito ripagato, e stale entries sono violazioni",
+ "_doctrine": "harness migration vitest→bun test — il ratchet può solo restringersi: check-test-ratchet.mjs blocca rossi non ratificati, esige shrink a debito ripagato, e stale entries sono violazioni",
  "measured_at": "2026-12-20T18:53:08.915Z",
  "known_red": [
   {
-   "file": "src/auth/__tests__/caching-api-key-port.test.ts",
-   "friction": "fake-timers \u2014 avanzamento timer inesistente in bun 1.1.0 (sondato: i timer non scattano); redesign semantico richiesto"
-  },
-  {
-   "file": "src/crypto/__tests__/field-crypto.live.test.ts",
-   "friction": "bun-1.1.0 runtime bug \u2014 WebCrypto AES-GCM non cifra plaintext vuoto (misurato: encrypt lancia OperationError; bun 1.3.4 lo gestisce correttamente \u2014 16 byte di solo tag, roundtrip esatto). Harness convertito: describe.skipIf + probe module-scope + addressing container-shaped; 10/11 verdi live su vault+postgres reali. Serve upgrade bun della flotta"
-  },
-  {
-   "file": "src/crypto/__tests__/field-parity-probe.test.ts",
-   "friction": "bun-1.1.0 runtime bug \u2014 stesso empty-plaintext AES-GCM (test roundtrips unicode and empty). Il resto della parit\u00e0 node-era \u00e8 verde: ciphertext era-node si aprono byte-identici, parit\u00e0 inversa, codec base64url. Harness: nessun attrito, import bun:test"
-  },
-  {
-   "file": "src/currency/__tests__/currency-helpers.test.ts",
-   "friction": "needs-triage \u2014 fallimento sotto bun 1.1.0, causa non ancora classificata"
-  },
-  {
-   "file": "src/docs-gen/__tests__/render.test.ts",
-   "friction": "needs-triage \u2014 fallimento sotto bun 1.1.0, causa non ancora classificata"
-  },
-  {
-   "file": "src/fs-bun/__tests__/fs-bun.test.ts",
-   "friction": "needs-triage \u2014 fallimento sotto bun 1.1.0, causa non ancora classificata"
-  },
-  {
-   "file": "src/http/__tests__/http-server-provenance.test.ts",
-   "friction": "bun core-dump \u2014 crash del runtime 1.1.0 (isolato dal runner, indagine dedicata)"
-  },
-  {
    "file": "src/http/__tests__/rpc-router.test.ts",
-   "friction": "needs-triage \u2014 fallimento sotto bun 1.1.0, causa non ancora classificata"
-  },
-  {
-   "file": "src/http/__tests__/service-routes-cta.test.ts",
-   "friction": "vi.mock interni \u2014 conversione a mock.module"
+   "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
   },
   {
    "file": "src/http/__tests__/traffic-rate-limit.spec.ts",
-   "friction": "needs-triage \u2014 fallimento sotto bun 1.1.0, causa non ancora classificata"
+   "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
   },
   {
    "file": "src/microservice/__tests__/partition-maintenance-job.test.ts",
-   "friction": "vi.mock x6 + vi.hoisted \u2014 conversione a mock.module"
+   "friction": "vi.mock x6 + vi.hoisted — conversione a mock.module"
   },
   {
    "file": "src/nats/__tests__/message-key-provider.test.ts",
-   "friction": "needs-triage \u2014 fallimento sotto bun 1.1.0, causa non ancora classificata"
+   "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
   },
   {
    "file": "src/nats/__tests__/nats-client.test.ts",
-   "friction": "vi.mock @nats-io/transport-node + vi.hoisted \u2014 conversione a mock.module"
+   "friction": "vi.mock @nats-io/transport-node + vi.hoisted — conversione a mock.module"
   },
   {
    "file": "src/nats/__tests__/toc6-defect-cluster.test.ts",
-   "friction": "vi.mock @nats-io transport+jetstream \u2014 conversione a mock.module"
+   "friction": "vi.mock @nats-io transport+jetstream — conversione a mock.module"
   },
   {
    "file": "src/nats/entity-events.test.ts",
-   "friction": "needs-triage \u2014 fallimento sotto bun 1.1.0, causa non ancora classificata"
-  },
-  {
-   "file": "src/secrets/__tests__/secret-vault.test.ts",
-   "friction": "vi.mock \u2014 undefined in bun 1.1.0; conversione a mock.module + import dinamico"
+   "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
   },
   {
    "file": "src/service/__tests__/licensing-summary.test.ts",
-   "friction": "needs-triage \u2014 fallimento sotto bun 1.1.0, causa non ancora classificata"
+   "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
   },
   {
    "file": "src/service/__tests__/service-registrar.test.ts",
-   "friction": "fake-timers \u2014 idem (advanceTimersByTimeAsync)"
+   "friction": "fake-timers — idem (advanceTimersByTimeAsync)"
   },
   {
    "file": "tools/__tests__/one-branch-enforcement.test.ts",
-   "friction": "needs-triage \u2014 fallimento sotto bun 1.1.0, causa non ancora classificata"
+   "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
   },
   {
    "file": "tools/__tests__/polyglot-versionfiles.test.ts",
-   "friction": "needs-triage \u2014 fallimento sotto bun 1.1.0, causa non ancora classificata"
+   "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
   },
   {
    "file": "tools/__tests__/release-enforcement.test.ts",
-   "friction": "needs-triage \u2014 fallimento sotto bun 1.1.0, causa non ancora classificata"
+   "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
   }
  ]
 }
