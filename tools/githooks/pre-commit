@@ -13,44 +13,14 @@ case "$branch" in
     exit 1
     ;;
   feature/*|release/*|hotfix/*)
-    # One LOCAL work branch at a time (docs/gitflow.md) — physical enforcement:
-    # a second work branch is useless by construction because no commit lands
-    # on any of them until the extra is closed or deleted. LOCAL hygiene only:
-    # refs/heads/ is enumerated, never refs/remotes/ — origin legitimately
-    # carries other devs' parallel feature branches.
-    # Resolution path can never deadlock: `gitflow finish` commits merges on
-    # the base (MERGE_HEAD exempt above), never on a work branch.
-    others=$(git for-each-ref --format='%(refname:short)' refs/heads/ | grep -E '^(feature|release|hotfix)/' | grep -v -x "$branch")
-    # Worktree-aware hygiene: refs/heads/ is SHARED across every worktree of
-    # the repository, but the one-branch rule guards THIS workspace. A branch
-    # checked out in another worktree belongs to that workspace's hygiene —
-    # parallel lanes living in linked worktrees are legitimate by construction
-    # and must never count as this workspace's "extra".
-    if [ -n "$others" ]; then
-      self_top=$(git rev-parse --show-toplevel)
-      elsewhere=$(git worktree list --porcelain | awk '
-        /^worktree / { wt = substr($0, 10) }
-        /^branch /   { print wt "\t" substr($0, 8) }
-      ' | grep -v "^${self_top}	" | cut -f2 | sed 's|^refs/heads/||')
-      kept=""
-      for b in $others; do
-        echo "$elsewhere" | grep -q -x "$b" || kept="$kept$b
-"
-      done
-      others=$(printf '%s' "$kept" | tr -d '\r' | sed '/^$/d')
-    fi
-    if [ -n "$others" ]; then
-      echo "" >&2
-      echo "gitflow: *** COMMIT BLOCKED — more than one LOCAL work branch ***" >&2
-      echo "gitflow: at most ONE feature/release/hotfix may exist locally (docs/gitflow.md)." >&2
-      echo "gitflow: open alongside '$branch':" >&2
-      echo "$others" | sed 's/^/gitflow:   - /' >&2
-      echo "gitflow: resolve first — close via 'gitflow finish <name>' or delete" >&2
-      echo "gitflow: the accidental one ('git branch -D <name>'). Origin branches" >&2
-      echo "gitflow: of other devs are fine — this rule is local workspace hygiene." >&2
-      echo "" >&2
-      exit 1
-    fi
+    # Parallel lanes era (user decision 2026-12-17): multiple local work
+    # branches are the operating mode — each lane lives in its own worktree,
+    # where cross-branch contamination is impossible by construction. The
+    # single-branch block was retired because its premise (one working tree,
+    # one active stream) no longer describes how work happens. What stays
+    # physically enforced here: merge-only bases and the closed branch
+    # vocabulary. Hygiene observability (orphans, stale sync) lives in
+    # `gitflow audit` — reported, never blocking.
     exit 0
     ;;
   *)
