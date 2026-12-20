@@ -4,7 +4,7 @@
  * itself (the exact pre-purge construction), so the proof is live, not a
  * frozen constant that could drift from the truth it claims.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "bun:test";
 import { createCipheriv } from "node:crypto";
 import { openFieldValue, sealFieldValue } from "../field-crypto.js";
 import { base64ToBytes, bytesToBase64url } from "../random-web.js";

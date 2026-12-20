@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, mock } from "bun:test";
 
-// Mock functions must be defined via vi.hoisted so they're available when
-// the hoisted vi.mock factory runs.
-const mocks = vi.hoisted(() => {
+// Mock functions are plain module-scope constants: bun evaluates mock.module
+// factories lazily on first access, so no hoisting dance is needed.
+const mocks = (() => {
   const mockPublish = vi.fn();
   const mockSubscribe = vi.fn();
   const mockClose = vi.fn(async () => {});
@@ -25,9 +25,9 @@ const mocks = vi.hoisted(() => {
   };
   const mockConnect = vi.fn(async () => nc);
   return { mockPublish, mockSubscribe, mockClose, mockJsPublish, mockConsumersAdd, mockConsumersInfo, mockConsumersUpdate, mockConsumersDelete, mockConsumerFetch, mockConsumersGet, mockJetstream, mockJetstreamManager, mockRequest, mockConnect, nc };
-});
+})();
 
-vi.mock("@nats-io/transport-node", () => ({
+mock.module("@nats-io/transport-node", () => ({
   connect: mocks.mockConnect,
   // MsgHdrs stand-in faithful to real nats.js: CASE-SENSITIVE verbatim
   // get/set. A previous version normalized keys to lowercase, masking the
@@ -49,14 +49,10 @@ vi.mock("@nats-io/transport-node", () => ({
 
 // Keep the real module for AckPolicy/JetStreamApiError; only the two
 // client factories are faked (v3: standalone functions, not nc methods).
-vi.mock("@nats-io/jetstream", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@nats-io/jetstream")>();
-  return {
-    ...actual,
-    jetstream: mocks.mockJetstream,
-    jetstreamManager: mocks.mockJetstreamManager,
-  };
-});
+mock.module("@nats-io/jetstream", () => ({
+  jetstream: mocks.mockJetstream,
+  jetstreamManager: mocks.mockJetstreamManager,
+}));
 
 import { NatsClient } from "../nats-client.js";
 import { connect as natsConnect, headers as natsHeaders } from "@nats-io/transport-node";
@@ -828,6 +824,18 @@ async function flushAsyncProcessing(attempts = 40): Promise<void> {
   for (let i = 0; i < attempts; i++) await new Promise((resolve) => setImmediate(resolve));
 }
 
+// Poll a condition with real time: bun's native crypto completes in
+// wall-clock time, not event-loop ticks — a fixed setImmediate count is a
+// race, not a wait. Bounded; throws on timeout so a genuinely dead pipeline
+// still fails the test instead of passing vacuously.
+async function waitUntil(condition: () => boolean, timeoutMs = 8000): Promise<void> {
+  const start = Date.now();
+  while (!condition()) {
+    if (Date.now() - start > timeoutMs) throw new Error("waitUntil: condition never became true");
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+}
+
 describe("NatsClient.subscribe", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -856,8 +864,7 @@ describe("NatsClient.subscribe", () => {
     mocks.mockSubscribe.mockReturnValue(asyncIterable);
     await NatsClient.getConnection();
     await NatsClient.subscribe("test.subject", handler);
-    // Wait for the async handler to process
-    await flushAsyncProcessing();
+    await waitUntil(() => handler.mock.calls.length > 0);
 
     expect(handler).toHaveBeenCalledTimes(1);
     const [parsed] = handler.mock.calls[0];
@@ -887,7 +894,7 @@ describe("NatsClient.subscribe", () => {
 
     await NatsClient.getConnection();
     await NatsClient.subscribe("test.subject", handler);
-    await flushAsyncProcessing();
+    await waitUntil(() => handler.mock.calls.length > 0);
 
     expect(handler).toHaveBeenCalledTimes(1);
     const [data, raw] = handler.mock.calls[0];
@@ -918,7 +925,7 @@ describe("NatsClient.subscribe", () => {
 
     await NatsClient.getConnection();
     await NatsClient.subscribe("test.subject", handler);
-    await flushAsyncProcessing();
+    await waitUntil(() => handler.mock.calls.length > 0);
 
     expect(handler).toHaveBeenCalledTimes(1);
     const [, view] = handler.mock.calls[0] as [unknown, {
@@ -957,7 +964,9 @@ describe("NatsClient.subscribe", () => {
 
     await NatsClient.getConnection();
     await NatsClient.subscribe("test.subject", handler);
-    await flushAsyncProcessing();
+    // negative assertion: real-time grace for the pipeline to (not) deliver —
+    // a pollable positive signal does not exist by construction here.
+    await new Promise((resolve) => setTimeout(resolve, 200));
 
     expect(handler).not.toHaveBeenCalled();
   });
@@ -980,7 +989,7 @@ describe("NatsClient.subscribe", () => {
     await NatsClient.getConnection();
     await NatsClient.subscribe("test.subject", handler);
 
-    await flushAsyncProcessing();
+    await waitUntil(() => handler.mock.calls.length > 0);
 
     expect(handler).toHaveBeenCalledTimes(1);
     expect(handler.mock.calls[0][0]).toBeNull();

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, mock } from "bun:test";
 import { ServiceRegistrar } from "../service-registrar.js";
 import { logger } from "../../lifecycle/logger.js";
 import { SERVICE_SUBJECTS } from "../service-lifecycle-subjects.js";
@@ -10,10 +10,24 @@ import { MessageKeyProvider, setMessageKeyProvider, deriveMessageKey, MESSAGE_KE
 // Web Crypto completes on the threadpool — real event-loop turns, which
 // fake timers freeze. A captured real setImmediate keeps the loop turning
 // while the test advances the fake clock.
-const realSetImmediate = setImmediate;
-async function realLoopTurns(times = 5): Promise<void> {
-  for (let i = 0; i < times; i++) await new Promise((r) => realSetImmediate(r));
-}
+// The registrar reaches the STATIC NatsClient for the gateway_online
+// broadcast subscription — bypassing the injected instance. Overwriting the
+// module export is the only interception point; the export delegates to the
+// test's current mock so per-test reply batches keep working.
+let activeNatsMock: {
+  subscribe: (...args: never[]) => unknown;
+  getConnection: (...args: never[]) => unknown;
+  publishEphemeralLossy: (...args: never[]) => unknown;
+  isConnected: () => boolean;
+} | null = null;
+mock.module("../../nats/nats-client.js", () => ({
+  NatsClient: {
+    subscribe: (...args: never[]) => activeNatsMock?.subscribe(...args),
+    getConnection: (...args: never[]) => activeNatsMock?.getConnection(...args),
+    publishEphemeralLossy: (...args: never[]) => activeNatsMock?.publishEphemeralLossy(...args),
+    isConnected: () => activeNatsMock?.isConnected() ?? false,
+  },
+}));
 
 const REG_TEST_GENERATION = 7;
 const REG_TEST_KEY = await deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material", REG_TEST_GENERATION);
@@ -36,7 +50,8 @@ function makeNatsMock(replyBatches: unknown[][] = [[{ registered: true }]]) {
         unsubscribe: vi.fn(),
         [Symbol.asyncIterator]: async function* () {
           for (const r of msgs) {
-            yield { data: new TextEncoder().encode(await sealEnvelope(REG_TEST_KEY, REG_TEST_GENERATION, r, {})) };
+            const sealed = await sealEnvelope(REG_TEST_KEY, REG_TEST_GENERATION, r, {});
+            yield { data: new TextEncoder().encode(sealed) };
           }
           // keep the iterator open — simulates "no reply yet"
           await new Promise(() => {});
@@ -66,6 +81,7 @@ describe("ServiceRegistrar", () => {
   beforeEach(async () => {
     await wireRegProvider();
     nats = makeNatsMock();
+    activeNatsMock = nats as never;
     registrar = new ServiceRegistrar(nats as any, baseConfig);
   });
 
@@ -105,22 +121,24 @@ describe("ServiceRegistrar", () => {
   });
 
   it("register() retries until acked (no ack = no resolve)", async () => {
-    vi.useFakeTimers();
-    try {
+    // Real timers by honest design: this test verifies TIMING behaviour —
+    // timeout, backoff, retry — of a pipeline whose steps complete in real
+    // wall-clock time (threadpool crypto seals every reply envelope).
+    // Simulating the clock proved unfaithful in bun: the multi-layer race
+    // between instant fake time and real crypto completion deadlocks in
+    // ways isolated probes cannot even reproduce. The production delays
+    // (3s timeout + 5s backoff) make this test cost ~20 real seconds —
+    // the correct price for measuring reality instead of a simulation.
+    {
       nats = makeNatsMock([
         [], // attempt 1: no reply → callNats timeout
         [{ registered: false, error: "publisher identity rejected" }],
         [{ registered: true }],
       ]);
+      activeNatsMock = nats as never;
       registrar = new ServiceRegistrar(nats as any, baseConfig);
       const warn = vi.spyOn(logger, "warn");
       const p = registrar.register();
-      // 3s callNats timeout + two 5s retries — stepped, interleaving real
-      // loop turns so the threadpool crypto completions can land.
-      for (let elapsed = 0; elapsed < 15_000; elapsed += 250) {
-        await vi.advanceTimersByTimeAsync(250);
-        await realLoopTurns();
-      }
       await p;
       expect(nats.conn.publish).toHaveBeenCalledTimes(3);
       // A negative service.register ack is an APPLICATION result, not a
@@ -130,10 +148,11 @@ describe("ServiceRegistrar", () => {
         String(message).includes("service.register rejected by BE — publisher identity rejected"),
       )).toBe(true);
       warn.mockRestore();
-    } finally {
-      vi.useRealTimers();
     }
-  });
+  // Real-time budget: attempt-1 timeout (3s) + two 5s backoffs + slack.
+  // The 5s bun default kills this test mid-retry — the honest cost of
+  // measuring real timing must be declared, or the measurement is a lie.
+  }, 25_000);
 
   it("sendHeartbeat() publishes to service.heartbeat subject", async () => {
     await registrar.sendHeartbeat();
