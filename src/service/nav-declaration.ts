@@ -38,7 +38,7 @@ import { isAccessKey } from "../auth/access.js";
 import { extJsonStringify } from "../json/ext-json.js";
 import { allowedKeyNamespaces, keyNamespaceOf } from "@primebrick/core";
 
-export const PAGE_ROUTE_KINDS = new Set(["list", "detail", "create", "page", "dict"]);
+export const PAGE_ROUTE_KINDS = new Set(["list", "detail", "create", "page", "dict", "explorer"]);
 
 /**
  * Leaf nav segments allowed to stay singular when they resolve to no
