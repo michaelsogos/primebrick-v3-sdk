@@ -18,14 +18,15 @@
  */
 
 import { extJsonParse, extJsonStringify } from "../json/ext-json.js";
+import { base64ToBytes, bytesToBase64 } from "./random-web.js";
 
 /** Port — the contract every KMS backend implements. */
 export interface KmsProvider {
   /** Encrypt key material under the KEK. Returns the self-describing
    *  wrapped blob (Vault shape: `vault:v<N>:<base64>`). */
-  wrap(plaintextKey: Buffer): Promise<string>;
+  wrap(plaintextKey: Uint8Array): Promise<string>;
   /** Decrypt a wrapped blob back to raw key material. */
-  unwrap(wrappedKey: string): Promise<Buffer>;
+  unwrap(wrappedKey: string): Promise<Uint8Array>;
   /** Rotate the KEK. Old ciphertext stays decryptable (Vault keeps key
    *  versions); new wraps use the new version. */
   rotateKey(): Promise<void>;
@@ -137,9 +138,9 @@ export class VaultTransitKmsProvider implements KmsProvider {
     }
   }
 
-  async wrap(plaintextKey: Buffer): Promise<string> {
+  async wrap(plaintextKey: Uint8Array): Promise<string> {
     const res = await this.vaultFetch("POST", `${this.mount}/encrypt/${this.keyName}`, {
-      plaintext: plaintextKey.toString("base64"),
+      plaintext: bytesToBase64(plaintextKey),
     });
     const ciphertext = (res.json?.data as Record<string, unknown> | undefined)?.ciphertext;
     if (res.status !== 200 || typeof ciphertext !== "string") {
@@ -148,7 +149,7 @@ export class VaultTransitKmsProvider implements KmsProvider {
     return ciphertext;
   }
 
-  async unwrap(wrappedKey: string): Promise<Buffer> {
+  async unwrap(wrappedKey: string): Promise<Uint8Array> {
     const res = await this.vaultFetch("POST", `${this.mount}/decrypt/${this.keyName}`, {
       ciphertext: wrappedKey,
     });
@@ -156,7 +157,7 @@ export class VaultTransitKmsProvider implements KmsProvider {
     if (res.status !== 200 || typeof plaintext !== "string") {
       throw new KmsOperationError(`vault unwrap failed → ${res.status}: ${extJsonStringify(res.json).slice(0, 200)}`);
     }
-    return Buffer.from(plaintext, "base64");
+    return base64ToBytes(plaintext);
   }
 
   async rotateKey(): Promise<void> {

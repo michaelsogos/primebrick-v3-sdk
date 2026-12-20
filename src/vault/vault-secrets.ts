@@ -70,7 +70,7 @@ export type VaultDekResolver = (input: {
   schema: string;
   subject: string;
   execute: VaultSqlExecutor;
-}) => Promise<Buffer>;
+}) => Promise<Uint8Array>;
 
 export interface VaultEntryRow {
   scope: string;
@@ -143,7 +143,7 @@ export class VaultSecrets {
         subject: vaultSubject(row.scope, row.key),
         execute: this.execute,
       });
-      cache.set(this.cacheKey(row.scope, row.key), openFieldValue(dek, row.ciphertext));
+      cache.set(this.cacheKey(row.scope, row.key), await openFieldValue(dek, row.ciphertext));
     }
     this.cache = cache;
   }
@@ -187,7 +187,7 @@ export class VaultSecrets {
     VaultSecrets.assertScope(scope);
     const subject = vaultSubject(scope, input.key);
     const dek = await this.resolveDek({ schema: this.schema, subject, execute: this.execute });
-    return { scope, key: input.key, ciphertext: sealFieldValue(dek, subject, input.plaintext) };
+    return { scope, key: input.key, ciphertext: await sealFieldValue(dek, subject, input.plaintext) };
   }
 
   /** Write a new revision of a secret — rotation IS a new row (versioning
@@ -200,7 +200,7 @@ export class VaultSecrets {
     VaultSecrets.assertScope(scope);
     const subject = vaultSubject(scope, input.key);
     const dek = await this.resolveDek({ schema: this.schema, subject, execute: this.execute });
-    const ciphertext = sealFieldValue(dek, subject, input.plaintext);
+    const ciphertext = await sealFieldValue(dek, subject, input.plaintext);
 
     // Version allocation inside the INSERT's own CTE — concurrent writers
     // race on the (scope, key, revision) unique constraint; the loser retries

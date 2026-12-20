@@ -12,7 +12,8 @@
  * names the data subject whose DEK opens it — so after key destruction
  * every read can render `[[erased]]` with NO update anywhere.
  */
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { aesGcmOpen, aesGcmSeal } from "./aes-gcm.js";
+import { base64ToBytes, bytesToBase64url, randomBytesWeb } from "./random-web.js";
 
 export const FIELD_CRYPTO_VERSION = "v1";
 export const ERASED_SENTINEL = "[[erased]]";
@@ -63,14 +64,17 @@ export function parseFieldCiphertext(value: string): ParsedFieldCiphertext {
  * `subject` must never contain `:` — the format grammar forbids it
  * (uuids satisfy this by construction).
  */
-export function sealFieldValue(dek: Buffer, subject: string, plaintext: string): string {
+export async function sealFieldValue(dek: Uint8Array, subject: string, plaintext: string): Promise<string> {
   if (dek.length !== 32) throw new FieldCiphertextFormatError("DEK must be 32 bytes");
   if (subject.includes(":")) throw new FieldCiphertextFormatError("subject must not contain ':'");
-  const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv("aes-256-gcm", dek, iv);
-  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `enc:${FIELD_CRYPTO_VERSION}:${subject}:${Buffer.concat([iv, ciphertext, tag]).toString("base64url")}`;
+  const iv = randomBytesWeb(IV_BYTES);
+  // aesGcmSeal emette ciphertext ‖ tag — il layout esatto che l'era node
+  // assemblava a mano: i ciphertext at-rest esistenti restano apribili.
+  const sealed = await aesGcmSeal(dek, iv, new TextEncoder().encode(plaintext));
+  const packed = new Uint8Array(iv.length + sealed.length);
+  packed.set(iv, 0);
+  packed.set(sealed, iv.length);
+  return `enc:${FIELD_CRYPTO_VERSION}:${subject}:${bytesToBase64url(packed)}`;
 }
 
 /**
@@ -78,19 +82,18 @@ export function sealFieldValue(dek: Buffer, subject: string, plaintext: string):
  * FieldIntegrityViolationError — a tampered or foreign ciphertext is never
  * silently mis-decrypted.
  */
-export function openFieldValue(dek: Buffer, value: string): string {
+export async function openFieldValue(dek: Uint8Array, value: string): Promise<string> {
   const parsed = parseFieldCiphertext(value);
-  const raw = Buffer.from(parsed.payload, "base64url");
+  const raw = base64ToBytes(parsed.payload);
   if (raw.length < IV_BYTES + TAG_BYTES) {
     throw new FieldCiphertextFormatError("payload too short to be authentic");
   }
   const iv = raw.subarray(0, IV_BYTES);
-  const tag = raw.subarray(raw.length - TAG_BYTES);
-  const ciphertext = raw.subarray(IV_BYTES, raw.length - TAG_BYTES);
+  // ciphertext ‖ tag contigui — la forma che subtle.decrypt consuma nativamente.
+  const sealed = raw.subarray(IV_BYTES);
   try {
-    const decipher = createDecipheriv("aes-256-gcm", dek, iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+    const plain = await aesGcmOpen(dek, iv, sealed);
+    return new TextDecoder().decode(plain);
   } catch (err) {
     throw new FieldIntegrityViolationError("field ciphertext integrity violation", { cause: err });
   }

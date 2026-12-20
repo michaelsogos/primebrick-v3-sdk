@@ -21,7 +21,8 @@
  * in production, in-memory doubles in tests. It only knows the contract.
  */
 
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { aesGcmOpen, aesGcmSeal } from "../crypto/aes-gcm.js";
+import { base64ToBytes, bytesToBase64url, randomBytesWeb } from "../crypto/random-web.js";
 import type { KmsProvider } from "../crypto/kms-provider.js";
 import { KmsOperationError } from "../crypto/kms-provider.js";
 import { buildWrappedBlob, parseWrappedBlob, WrappedBlobFormatError } from "./mesh-blob-format.js";
@@ -37,7 +38,7 @@ export interface MeshRootStore {
   /** Current root generation — null when no root exists in the mesh. */
   currentGeneration(): number | null;
   /** Root material for an in-window generation — null when absent/retired. */
-  rootFor(generation: number): Buffer | null;
+  rootFor(generation: number): Uint8Array | null;
   /** Custody seal state — true only after the anchor ceremony committed. */
   anchorSealed(): boolean;
 }
@@ -64,7 +65,7 @@ export class InternalKmsProvider implements KmsProvider {
    *  durability chain (root in mesh AND anchor sealed). The ratified law
    *  (piece 1/F11.3) is about WRITES: ciphertext born unsealed would be
    *  undurable. Reads never are — see unwrap. */
-  private requireSealedRoot(): { generation: number; root: Buffer } {
+  private requireSealedRoot(): { generation: number; root: Uint8Array } {
     const { generation, root } = this.requireRoot();
     if (!this.mesh.anchorSealed()) {
       throw new FleCustodyUnsealedError(
@@ -76,7 +77,7 @@ export class InternalKmsProvider implements KmsProvider {
 
   /** Root presence only — the physical precondition of ANY custody operation.
    *  Without the root nothing can be read or written, whatever the seal state. */
-  private requireRoot(): { generation: number; root: Buffer } {
+  private requireRoot(): { generation: number; root: Uint8Array } {
     const generation = this.mesh.currentGeneration();
     const root = generation === null ? null : this.mesh.rootFor(generation);
     if (generation === null || root === null) {
@@ -87,16 +88,19 @@ export class InternalKmsProvider implements KmsProvider {
     return { generation, root };
   }
 
-  async wrap(plaintextKey: Buffer): Promise<string> {
+  async wrap(plaintextKey: Uint8Array): Promise<string> {
     const { generation, root } = this.requireSealedRoot();
-    const iv = randomBytes(IV_BYTES);
-    const cipher = createCipheriv("aes-256-gcm", root, iv);
-    const ciphertext = Buffer.concat([cipher.update(plaintextKey), cipher.final()]);
-    const tag = cipher.getAuthTag();
-    return buildWrappedBlob(generation, Buffer.concat([iv, ciphertext, tag]).toString("base64url"));
+    const iv = randomBytesWeb(IV_BYTES);
+    // aesGcmSeal emette ciphertext ‖ tag — byte-identico all'assemblaggio
+    // manuale dell'era node: i wrapped blob esistenti restano apribili.
+    const sealed = await aesGcmSeal(root, iv, plaintextKey);
+    const packed = new Uint8Array(iv.length + sealed.length);
+    packed.set(iv, 0);
+    packed.set(sealed, iv.length);
+    return buildWrappedBlob(generation, bytesToBase64url(packed));
   }
 
-  async unwrap(wrappedKey: string): Promise<Buffer> {
+  async unwrap(wrappedKey: string): Promise<Uint8Array> {
     // unwrap is gated on ROOT PRESENCE ONLY — never on the anchor seal.
     // Ratified doctrine (feature-field-security-fle.md F11.3 + KMS anatomy):
     // the fail-closed block is the WRITE path ("mai write parziale"), the
@@ -122,17 +126,15 @@ export class InternalKmsProvider implements KmsProvider {
         `root generation ${parsed.generation} is not in the mesh window — retired or never existed; the blob is unopenable by design`,
       );
     }
-    const raw = Buffer.from(parsed.payload, "base64url");
+    const raw = base64ToBytes(parsed.payload);
     if (raw.length < IV_BYTES + TAG_BYTES) {
       throw new WrappedBlobFormatError("payload too short to be authentic");
     }
     const iv = raw.subarray(0, IV_BYTES);
-    const tag = raw.subarray(raw.length - TAG_BYTES);
-    const ciphertext = raw.subarray(IV_BYTES, raw.length - TAG_BYTES);
+    // ciphertext ‖ tag contigui — la forma nativa di subtle.decrypt.
+    const sealed = raw.subarray(IV_BYTES);
     try {
-      const decipher = createDecipheriv("aes-256-gcm", root, iv);
-      decipher.setAuthTag(tag);
-      return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+      return await aesGcmOpen(root, iv, sealed);
     } catch (err) {
       throw new KmsOperationError("wrapped blob integrity violation — tampered or foreign", { cause: err });
     }

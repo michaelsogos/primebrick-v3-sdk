@@ -24,7 +24,7 @@
  * the provider — the write fails closed, exactly as piece 11 F11.3 binds.
  */
 
-import { randomBytes } from "node:crypto";
+import { randomBytesWeb } from "../crypto/random-web.js";
 import { FleKeyDestroyedError, type FieldKeyCustodyPort } from "@primebrick/dal-pg";
 import { InternalKmsProvider } from "./internal-kms-provider.js";
 
@@ -53,7 +53,7 @@ export class MeshDekCustody implements FieldKeyCustodyPort {
     schema: string;
     subject: string;
     execute: (sql: string, params: unknown[]) => Promise<{ rows: unknown[] }>;
-  }): Promise<Buffer> {
+  }): Promise<Uint8Array> {
     const { schema, subject, execute } = input;
     if (!IDENTIFIER_RE.test(schema)) throw new Error(`invalid schema identifier: ${schema}`);
     const table = `"${schema}".crypto_keys`;
@@ -77,7 +77,7 @@ export class MeshDekCustody implements FieldKeyCustodyPort {
     // Absent (or null-wrapped legacy row): mint fresh custody — 32B entropy,
     // mesh-root wrapped, inserted race-safe. The loser's re-read observes
     // the winner's row: exactly one DEK per subject, fleet-wide.
-    const dek = randomBytes(32);
+    const dek = randomBytesWeb(32);
     const wrapped = await this.provider.wrap(dek);
     await execute(
       `INSERT INTO ${table} (subject_id, wrapped_dek) VALUES ($1, $2) ON CONFLICT (subject_id) DO NOTHING`,

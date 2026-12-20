@@ -19,7 +19,7 @@
  * their material (zeroized best-effort) and unwrap the winner's row. The
  * subject ends up with exactly one DEK, always.
  */
-import { randomBytes } from "node:crypto";
+import { randomBytesWeb } from "./random-web.js";
 import type { KmsProvider } from "./kms-provider.js";
 import type { PgCryptoKeyStore } from "./crypto-keys.js";
 import {
@@ -76,8 +76,8 @@ export class FieldCryptoService {
 export class FieldCryptoSession {
   private readonly kms: KmsProvider;
   private readonly keys: PgCryptoKeyStore;
-  private readonly cache = new Map<string, Buffer>();
-  private readonly pending = new Map<string, Promise<Buffer>>();
+  private readonly cache = new Map<string, Uint8Array>();
+  private readonly pending = new Map<string, Promise<Uint8Array>>();
 
   constructor(kms: KmsProvider, keys: PgCryptoKeyStore) {
     this.kms = kms;
@@ -87,7 +87,7 @@ export class FieldCryptoSession {
   /** Resolve the subject's DEK — from the operation cache, or unwrapped
    *  through the KMS, or created fresh on first use. Concurrent resolution
    *  of the same subject inside one session dedupes to a single flight. */
-  private resolveDek(subject: string): Promise<Buffer> {
+  private resolveDek(subject: string): Promise<Uint8Array> {
     const cached = this.cache.get(subject);
     if (cached) return Promise.resolve(cached);
     const inFlight = this.pending.get(subject);
@@ -102,7 +102,7 @@ export class FieldCryptoSession {
     return flight;
   }
 
-  private async loadOrCreateDek(subject: string): Promise<Buffer> {
+  private async loadOrCreateDek(subject: string): Promise<Uint8Array> {
     const row = await this.keys.findBySubject(subject);
     if (row) {
       if (row.wrapped_dek === null) throw new FieldKeyDestroyedError(subject);
@@ -110,7 +110,7 @@ export class FieldCryptoSession {
     }
     // First use: generate the DEK locally, wrap it through the KMS, persist
     // the wrapped blob. The plaintext DEK never touches the database.
-    const dek = randomBytes(32);
+    const dek = randomBytesWeb(32);
     const wrapped = await this.kms.wrap(dek);
     const inserted = await this.keys.insertWrapped(subject, wrapped);
     if (inserted) return dek;
