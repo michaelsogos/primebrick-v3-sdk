@@ -37,6 +37,14 @@ export interface ServiceHealthCheck {
 export interface ServiceHeartbeatPayload {
   code: string;
   base_url: string;
+  /**
+   * Physical replica identity (arch-dynamic-port-fabric S1) — container
+   * hostname inside docker, host+boot-suffix on bare metal. Persisted in
+   * service_registry.instance_id; tests/consumers use it to force
+   * deliverability (pin subjects, proxy pin header). Optional in the type
+   * only for mixed-version tolerance — current SDK always sends it.
+   */
+  instance_id?: string;
   service_version?: string;
   name?: string;
   description?: string;
@@ -54,6 +62,27 @@ export interface ServiceHeartbeatPayload {
    * (service_registry.pkg_name, log messages).
    */
   pkg_name?: string;
+}
+
+export type LicensingState =
+  | "compliant"
+  | "compliant-with-obligations"
+  | "violations"
+  | "undeclared"
+  | "invalid-declaration";
+
+/**
+ * Boot-time licensing self-declaration summarized from the artifact's
+ * pack-time `licensing-manifest.json`. Present only on service.register —
+ * registration refreshes the deployed artifact state; heartbeats never repeat it.
+ */
+export interface LicensingSummary {
+  self_license?: string;
+  state: LicensingState;
+  deps_total: number;
+  deps_violations: number;
+  deps_asserted: number;
+  obligations_count: number;
 }
 
 export interface ServiceRegisterPayload extends ServiceHeartbeatPayload {
@@ -92,6 +121,12 @@ export interface ServiceRegisterPayload extends ServiceHeartbeatPayload {
    * so the registry always reflects the deployed artifact.
    */
   capabilities?: string[];
+  /**
+   * Licensing self-declaration evidence summarized at boot from the deployed
+   * artifact's pack-time manifest. Absent means the artifact carries no
+   * readable licensing manifest — never a registration blocker.
+   */
+  licensing?: LicensingSummary;
   /**
    * PG schema ownership claim — the service's declared schema list
    * (code constant, validated by `assertValidSchemaList`). The first

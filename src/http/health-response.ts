@@ -38,6 +38,12 @@ export interface HealthResponse {
   service: string;
   /** Service version (from package.json). */
   version: string;
+  /**
+   * Instance identity of the answering replica (arch-dynamic-port-fabric):
+   * the physical proof a pinned HTTP request reached its target — and the
+   * discovery handle tests use to compose pin subjects/headers.
+   */
+  instance_id?: string;
   /** Base URL the service is listening on (if applicable). */
   url?: string;
   /** Map of check name → result. Keys are service-specific (db, redis, nats, idp). */

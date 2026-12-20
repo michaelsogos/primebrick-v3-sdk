@@ -11,6 +11,7 @@
     "openapi-generation",
     "docs-pack",
     "config-tables",
+    "vault-secrets",
     "migrations",
     "migration-degraded-drill",
     "translations",

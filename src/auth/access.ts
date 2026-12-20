@@ -12,11 +12,11 @@
  *   grant === required     → covers
  *   grant contains `*`     → regex match
  *   otherwise              → does not cover
- * A bare namespace grant (`access.system.job`) therefore covers NOTHING
+ * A bare namespace grant (`access.system.chancellor`) therefore covers NOTHING
  * but itself — and since namespaces are never leaves, it is a dead string
  * (rejected outright by `isAccessGrantLegal`). Whole-module grants are
- * written `access.system.job.*`; single-page grants are the exact leaf
- * key `access.system.job.rules`.
+ * written `access.system.chancellor.*`; single-page grants are the exact leaf
+ * key `access.system.chancellor.rules`.
  *
  * `is_admin` bypasses entity RBAC but NOT this axis — access grants are
  * always explicit in the role's permission set.
@@ -40,7 +40,7 @@ export function isAccessKey(value: unknown): value is string {
 /**
  * `true` when `grant` covers `required` on the access axis — exact match
  * or grant-side `*` wildcard regex. NEVER ancestor coverage: a bare
- * namespace grant (`access.system.job`) covers nothing but itself.
+ * namespace grant (`access.system.chancellor`) covers nothing but itself.
  */
 function accessGrantCovers(grant: string, required: string): boolean {
   if (grant === required) return true;
@@ -74,8 +74,8 @@ export function isAccessGranted(
  * The access key of a leaf route — `create` and `[param]` segments are
  * sub-states of the owning leaf, never leaves of their own.
  *
- * `/system/job/job-schedules/create` under ns `access.system.job` →
- * `access.system.job.job-schedules`; `/crm/customers` under `access.crm`
+ * `/system/chancellor/job-schedules/create` under ns `access.system.chancellor` →
+ * `access.system.chancellor.job-schedules`; `/crm/customers` under `access.crm`
  * → `access.crm.customers`.
  *
  * `relPath` = the route path with the module prefix already stripped
@@ -92,7 +92,7 @@ export function accessLeafKey(ns: string, relPath: string): string {
 /**
  * The access key of a module sheet — sheet keys are `<code>.<name>`;
  * strip the code prefix and attach the name to the module namespace:
- * `job.runDetail` under `access.system.job` → `access.system.job.runDetail`.
+ * `chancellor.runDetail` under `access.system.chancellor` → `access.system.chancellor.runDetail`.
  */
 export function accessSheetKey(ns: string, code: string, sheetKey: string): string {
   return `${ns}.${sheetKey.slice(code.length + 1)}`;
@@ -107,7 +107,7 @@ export function accessSheetKey(ns: string, code: string, sheetKey: string): stri
  *   `access.<path>.*`  → LEGAL wildcard (any non-empty path; `*` only as
  *                        the trailing whole segment)
  *   `access.<leaf>`    → LEGAL exact — only when the key is a REAL leaf:
- *                        bare namespaces (`access.system.job`) and typos
+ *                        bare namespaces (`access.system.chancellor`) and typos
  *                        are ILLEGAL, not dead grants. Requires `leafKeys`
  *                        (the inventory of derived leaf keys); absent =
  *                        structural check only.

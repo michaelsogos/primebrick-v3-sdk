@@ -50,7 +50,7 @@ export async function verifyApiKey(
     throw new AuthError("AUTH_API_KEY_MISSING", "Empty API key");
   }
 
-  const hash = hashApiKey(key);
+  const hash = await hashApiKey(key);
   const record = await apiKeyPort.findByHash(hash);
   if (!record) {
     throw new AuthError("AUTH_API_KEY_INVALID", "Invalid API key");
@@ -72,7 +72,7 @@ export async function verifyApiKey(
       email: null,
       name: record.name,
       roles: [],
-      permissions: new Set(["*"]), // bypasses all RBAC via isSystem
+      permissions: new Set(["*"]), // operator god-mode lives in the `*` grant (wildcard match), never in the isSystem flag — the flag alone opens only SYSTEM_PROCESS-declared routes
       isAdmin: false,
       isSystem: true,
       idp_org: null,

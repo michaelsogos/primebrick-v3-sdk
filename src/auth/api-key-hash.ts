@@ -11,28 +11,19 @@
  * `node:crypto` on Node (the BE today). Signature stays sync either way.
  */
 
-import { createHash } from "node:crypto";
-
-interface BunCryptoHasher {
-  update(data: string): this;
-  digest(encoding: "hex"): string;
-}
-
-const BunHasher = (
-  globalThis as { Bun?: { CryptoHasher?: new (algo: string) => BunCryptoHasher } }
-).Bun?.CryptoHasher;
+import { sha256HexWeb } from "../crypto/hmac-web.js";
 
 /**
  * Hash an API key string using SHA-256.
  * Returns a hex-encoded string.
+ *
+ * Async Web Crypto (the node:crypto purge — R.26 doctrine): byte-identical
+ * digests by algorithm definition, so every stored key hash verifies after
+ * the purge. Async cost is noise — this runs once per API-key-authenticated
+ * request, beside the network round-trip it gates.
  */
-export function hashApiKey(key: string): string {
-  if (BunHasher) {
-    const h = new BunHasher("sha256");
-    h.update(key);
-    return h.digest("hex");
-  }
-  return createHash("sha256").update(key, "utf8").digest("hex");
+export async function hashApiKey(key: string): Promise<string> {
+  return sha256HexWeb(key);
 }
 
 /**

@@ -40,11 +40,95 @@ import {
   type MfaConsumeFn,
   type MfaStepUpSpec,
 } from "../auth/mfa-step-up.js";
+import {
+  deriveTrafficIpKey,
+  makeRedisTrafficPort,
+  readSecurityRateLimitConfig,
+  TrafficConfigError,
+  type TrafficClass,
+  type TrafficConsumeInput,
+  type TrafficPort,
+} from "./traffic/rate-limit.js";
+import { logger } from "../lifecycle/logger.js";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export type RpcAuthKind = "user" | "api_key" | "public";
-export type RpcMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+export type RpcMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
+
+/**
+ * Extraction context handed to the traffic `user_key` extractor.
+ * The extractor is a pure function of the request envelope — body AND
+ * headers, cookies, query and path params — so credential keying can use
+ * whatever channel the credential actually travels in (JSON body for
+ * login, cookie for session-bound flows, header for API keys, query for
+ * GET links). Returning null/undefined means "no account identity
+ * extractable" — the request is counted IP-only (SDK-sanctioned fallback).
+ */
+export interface TrafficKeyContext {
+  /** Parsed ext-json body (undefined when absent or malformed). */
+  body: unknown;
+  /** Raw request headers (node lowercase form). */
+  headers: import("node:http").IncomingHttpHeaders;
+  /** Parsed Cookie header — name → decoded value. */
+  cookies: Record<string, string>;
+  /** URL query parameters. */
+  query: URLSearchParams;
+  /** Path params extracted from `:name` segments. */
+  params: Record<string, string>;
+}
+
+/** Minimal cookie-header parser — split on ';', first '=' separates, values decoded best-effort. */
+export function parseCookieHeader(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 0) continue;
+    const name = part.slice(0, idx).trim();
+    if (!name) continue;
+    const raw = part.slice(idx + 1).trim();
+    try {
+      out[name] = decodeURIComponent(raw);
+    } catch {
+      out[name] = raw;
+    }
+  }
+  return out;
+}
+
+/** RFC 6749/7591 business error — thrown by handlers on error_format:"oauth"
+ *  routes, serialized as {error, error_description} with the given status. */
+export class OAuthError extends Error {
+  constructor(
+    public readonly oauth_error: string,
+    description: string,
+    public readonly status: number = 400,
+  ) {
+    super(description);
+    this.name = "OAuthError";
+  }
+}
+
+export interface RpcRouteTraffic {
+  /** Traffic-enforcement class. Default derives from `auth`: public → auth-public,
+   *  user → authed, api_key → internal. */
+  class?: TrafficClass;
+  /** Extracts the credential identifier from the request envelope (body,
+   *  headers, cookies, query, path params).
+   *  Required on credential-bearing auth-public routes unless `ip_only` is explicit. */
+  user_key?: (ctx: TrafficKeyContext) => string | null | undefined;
+  /** Visible declaration that this auth-public route is intentionally keyed only by IP. */
+  ip_only?: boolean;
+  /** Success-reward suppression. Default true: a 2xx with an extracted user_key
+   *  resets the account bucket (forgives typos before the final success).
+   *  Set false on routes that embed the outcome in the BODY — anti-enumeration
+   *  designs answering 200 {"verified":false} — where status-based reward would
+   *  forgive every failed brute-force attempt and erase the budget. */
+  success_reward?: boolean;
+  /** Required auditable reason when `class` is `exempt`. */
+  exempt_reason?: string;
+}
 
 export interface RpcRouteContext<
   TBody = unknown,
@@ -78,6 +162,9 @@ export interface RpcRoute<
   rbacMode?: "any" | "all";
   /** Auth kind. Default "user" (gateway-resolved). */
   auth?: RpcAuthKind;
+  /** Traffic-rate-limit declaration. The class derives from `auth` when omitted;
+   *  Phase-1 enforcement is active for `auth-public` only. */
+  traffic?: RpcRouteTraffic;
   /**
    * Body validator — receives the raw parsed JSON (or the raw text when
    * `rawBody` is set) and returns the parsed body. Throw anything to
@@ -90,6 +177,17 @@ export interface RpcRoute<
    * routes (e.g. webhook ingress) that must forward the payload verbatim.
    */
   rawBody?: boolean;
+  /** "form" = the body may arrive as application/x-www-form-urlencoded (RFC 6749
+   *  token endpoint) — parsed into a plain object before the validator runs.
+   *  JSON bodies remain accepted (ratified tolerance for existing clients).
+   *  "binary" = the body is raw bytes (e.g. object-storage ticket upload) —
+   *  buffered byte-exact into a Buffer and handed to the validator untouched;
+   *  never decoded as text. Buffered by construction (the internal signing
+   *  contract hashes whole bodies) — size policy belongs to the validator. */
+  body_format?: "form" | "binary";
+  /** "oauth" = errors on this route use RFC 6749/7591 shapes ({error, error_description})
+   *  instead of RFC 7807 — OAuth clients cannot parse problem+json. */
+  error_format?: "oauth";
   /** "sse" = governed streaming route: handler gets `ctx.sse`, owns res. */
   streaming?: "sse";
   /**
@@ -122,8 +220,18 @@ export interface RpcRoute<
    * icon, color). No custom action is synthesized. The companion
    * entity-route for that op MUST be disabled explicitly in the entity
    * router config — overrides are deliberate, never implicit.
+   *
+   * `result_sheet` — DISPLAY-ONCE RESULT CHANNEL (recovery-codes
+   * pattern): the op's success response is a one-time reveal (credential
+   * secrets, KMS passphrases). Names a remote sheet declared in the
+   * module's `nav.sheets[]` (`<module>.<name>`). After a successful
+   * dispatch the host opens that sheet passing the response verbatim as
+   * sheet props — the reveal never renders anywhere else. The
+   * declaration rides `meta.actions` (`result_sheet` on the op's entry),
+   * so every surface — form create flow, row/bulk custom CTAs — consumes
+   * the same contract with zero per-page wiring.
    */
-  entity_op?: { entity: string; op: string; cta?: EntityOpCta; crud_action?: string };
+  entity_op?: { entity: string; op: string; cta?: EntityOpCta; crud_action?: string; result_sheet?: string };
   /** The ONE service call — business logic lives behind it, not here. */
   handler: (ctx: RpcRouteContext<TBody, TParams>) => Promise<unknown>;
 }
@@ -168,7 +276,11 @@ export interface EntityOpCta {
   /** Per-row visibility gate — show the CTA only when `row[field]` is in
    *  `values` (e.g. `resume` only on `paused` rows, `enable` only when
    *  `enabled === false`). */
-  visible_on?: { field: string; values: (string | number | boolean)[] };
+  visible_on?: { field: string; values: (string | number | boolean | null)[] };
+  /** Declare when the op is irreversible (oblio-class: what it destroys can
+   *  never be recovered) — the ONE confirm dialog renders the irreversible
+   *  warning chrome. Default: purge-family ops only. */
+  irreversible?: boolean;
   /** Bulk ops only — require a selection and post `selected_uuids`.
    *  Default `false` for `*_all` global ops. */
   requires_selection?: boolean;
@@ -186,6 +298,12 @@ export interface RpcRouterDeps {
    * after router construction, e.g. `authDependencySetters`).
    */
   apiKeyPort?: ApiKeyPort | (() => ApiKeyPort | null | undefined);
+  /**
+   * Override for the traffic-rate-limit port — defaults to the Redis-backed
+   * governed implementation. Either the port or a lazy getter resolved at
+   * request time. Injectable for tests and for bespoke deployment wiring.
+   */
+  trafficPort?: TrafficPort | (() => TrafficPort | null | undefined);
   /**
    * Override for the MFA action-authorization consume — defaults to the
    * governed `auth.mfa.consume` correlation call to the BE. Injectable for
@@ -270,6 +388,12 @@ async function readTextBody(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf-8");
 }
 
+async function readBinaryBody(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}
+
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   const text = await readTextBody(req);
   if (!text) return undefined;
@@ -342,6 +466,77 @@ function sendRfcError(
   res.end(extJsonStringify(body));
 }
 
+function deriveTrafficClass(route: RpcRoute): TrafficClass {
+  if (route.traffic?.class) return route.traffic.class;
+  const auth = route.auth ?? "user";
+  if (auth === "public") return "auth-public";
+  if (auth === "api_key") return "internal";
+  return "authed";
+}
+
+function validateTrafficDeclaration(route: RpcRoute): void {
+  const trafficClass = deriveTrafficClass(route);
+  const traffic = route.traffic;
+  if (!["auth-public", "authed", "internal", "webhook", "exempt"].includes(trafficClass)) {
+    throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares unknown traffic class "${String(trafficClass)}".`);
+  }
+  if (trafficClass === "exempt") {
+    if (!traffic?.exempt_reason) {
+      throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares traffic class "exempt" without exempt_reason.`);
+    }
+    if (traffic.user_key || traffic.ip_only) {
+      throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares exempt traffic with user_key/ip_only — invalid combination.`);
+    }
+    return;
+  }
+  if (traffic?.exempt_reason) {
+    throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares exempt_reason but traffic class is "${trafficClass}".`);
+  }
+  if (trafficClass === "auth-public") {
+    const bodyCapable = route.method === "POST" || route.method === "PUT" || route.method === "PATCH" || route.method === "DELETE";
+    if (!traffic?.user_key && traffic?.ip_only !== true && bodyCapable) {
+      throw new Error(
+        `makeRpcRouter: route ${route.method} ${route.path} is auth-public and body-capable; it must declare ` +
+          `traffic.user_key for credential keying or traffic.ip_only explicitly.`,
+      );
+    }
+    if (traffic?.user_key && traffic.ip_only) {
+      throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares both traffic.user_key and traffic.ip_only — invalid combination.`);
+    }
+    return;
+  }
+  if (traffic?.user_key || traffic?.ip_only) {
+    throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares user_key/ip_only outside auth-public — invalid combination.`);
+  }
+}
+
+async function readBodyAndRearm(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
+  const bodyCopy = Buffer.concat(chunks);
+  (req as unknown as Record<symbol, unknown>)[Symbol.asyncIterator] = async function* () {
+    if (bodyCopy.length > 0) yield Buffer.from(bodyCopy);
+  };
+  return bodyCopy.toString("utf-8");
+}
+
+const deferredTrafficClassesLogged = new Set<TrafficClass>();
+const userKeyExtractorErrorsLogged = new Set<string>();
+
+function logDeferredTrafficClass(route: RpcRoute, trafficClass: TrafficClass): void {
+  if (trafficClass === "auth-public" || trafficClass === "exempt" || deferredTrafficClassesLogged.has(trafficClass)) return;
+  deferredTrafficClassesLogged.add(trafficClass);
+  logger.warn("traffic rate-limit class derived but enforcement is deferred in Phase 1", {
+    security_event: "rate_limit_class_enforcement_deferred",
+    traffic_class: trafficClass,
+    route_pattern: `${route.method} ${route.path}`,
+  });
+}
+
+function trafficFailureSecurityEvent(error: unknown): string {
+  return error instanceof TrafficConfigError ? "rate_limit_config_unavailable" : "rate_limit_store_unavailable";
+}
+
 // ─── Factory ────────────────────────────────────────────────────────────────
 
 /**
@@ -376,11 +571,18 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
           `but no apiKeyPort was provided in router deps.`,
       );
     }
+    validateTrafficDeclaration(route);
+    logDeferredTrafficClass(route, deriveTrafficClass(route));
     return { route, ...compilePath(route.path) };
   });
 
   const resolveApiKeyPort = (): ApiKeyPort | null | undefined =>
     typeof deps.apiKeyPort === "function" ? deps.apiKeyPort() : deps.apiKeyPort;
+  const defaultTrafficPort = makeRedisTrafficPort();
+  const resolveTrafficPort = (): TrafficPort => {
+    const injected = typeof deps.trafficPort === "function" ? deps.trafficPort() : deps.trafficPort;
+    return injected ?? defaultTrafficPort;
+  };
 
   return brandRouteHandler(async (req, res, url) => {
     const path = url.pathname;
@@ -400,12 +602,117 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
 
     const { route, regex, paramNames } = match;
     const auth = route.auth ?? "user";
+    const trafficClass = deriveTrafficClass(route);
+    let trafficInput: TrafficConsumeInput | null = null;
+
+    const rewardTrafficOnSuccess = async (): Promise<void> => {
+      if (route.traffic?.success_reward === false) return;
+      if (!trafficInput?.user_key || res.statusCode < 200 || res.statusCode >= 300 || !res.writableEnded) return;
+      try {
+        await resolveTrafficPort().reward(trafficInput);
+      } catch (error) {
+        logger.warn("traffic rate-limit reward failed; continuing fail-open", {
+          security_event: trafficFailureSecurityEvent(error),
+          traffic_class: trafficClass,
+          route_pattern: `${route.method} ${route.path}`,
+        });
+      }
+    };
 
     try {
+
+      if (trafficClass === "auth-public") {
+        try {
+          let user_key: string | null = null;
+          if (route.traffic?.user_key) {
+            const rawBody = await readBodyAndRearm(req);
+            let parsedBody: unknown;
+            if (rawBody) {
+              try {
+                parsedBody = extJsonParse(rawBody);
+              } catch {
+                parsedBody = undefined;
+              }
+              // body_format:"form" keying visibility — the canonical OAuth
+              // shape is urlencoded, never JSON. Without this fallback the
+              // extractor would see `undefined` for exactly the traffic RFC
+              // 6749 mandates, silently degrading client_id keying to ip-only.
+              // Mirrors the validation-stage condition byte-for-byte.
+              if (
+                parsedBody === undefined &&
+                route.body_format === "form" &&
+                !(req.headers["content-type"] ?? "").includes("json")
+              ) {
+                const params = new URLSearchParams(rawBody);
+                const obj: Record<string, string> = {};
+                for (const [k, v] of params) obj[k] = v;
+                parsedBody = obj;
+              }
+            }
+            try {
+              const m = regex.exec(path);
+              const extractorParams: Record<string, string> = m
+                ? Object.fromEntries(paramNames.map((n, i) => [n, m[i + 1]!]))
+                : {};
+              user_key =
+                route.traffic.user_key({
+                  body: parsedBody,
+                  headers: req.headers,
+                  cookies: parseCookieHeader(req.headers.cookie),
+                  query: url.searchParams,
+                  params: extractorParams,
+                }) ?? null;
+            } catch (error) {
+              const extractorKey = `${route.method} ${route.path}`;
+              if (!userKeyExtractorErrorsLogged.has(extractorKey)) {
+                userKeyExtractorErrorsLogged.add(extractorKey);
+                logger.warn("traffic user_key extractor failed; falling back to IP-only counting", {
+                  security_event: "rate_limit_user_key_extractor_error",
+                  traffic_class: trafficClass,
+                  route_pattern: extractorKey,
+                  error_name: error instanceof Error ? error.name : "unknown",
+                });
+              }
+            }
+          }
+          const trafficConfig = readSecurityRateLimitConfig();
+          const ipKey = deriveTrafficIpKey(req, trafficConfig);
+          trafficInput = {
+            traffic_class: trafficClass,
+            route_pattern: `${route.method} ${route.path}`,
+            ip_key: ipKey.ip_key,
+            user_key,
+          };
+          const verdict = await resolveTrafficPort().consume(trafficInput);
+          if (!verdict.allowed) {
+            res.setHeader("Retry-After", String(verdict.retry_after_sec));
+            sendRfcError(res, 429, "Too Many Requests", "Rate limit exceeded", {
+              internal_code: "rate_limited",
+              instance: path,
+              severity: "MEDIUM",
+            });
+            return true;
+          }
+        } catch (error) {
+          logger.warn("traffic rate-limit check failed; request allowed fail-open", {
+            security_event: trafficFailureSecurityEvent(error),
+            traffic_class: trafficClass,
+            route_pattern: `${route.method} ${route.path}`,
+          });
+        }
+      }
 
       // ── Mandatory middleware chain ──
       let user: AuthUser | undefined;
       if (auth === "user") {
+        user = await verifyHttpRequest(req, getAuthConfig());
+      } else if (auth === "public" && typeof req.headers["x-user-id"] === "string") {
+        // Optional-auth on capability routes (bytepath tickets): anonymous is
+        // legal, but when the edge DID authenticate a caller the signed,
+        // edge-provenanced user is honest input — tenant recording (GAP-1)
+        // must not depend on the capability being exercised anonymously.
+        // Verification failure rejects exactly like auth: "user" — a caller
+        // presenting forged edge headers is never silently downgraded.
         user = await verifyHttpRequest(req, getAuthConfig());
       } else if (auth === "api_key") {
         const port = resolveApiKeyPort();
@@ -431,6 +738,7 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
           idpCode: user.idp_code,
           idpOrg: user.idp_org,
           idpUsername: user.idp_username,
+          permissions: user.permissions,
           clientSessionId:
             typeof req.headers["x-client-session"] === "string"
               ? (req.headers["x-client-session"] as string)
@@ -443,6 +751,23 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
       async function dispatch(): Promise<boolean> {
       if (route.permissions?.length) {
         enforceHttpRbac(user!, route.permissions, route.rbacMode);
+      }
+
+      if (route.streaming === "sse") {
+        // Accept guard (ai-module-vertical-stream D2): a streaming route is
+        // streaming BY CONSTRUCTION — a client whose Accept carries no
+        // explicit `text/event-stream` token cannot consume the answer
+        // honestly, so the request is refused before any work starts. `*/*`
+        // does NOT qualify: honesty means knowing what you are asking for.
+        const accept = String(req.headers["accept"] ?? "");
+        const acceptsSse = accept.split(",").map((t) => t.trim().split(";")[0]).includes("text/event-stream");
+        if (!acceptsSse) {
+          sendRfcError(res, 406, "Not Acceptable", "This route streams Server-Sent Events — send 'Accept: text/event-stream'.", {
+            internal_code: "SSE_ACCEPT_REQUIRED",
+            instance: path,
+          });
+          return true;
+        }
       }
 
       if (route.mfa) {
@@ -476,7 +801,20 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
       let body: unknown;
       if (route.body || route.rawBody) {
         try {
-          const raw = route.rawBody ? await readTextBody(req) : await readJsonBody(req);
+          let raw: unknown;
+        if (route.body_format === "binary") {
+          raw = await readBinaryBody(req);
+        } else if (route.rawBody) {
+          raw = await readTextBody(req);
+        } else if (route.body_format === "form" && !(req.headers["content-type"] ?? "").includes("json")) {
+          const text = await readTextBody(req);
+          const params = new URLSearchParams(text);
+          const obj: Record<string, string> = {};
+          for (const [k, v] of params) obj[k] = v;
+          raw = obj;
+        } else {
+          raw = await readJsonBody(req);
+        }
           body = route.body ? route.body(raw) : raw;
         } catch (e) {
           throw toValidationError(e);
@@ -513,16 +851,30 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
 
       const result = await route.handler(ctx as never);
 
-      if (!res.writableEnded) {
+      const control = result as { _control?: string; url?: string; status?: number; body?: unknown } | null;
+      if (!res.writableEnded && control && control._control === "redirect" && typeof control.url === "string") {
+        res.writeHead(control.status ?? 302, { Location: control.url });
+        res.end();
+      } else if (!res.writableEnded && control && control._control === "response") {
+        res.writeHead(control.status ?? 200, { "Content-Type": "application/json" });
+        res.end(extJsonStringify(control.body ?? null));
+      } else if (!res.writableEnded) {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(extJsonStringify(result ?? null));
       }
+      await rewardTrafficOnSuccess();
       return true;
       }
     } catch (err) {
       if (res.headersSent) throw err; // let the server destroy the socket
 
-      if (err instanceof AuthError) {
+      if (err instanceof OAuthError) {
+        res.writeHead(err.status, { "Content-Type": "application/json" });
+        res.end(extJsonStringify({ error: err.oauth_error, error_description: err.message }));
+      } else if (err instanceof ValidationError && route.error_format === "oauth") {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(extJsonStringify({ error: "invalid_request", error_description: err.message }));
+      } else if (err instanceof AuthError) {
         sendRfcError(res, 401, "Unauthorized", err.message, {
           internal_code: err.internal_code,
           instance: path,

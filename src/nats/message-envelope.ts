@@ -16,7 +16,8 @@
  * - Decryption failure NEVER delivers to handlers: tampered or foreign messages
  *   are rejected at the plumbing layer.
  */
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { randomBytesWeb, bytesToBase64url, base64ToBytes } from "../crypto/random-web.js";
+import { aesGcmSeal, aesGcmOpen } from "../crypto/aes-gcm.js";
 import { extJsonStringify, extJsonParse } from "../json/ext-json.js";
 
 export const ENVELOPE_MARKER = 1;
@@ -49,22 +50,22 @@ export function isEnvelope(parsed: unknown): parsed is MessageEnvelope {
  * Seal payload + sensitive headers into the wire envelope string.
  * `key` is the 32-byte generation key from the MessageKeyProvider.
  */
-export function sealEnvelope(
-  key: Buffer,
+export async function sealEnvelope(
+  key: Uint8Array,
   generation: number,
   payload: unknown,
   headers: Record<string, string>,
-): string {
-  const iv = randomBytes(IV_BYTES);
+): Promise<string> {
+  const iv = randomBytesWeb(IV_BYTES);
   const plaintext = extJsonStringify({ p: payload ?? null, h: headers });
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  const sealed = Buffer.concat([ciphertext, cipher.getAuthTag()]);
+  // Web Crypto emits ciphertext‖tag in one buffer — byte-exact with the
+  // node-era manual assembly (update ‖ final ‖ getAuthTag).
+  const sealed = await aesGcmSeal(key, iv, new TextEncoder().encode(plaintext));
   return extJsonStringify({
     enc: ENVELOPE_MARKER,
     gen: generation,
-    iv: iv.toString("base64url"),
-    data: sealed.toString("base64url"),
+    iv: bytesToBase64url(iv),
+    data: bytesToBase64url(sealed),
   } satisfies MessageEnvelope);
 }
 
@@ -95,25 +96,58 @@ export class MessageIntegrityViolationError extends Error {
  * Throws MessageKeyUnknownError / MessageIntegrityViolationError — callers
  * must never fall back to delivering undecryptable content.
  */
-export function openEnvelope(
-  envelope: MessageEnvelope,
-  keyResolver: (generation: number) => Buffer | null,
-): OpenedEnvelope {
-  const generation = Number(envelope.gen); // bigint on the wire — generations are small counters
-  const key = keyResolver(generation);
-  if (!key) throw new MessageKeyUnknownError(generation);
-  const sealed = Buffer.from(envelope.data, "base64url");
-  const iv = Buffer.from(envelope.iv, "base64url");
-  const ciphertext = sealed.subarray(0, sealed.length - TAG_BYTES);
-  const tag = sealed.subarray(sealed.length - TAG_BYTES);
-  const decipher = createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAuthTag(tag);
-  let plaintext: string;
+/** Decrypt to the RAW plaintext string — never parsed. Shared by open
+ *  (which parses the frame) and rewrap (which must never). */
+async function decryptRawPlaintext(envelope: MessageEnvelope, key: Uint8Array): Promise<string> {
+  const sealed = base64ToBytes(envelope.data);
+  const iv = base64ToBytes(envelope.iv);
   try {
-    plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+    // subtle.decrypt authenticates tag-in-tail internally — the same proof,
+    // no manual tag splitting needed (kept for wire-format documentation).
+    return new TextDecoder().decode(await aesGcmOpen(key, iv, sealed));
   } catch {
     throw new MessageIntegrityViolationError();
   }
+}
+
+export async function openEnvelope(
+  envelope: MessageEnvelope,
+  keyResolver: (generation: number) => Uint8Array | null,
+): Promise<OpenedEnvelope> {
+  const generation = Number(envelope.gen); // bigint on the wire — generations are small counters
+  const key = keyResolver(generation);
+  if (!key) throw new MessageKeyUnknownError(generation);
+  const plaintext = await decryptRawPlaintext(envelope, key);
   const frame = extJsonParse(plaintext) as { p: unknown; h: Record<string, string> };
   return { payload: frame.p, headers: frame.h ?? {} };
+}
+
+/**
+ * Cryptographic copy — the KMS ReEncrypt primitive (TOC-5b, D2-(ii)
+ * ratified 2026-12-09): decrypt the ciphertext and re-encrypt the EXACT
+ * same plaintext bytes under the current generation, a fresh iv the only
+ * difference. The plaintext is never parsed and never re-serialized —
+ * byte-identity holds even if the payload schema or the ext-json codec
+ * evolves under a long-lived schedule. FABRIC MACHINERY ONLY: the sole
+ * legitimate caller is the payload-source resealer; business code must
+ * never rewrap — it publishes fresh messages instead.
+ */
+export async function rewrapEnvelope(
+  envelope: MessageEnvelope,
+  keyResolver: (generation: number) => Uint8Array | null,
+  newKey: Uint8Array,
+  newGeneration: number,
+): Promise<string> {
+  const generation = Number(envelope.gen);
+  const key = keyResolver(generation);
+  if (!key) throw new MessageKeyUnknownError(generation);
+  const plaintext = await decryptRawPlaintext(envelope, key);
+  const iv = randomBytesWeb(IV_BYTES);
+  const sealed = await aesGcmSeal(newKey, iv, new TextEncoder().encode(plaintext));
+  return extJsonStringify({
+    enc: ENVELOPE_MARKER,
+    gen: newGeneration,
+    iv: bytesToBase64url(iv),
+    data: bytesToBase64url(sealed),
+  } satisfies MessageEnvelope);
 }

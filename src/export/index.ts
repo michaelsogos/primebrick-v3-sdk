@@ -11,14 +11,21 @@ import type {
   ExportOutputStreams,
   ExportFieldMapping,
   ExportFieldMetadata,
+  ExportMetadata,
 } from './types.js';
+import { makeCsvWriter, serializeCsvValue } from './csv-serializer.js';
+import { cachedParseLdml, resolveWallComponents, ldmlToExcelNumFmt, formatPatternValue, formatPatternCivilValue } from './ldml.js';
+import { cachedParseNumeric, renderNumericValue, resolveNumericCultureKey, numericToExcelNumFmt, classifyExportPattern } from './numeric-pattern.js';
 import {
   getExcelDatePattern,
   getExcelDateTimePattern,
   getExcelNumberPattern,
   getExcelCurrencyPattern,
   getExcelPercentagePattern,
+  displayDecimalCap,
+  currencyDecimalWidth,
   applyTimezone,
+  parseCivilDate,
   formatHtmlDate,
   formatHtmlNumber,
   formatHtmlCurrency,
@@ -92,21 +99,110 @@ function resolveTranslation(
 }
 
 /**
- * Convert row array to CSV format (RFC 4180)
- * @param arr - Row values array
- * @returns CSV formatted string
+ * Appendix column mechanics (generic dynamic-column contract — see
+ * `ExportConfig.appendix_columns`): every appendix field takes the next
+ * free position right of the template's rightmost `{#tag}` column, in
+ * declaration order. A template tag naming an appendix field is a
+ * construction error — the column would double-render (once positional,
+ * once dynamic), so it fails loudly instead of shipping a corrupt layout.
+ * Mutates `colMapping`; returns the assigned positions in appendix order.
  */
-function convertToCsvRow(arr: (string | number | Date | null | undefined)[]): string {
-  return arr.map(val => {
-    if (val === null || val === undefined) return '';
-    let stringVal = val.toString();
-    // Escape quotes, commas, and newlines
-    if (stringVal.includes('"') || stringVal.includes(',') || stringVal.includes('\n') || stringVal.includes('\r')) {
-      stringVal = stringVal.replace(/"/g, '""');
-      return `"${stringVal}"`;
+function applyAppendixColumns(
+  colMapping: Record<number, string>,
+  appendixColumns: string[] | undefined
+): number[] {
+  if (!appendixColumns || appendixColumns.length === 0) return [];
+  const templateFields = new Set(Object.values(colMapping));
+  for (const field of appendixColumns) {
+    if (templateFields.has(field)) {
+      throw new Error(
+        `Invalid template: appendix column "${field}" must never appear as a {#${field}} template tag — appendix columns render dynamically after the template layout`
+      );
     }
-    return stringVal;
-  }).join(',') + '\n';
+  }
+  const positions = Object.keys(colMapping).map(Number);
+  const maxCol = positions.length > 0 ? Math.max(...positions) : 0;
+  return appendixColumns.map((field, i) => {
+    const pos = maxCol + 1 + i;
+    colMapping[pos] = field;
+    return pos;
+  });
+}
+
+/** Minimal HTML entity escaping for engine-generated appendix markup —
+ *  values are user data landing in a document, never raw interpolation. */
+function escapeHtmlEntities(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+/**
+ * HTML appendix injection — the hand-authored template is a fixed document
+ * table with no dynamic-column mechanism, so appendix columns render as a
+ * supplementary table appended at the end of the document body. The table
+ * reuses the template's global `table`/`thead`/`tbody` styles by
+ * construction. Values come from the already-formatted record projection.
+ */
+function injectHtmlAppendix(
+  html: string,
+  appendixColumns: string[],
+  dataRecords: Array<Record<string, unknown>>,
+  translations: Record<string, string>
+): string {
+  const headerCells = appendixColumns
+    .map((field) => `<th>${escapeHtmlEntities(translations[`col_${field}`] ?? field)}</th>`)
+    .join('');
+  const bodyRows = dataRecords
+    .map(
+      (record) =>
+        `<tr>${appendixColumns.map((field) => `<td>${escapeHtmlEntities(record[field])}</td>`).join('')}</tr>`
+    )
+    .join('');
+  const appendix = `<table><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+  const bodyClose = html.toLowerCase().lastIndexOf('</body>');
+  if (bodyClose === -1) return html + appendix;
+  return html.slice(0, bodyClose) + appendix + html.slice(bodyClose);
+}
+
+/**
+ * Build one csv data row from the RAW record — never from the xlsx-oriented
+ * typed row array. csv is a data surface (ratified design 2026-12-17): values
+ * serialize in canonical machine form through serializeCsvValue, and the
+ * datetime values are the record's ORIGINAL instants — applyTimezone never
+ * runs in the csv path, so the wall-shifted Dates built for xlsx must not
+ * leak here. Column iteration covers appendix positions too (they live in
+ * colMapping by the dynamic-position contract).
+ */
+function buildCsvDataRow(
+  record: Record<string, unknown>,
+  colMapping: Record<number, string>,
+  fieldMapping: ExportFieldMapping,
+  metadata: ExportMetadata,
+  locale: string,
+  defaultTimezone: string,
+): string[] {
+  const row: string[] = [];
+  Object.keys(colMapping).forEach(colNum => {
+    const colNumber = parseInt(colNum, 10);
+    const fieldName = colMapping[colNumber];
+    const mappedFieldName = resolveFieldName(fieldName, fieldMapping);
+    const fieldMetadata = metadata.fields[mappedFieldName];
+    row[colNumber] = serializeCsvValue(record[mappedFieldName], {
+      type: fieldMetadata?.type,
+      pattern: fieldMetadata?.pattern,
+      locale,
+      record: record as Record<string, unknown>,
+      timezoneField: fieldMetadata?.timezoneField,
+      currencyField: fieldMetadata?.currencyField,
+      defaultTimezone,
+    });
+  });
+  return row.slice(1);
 }
 
 /**
@@ -212,8 +308,10 @@ export async function exportDataWithTemplate(
   });
   const writerSheet = excelWriter.addWorksheet(targetSheetName);
 
-  // Initialize CSV stream
+  // Initialize CSV stream — the dialect engine writes through makeCsvWriter
+  // (BOM/CRLF/RFC4180 quoting); type serialization is upstream per-cell.
   const csvWriteStream = fs.createWriteStream(outputPaths.csvOutputPath, { encoding: 'utf8' });
+  const csvWriter = makeCsvWriter(csvWriteStream, config.csv);
 
   // 1. Write static rows and translated headers (common to Excel and CSV)
   for (let i = 1; i < dataStartRow; i++) {
@@ -241,8 +339,7 @@ export async function exportDataWithTemplate(
     excelRow.commit();
     
     // Write to CSV (skip index 0 which ExcelJS uses as empty)
-    const cleanCsvRow = rowValues.slice(1);
-    csvWriteStream.write(convertToCsvRow(cleanCsvRow));
+    csvWriter.writeRow(rowValues.slice(1) as (string | number | null)[]);
   }
 
   // 2. Massive loop on records (Pure streaming)
@@ -264,11 +361,37 @@ export async function exportDataWithTemplate(
           case 'date':
           case 'datetime':
             if (value) {
+              if (fieldMetadata.pattern) {
+                // Dev pattern wins (Fase 3a): the serial bakes the wall-clock
+                // of the DECLARED zone resolution — never the ambient toggle.
+                const wall = resolveWallComponents(
+                  value as Date | string,
+                  cachedParseLdml(fieldMetadata.pattern, mappedFieldName),
+                  record as Record<string, unknown>,
+                  fieldMetadata.timezoneField,
+                  defaultTimezone,
+                );
+                if (wall) {
+                  value = new Date(Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second));
+                }
+              } else {
               const timezone = fieldMetadata.timezoneField 
                 ? (record[fieldMetadata.timezoneField] as string)
                 : undefined;
               value = applyTimezone(value as Date | string, timezone, defaultTimezone);
+              }
             }
+            break;
+          case 'dateonly':
+            // Civil calendar date — face-value midnight-UTC, applyTimezone
+            // NEVER runs: the day is the value, not an instant.
+            if (value) {
+              value = parseCivilDate(value as Date | string);
+            }
+            break;
+          case 'boolean':
+            // Typed boolean cell — exceljs writes the native type; Excel
+            // itself localizes the display for the reader.
             break;
           case 'number':
             // Keep as number, formatting will be applied via numFmt
@@ -303,23 +426,46 @@ export async function exportDataWithTemplate(
         
         switch (fieldMetadata.type) {
           case 'date':
-            cell.numFmt = getExcelDatePattern(locale);
+          case 'dateonly':
+            cell.numFmt = fieldMetadata.pattern
+              ? ldmlToExcelNumFmt(cachedParseLdml(fieldMetadata.pattern, mappedFieldName), locale)
+              : getExcelDatePattern(locale);
             break;
           case 'datetime':
-            cell.numFmt = getExcelDateTimePattern(locale);
+            cell.numFmt = fieldMetadata.pattern
+              ? ldmlToExcelNumFmt(cachedParseLdml(fieldMetadata.pattern, mappedFieldName), locale)
+              : getExcelDateTimePattern(locale);
             break;
           case 'number':
-            cell.numFmt = getExcelNumberPattern(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2);
+            cell.numFmt = fieldMetadata.pattern
+              ? numericToExcelNumFmt(
+                  cachedParseNumeric(fieldMetadata.pattern, mappedFieldName),
+                  resolveNumericCultureKey(cachedParseNumeric(fieldMetadata.pattern, mappedFieldName), 'xlsx', locale),
+                  undefined,
+                )
+              : getExcelNumberPattern(displayDecimalCap(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined));
             break;
           case 'currency': {
             const currencyCode = fieldMetadata.currencyField
               ? (record[fieldMetadata.currencyField] as string)
               : 'EUR';
-            cell.numFmt = getExcelCurrencyPattern(locale, currencyCode, typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2);
+            cell.numFmt = fieldMetadata.pattern
+              ? numericToExcelNumFmt(
+                  cachedParseNumeric(fieldMetadata.pattern, mappedFieldName),
+                  resolveNumericCultureKey(cachedParseNumeric(fieldMetadata.pattern, mappedFieldName), 'xlsx', locale),
+                  currencyCode,
+                )
+              : getExcelCurrencyPattern(locale, currencyCode, currencyDecimalWidth(currencyCode, typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined, locale));
             break;
           }
           case 'percentage':
-            cell.numFmt = getExcelPercentagePattern(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2);
+            cell.numFmt = fieldMetadata.pattern
+              ? numericToExcelNumFmt(
+                  cachedParseNumeric(fieldMetadata.pattern, mappedFieldName),
+                  resolveNumericCultureKey(cachedParseNumeric(fieldMetadata.pattern, mappedFieldName), 'xlsx', locale),
+                  undefined,
+                )
+              : getExcelPercentagePattern(displayDecimalCap(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined));
             break;
         }
       }
@@ -327,9 +473,9 @@ export async function exportDataWithTemplate(
     
     excelRow.commit();
 
-    // Write same row to CSV
-    const cleanCsvDataRow = rowData.slice(1);
-    csvWriteStream.write(convertToCsvRow(cleanCsvDataRow));
+    // Write same row to CSV — from the RAW record, never the tz-shifted
+    // xlsx-oriented row array: csv carries canonical machine forms.
+    csvWriter.writeRow(buildCsvDataRow(record as Record<string, unknown>, colMapping, fieldMapping, metadata, locale, defaultTimezone));
   }
 
   // Close and save final files
@@ -355,6 +501,7 @@ async function generateHtmlExport(
     fieldMapping,
     metadata,
     data,
+    appendix_columns,
   } = config;
 
   // Load base translations from i18n file and merge with user translations
@@ -384,6 +531,38 @@ async function generateHtmlExport(
       
       // Apply formatting based on field metadata
       if (fieldMetadata) {
+        // Dev pattern override (Fase 3a) — wins over every default rendering:
+        // byte-exact LDML output in the request culture, zone conversion
+        // only where the pattern declares it.
+        if (fieldMetadata.pattern && value !== null && value !== undefined && value !== '') {
+          if (classifyExportPattern(fieldMetadata.pattern) === 'numeric') {
+            // Dev numeric pattern wins (Fase 3b) — html is the human surface:
+            // naked renders in the REQUEST culture, :{raw} pins invariant
+            // even here. ¤ resolves per-row from the row's own currency data.
+            if (typeof value === 'number') {
+              const parsedNum = cachedParseNumeric(fieldMetadata.pattern, mappedFieldName);
+              value = renderNumericValue(parsedNum, value, {
+                cultureKey: resolveNumericCultureKey(parsedNum, 'html', locale),
+                currencyCode: fieldMetadata.currencyField
+                  ? (record[fieldMetadata.currencyField] as string | undefined)
+                  : undefined,
+              });
+            }
+          } else {
+          const parsed = cachedParseLdml(fieldMetadata.pattern, mappedFieldName);
+          const rendered = fieldMetadata.type === 'dateonly'
+            ? formatPatternCivilValue(value as Date | string, parsed, locale)
+            : formatPatternValue(
+                value as Date | string,
+                parsed,
+                locale,
+                record as Record<string, unknown>,
+                fieldMetadata.timezoneField,
+                defaultTimezone,
+              );
+          if (rendered !== null) value = rendered;
+          }
+        } else
         switch (fieldMetadata.type) {
           case 'date':
             value = formatHtmlDate(
@@ -407,7 +586,7 @@ async function generateHtmlExport(
             value = formatHtmlNumber(
               value as number,
               locale,
-              typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2
+              displayDecimalCap(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined)
             );
             break;
           case 'currency': {
@@ -418,7 +597,7 @@ async function generateHtmlExport(
               value as number,
               locale,
               currencyCode,
-              typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2
+              currencyDecimalWidth(currencyCode, typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined, locale)
             );
             break;
           }
@@ -426,8 +605,29 @@ async function generateHtmlExport(
             value = formatHtmlPercentage(
               value as number,
               locale,
-              typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : 2
+              displayDecimalCap(typeof fieldMetadata.precision === 'number' ? fieldMetadata.precision : undefined)
             );
+            break;
+          case 'boolean':
+            // Canonical lowercase true/false — ratified F1-a: never localized.
+            // (Naive String(bool) coincides in JS; the explicit form is the
+            // cross-language contract — python str(bool) would diverge.)
+            if (value !== null && value !== undefined) {
+              value = value === true || value === 'true' ? 'true' : 'false';
+            }
+            break;
+          case 'dateonly':
+            // Civil calendar date — formatted in fixed UTC so the locale
+            // rendering can never shift the day across a zone boundary.
+            if (value) {
+              value = formatHtmlDate(
+                value as Date | string,
+                locale,
+                'UTC',
+                'UTC',
+                false
+              );
+            }
             break;
           default:
             // string or other: keep as is
@@ -450,8 +650,15 @@ async function generateHtmlExport(
   // Generate HTML
   const html = template(context);
 
+  // Appendix columns — the hand-authored document template carries no
+  // dynamic-column mechanism, so they render as a supplementary table at
+  // the end of the document body (same column-presence contract).
+  const finalHtml = appendix_columns && appendix_columns.length > 0
+    ? injectHtmlAppendix(html, appendix_columns, dataRecords, translations)
+    : html;
+
   // Write to output stream
-  outputStream.write(html);
+  outputStream.write(finalHtml);
   outputStream.end();
 }
 
@@ -476,6 +683,7 @@ export async function exportDataWithTemplateToStream(
     fieldMapping,
     metadata,
     data,
+    appendix_columns,
   } = config;
 
   // Load base translations from i18n file and merge with user translations
@@ -635,6 +843,18 @@ export async function exportDataWithTemplateToStream(
       throw new Error('Invalid template: no vertical loop tag {#field} found');
     }
 
+    // Appendix columns — dynamic positions right of the template layout;
+    // the data loop iterates colMapping generically, so extending it here
+    // is the whole value mechanism. Headers land in the row immediately
+    // above the data start row, same position contract as template columns.
+    const appendixPositions = applyAppendixColumns(colMapping, appendix_columns);
+    if (appendixPositions.length > 0) {
+      const headerRowObj = sheet.getRow(dataStartRow - 1);
+      for (const pos of appendixPositions) {
+        headerRowObj.getCell(pos).value = resolveTranslation(`col_${colMapping[pos]}`, fieldMapping, translations);
+      }
+    }
+
     // Build column definitions for table if table exists
     const originalColumnNames: string[] = [];
     const tableColumns = tableExists ? Object.keys(colMapping)
@@ -681,10 +901,30 @@ export async function exportDataWithTemplateToStream(
             case 'date':
             case 'datetime':
               if (value) {
+                if (fieldMetadata.pattern) {
+                  // Dev pattern wins (Fase 3a) — see the streaming twin.
+                  const wall = resolveWallComponents(
+                    value as Date | string,
+                    cachedParseLdml(fieldMetadata.pattern, mappedFieldName),
+                    record as Record<string, unknown>,
+                    fieldMetadata.timezoneField,
+                    defaultTimezone,
+                  );
+                  if (wall) {
+                    value = new Date(Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second));
+                  }
+                } else {
                 const timezone = fieldMetadata.timezoneField 
                   ? (record[fieldMetadata.timezoneField] as string)
                   : undefined;
                 value = applyTimezone(value as Date | string, timezone, defaultTimezone);
+                }
+              }
+              break;
+            case 'dateonly':
+              // Civil calendar date — face-value midnight-UTC, never shifted.
+              if (value) {
+                value = parseCivilDate(value as Date | string);
               }
               break;
           }
@@ -694,8 +934,6 @@ export async function exportDataWithTemplateToStream(
         rowData[index] = value !== undefined && value !== null ? value : '';
       });
 
-      logger.info('Row data:', { tags: ["export"], error: rowData });
-      
       let newRow;
       if (firstRecord) {
         // Modify the template row in place for the first record
@@ -717,6 +955,63 @@ export async function exportDataWithTemplateToStream(
           if (newCell) {
             newCell.style = extJsonParse(extJsonStringify(cell.style));
           }
+        }
+      });
+
+      // Apply number formats AFTER the style copy (the copy would overwrite
+      // numFmt — it is part of the cell style). Same derivation consumption
+      // as the file-based path: the streaming writer is the production
+      // surface and must render the meta-derived types identically.
+      Object.keys(colMapping).forEach(colNum => {
+        const colNumber = parseInt(colNum, 10);
+        const fieldName = colMapping[colNumber];
+        const mappedFieldName = resolveFieldName(fieldName, fieldMapping);
+        const cellMetadata = metadata.fields[mappedFieldName];
+        if (!cellMetadata) return;
+        const cell = newRow.getCell(colNumber);
+        switch (cellMetadata.type) {
+          case 'date':
+          case 'dateonly':
+            cell.numFmt = cellMetadata.pattern
+              ? ldmlToExcelNumFmt(cachedParseLdml(cellMetadata.pattern, mappedFieldName), locale)
+              : getExcelDatePattern(locale);
+            break;
+          case 'datetime':
+            cell.numFmt = cellMetadata.pattern
+              ? ldmlToExcelNumFmt(cachedParseLdml(cellMetadata.pattern, mappedFieldName), locale)
+              : getExcelDateTimePattern(locale);
+            break;
+          case 'number':
+            cell.numFmt = cellMetadata.pattern
+              ? numericToExcelNumFmt(
+                  cachedParseNumeric(cellMetadata.pattern, mappedFieldName),
+                  resolveNumericCultureKey(cachedParseNumeric(cellMetadata.pattern, mappedFieldName), 'xlsx', locale),
+                  undefined,
+                )
+              : getExcelNumberPattern(displayDecimalCap(typeof cellMetadata.precision === 'number' ? cellMetadata.precision : undefined));
+            break;
+          case 'currency': {
+            const currencyCode = cellMetadata.currencyField
+              ? (record[cellMetadata.currencyField] as string)
+              : 'EUR';
+            cell.numFmt = cellMetadata.pattern
+              ? numericToExcelNumFmt(
+                  cachedParseNumeric(cellMetadata.pattern, mappedFieldName),
+                  resolveNumericCultureKey(cachedParseNumeric(cellMetadata.pattern, mappedFieldName), 'xlsx', locale),
+                  currencyCode,
+                )
+              : getExcelCurrencyPattern(locale, currencyCode, currencyDecimalWidth(currencyCode, typeof cellMetadata.precision === 'number' ? cellMetadata.precision : undefined, locale));
+            break;
+          }
+          case 'percentage':
+            cell.numFmt = cellMetadata.pattern
+              ? numericToExcelNumFmt(
+                  cachedParseNumeric(cellMetadata.pattern, mappedFieldName),
+                  resolveNumericCultureKey(cachedParseNumeric(cellMetadata.pattern, mappedFieldName), 'xlsx', locale),
+                  undefined,
+                )
+              : getExcelPercentagePattern(displayDecimalCap(typeof cellMetadata.precision === 'number' ? cellMetadata.precision : undefined));
+            break;
         }
       });
     }
@@ -776,7 +1071,10 @@ export async function exportDataWithTemplateToStream(
     outputStream.write(Buffer.from(buffer));
     outputStream.end();
   } else {
-    // CSV export - scan template to get static rows
+    // CSV export — the dialect engine writes through makeCsvWriter (BOM/CRLF/
+    // RFC4180 quoting); type serialization is upstream per-cell, raw record.
+    const csvWriter = makeCsvWriter(outputStream, config.csv);
+    // scan template to get static rows
     const readerWorkbook = new ExcelJS.Workbook();
     await readerWorkbook.xlsx.readFile(templatePath);
     const originalSheet = readerWorkbook.getWorksheet(1);
@@ -821,44 +1119,27 @@ export async function exportDataWithTemplateToStream(
       throw new Error('Invalid template: no vertical loop tag {#field} found');
     }
 
+    // Appendix columns — same dynamic-position contract as xlsx; headers
+    // ride the static row immediately above the data start row.
+    const appendixPositions = applyAppendixColumns(colMapping, appendix_columns);
+    if (appendixPositions.length > 0) {
+      const headerRowValues = staticRows[dataStartRow - 1] ?? [];
+      for (const pos of appendixPositions) {
+        headerRowValues[pos] = resolveTranslation(`col_${colMapping[pos]}`, fieldMapping, translations);
+      }
+    }
+
     // Write static rows to CSV
     for (let i = 1; i < dataStartRow; i++) {
       const rowValues = staticRows[i] || [];
-      const cleanCsvRow = rowValues.slice(1);
-      outputStream.write(convertToCsvRow(cleanCsvRow));
+      csvWriter.writeRow(rowValues.slice(1) as (string | number | null)[]);
     }
 
-    // Write data rows to CSV
+    // Write data rows to CSV — straight from the RAW record through the
+    // canonical serializer. applyTimezone never runs in the csv path: csv
+    // carries the instant, wall-clock conversion is xlsx/html rendering.
     for await (const record of data) {
-      const rowData: (string | number | Date | null)[] = [];
-      
-      Object.keys(colMapping).forEach(colNum => {
-        const colNumber = parseInt(colNum, 10);
-        const fieldName = colMapping[colNumber];
-        const mappedFieldName = resolveFieldName(fieldName, fieldMapping);
-        const fieldMetadata = metadata.fields[mappedFieldName];
-        
-        let value: string | number | Date | null = record[mappedFieldName] as string | number | Date | null;
-
-        if (fieldMetadata) {
-          switch (fieldMetadata.type) {
-            case 'date':
-            case 'datetime':
-              if (value) {
-                const timezone = fieldMetadata.timezoneField 
-                  ? (record[fieldMetadata.timezoneField] as string)
-                  : undefined;
-                value = applyTimezone(value as Date | string, timezone, defaultTimezone);
-              }
-              break;
-          }
-        }
-
-        rowData[colNumber] = value !== undefined && value !== null ? value : '';
-      });
-
-      const cleanCsvDataRow = rowData.slice(1);
-      outputStream.write(convertToCsvRow(cleanCsvDataRow));
+      csvWriter.writeRow(buildCsvDataRow(record as Record<string, unknown>, colMapping, fieldMapping, metadata, locale, defaultTimezone));
     }
 
     outputStream.end();

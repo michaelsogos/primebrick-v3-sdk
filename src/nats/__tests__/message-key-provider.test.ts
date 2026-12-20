@@ -98,7 +98,64 @@ describe("MessageKeyProvider reactive self-heal", () => {
     expect(reads).toBeLessThanOrEqual(2);
   });
 
-  it("derivation stays stable — reactive path changes no crypto", () => {
-    expect(deriveMessageKey("a", "b", 1)).toEqual(deriveMessageKey("a", "b", 1));
+  it("derivation stays stable — reactive path changes no crypto", async () => {
+    const [ka, kb] = await Promise.all([deriveMessageKey("a", "b", 1), deriveMessageKey("a", "b", 1)]);
+    expect(Array.from(ka)).toEqual(Array.from(kb));
+  });
+
+  it("a reactive re-read never interrupts service — valid keys stay available for the whole refresh window (W5 race, arch-polyglot §13.85)", async () => {
+    // deterministic window control: the gate decides WHEN the vault read
+    // resolves. After release, exactly one microtask step lands the probe
+    // inside the window — post-clear, pre-rederivation — where the pre-fix
+    // implementation serves nothing. Web-crypto derivation needs more turns
+    // than one microtask, so the probe position is deterministic.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let reads = 0;
+    const provider = new MessageKeyProvider(async () => {
+      reads += 1;
+      if (reads === 1) return material(2);
+      await gate;
+      return material(2);
+    }, MESSAGE_KEY_PART_A, 0);
+    await provider.refresh();
+    expect(provider.keyForGeneration(2)).not.toBeNull();
+
+    provider.keyForGeneration(99); // the trigger — unknown generation junk
+    await new Promise((r) => setTimeout(r, 5)); // refresh reaches the reader wait
+    release();
+    // THE CONTRACT: a consumer opening valid traffic mid-refresh must always
+    // find the key — at EVERY instant of the window, never just at the ends.
+    // The probe steps the microtask queue: the async-function hops between
+    // gate release and keys.clear() are engine-detail, so the invariant is
+    // probed across the whole hop range instead of a single guessed point.
+    for (let hop = 0; hop < 30; hop++) {
+      await Promise.resolve();
+      expect(provider.keyForGeneration(2), `key service interrupted at microtask hop ${hop} mid-refresh`).not.toBeNull();
+    }
+    // and the refresh still completes — the reactive self-heal is preserved
+    await vi.waitFor(() => {
+      expect(reads).toBe(2);
+    });
+  });
+
+  it("a transient vault read failure never wipes valid keys — null material keeps the retained window serving", async () => {
+    // fully deterministic: no timing involved. The reader provisions the
+    // vault, then a transient failure answers null (PG restart, network blip,
+    // table locked mid-rotation). The design comment in refreshReactive
+    // anticipates failing readers — valid keys must outlive the outage.
+    let reads = 0;
+    const provider = new MessageKeyProvider(async () => {
+      reads += 1;
+      return reads === 1 ? material(2) : null;
+    }, MESSAGE_KEY_PART_A, 0);
+    await provider.refresh();
+    expect(provider.keyForGeneration(2)).not.toBeNull();
+
+    await provider.refresh(); // the transient outage — answers null
+    expect(provider.keyForGeneration(2)).not.toBeNull();
+    expect(provider.currentKey()).not.toBeNull();
   });
 });

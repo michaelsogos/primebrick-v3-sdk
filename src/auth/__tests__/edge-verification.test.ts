@@ -50,7 +50,7 @@ describe("edge-verification", () => {
         }
       },
       async (port) => {
-        const signed = signInternalRequest({
+        const signed = await signInternalRequest({
           service: "backend",
           method: "POST",
           path: "/api/v1/x?y=1",

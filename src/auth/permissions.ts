@@ -34,6 +34,13 @@ export const Permission = {
   AUTHENTICATED_USER: "_authenticated_user",
   /** Only callers with `isAdmin === true` pass. Use for high-risk non-CRUD admin-only operations. */
   AUTHENTICATED_ADMIN: "_authenticated_admin",
+  /** Callers with `isSystem === true` pass — the ONLY door machine identities
+   *  have into a route. A route declares it alongside its user permissions
+   *  when a system process legitimately fires it (the mixed archetype —
+   *  e.g. herald.send.email: auth-lane system sends + operator user sends).
+   *  Inert for non-system callers: it never grants anything to a user, and
+   *  a sentinel-only list denies users entirely. */
+  SYSTEM_PROCESS: "_system_process",
 
   // --- Core / non-entity namespaces ---
   // Modules service-registry (not entity CRUD — populated by NATS registration).
@@ -105,6 +112,8 @@ export const Permission = {
   CUSTOMER_RESTORE_BULK: "customer.restore.bulk",
   CUSTOMER_DUPLICATE_SINGLE: "customer.duplicate.single",
   CUSTOMER_DUPLICATE_BULK: "customer.duplicate.bulk",
+  CUSTOMER_ANONYMIZE_SINGLE: "customer.anonymize.single",
+  CUSTOMER_PURGE_SINGLE: "customer.purge.single",
 
   // --- crm.customer_type (dictionary) ---
   CRM_CUSTOMER_TYPE_READ_ALL: "crm.customer_type.read.all",
@@ -410,45 +419,269 @@ export const Permission = {
   USER_PROFILE_DUPLICATE_SINGLE: "user_profile.duplicate.single",
   USER_PROFILE_DUPLICATE_BULK: "user_profile.duplicate.bulk",
 
-  // --- emailsender.provider (microservice entity — module-prefixed scope) ---
-  EMAILSENDER_PROVIDER_READ_ALL: "emailsender.provider.read.all",
-  EMAILSENDER_PROVIDER_READ_SINGLE: "emailsender.provider.read.single",
-  EMAILSENDER_PROVIDER_READ_AUDIT: "emailsender.provider.read.audit",
-  EMAILSENDER_PROVIDER_EXPORT: "emailsender.provider.export",
-  EMAILSENDER_PROVIDER_CREATE_SINGLE: "emailsender.provider.create.single",
-  EMAILSENDER_PROVIDER_CREATE_BULK: "emailsender.provider.create.bulk",
-  EMAILSENDER_PROVIDER_UPDATE_SINGLE: "emailsender.provider.update.single",
-  EMAILSENDER_PROVIDER_UPDATE_BULK: "emailsender.provider.update.bulk",
-  EMAILSENDER_PROVIDER_DELETE_SINGLE: "emailsender.provider.delete.single",
-  EMAILSENDER_PROVIDER_DELETE_BULK: "emailsender.provider.delete.bulk",
-  EMAILSENDER_PROVIDER_RESTORE_SINGLE: "emailsender.provider.restore.single",
-  EMAILSENDER_PROVIDER_RESTORE_BULK: "emailsender.provider.restore.bulk",
-  EMAILSENDER_PROVIDER_DUPLICATE_SINGLE: "emailsender.provider.duplicate.single",
-  EMAILSENDER_PROVIDER_DUPLICATE_BULK: "emailsender.provider.duplicate.bulk",
 
-  // --- emailsender.email_template (microservice entity — module-prefixed scope) ---
-  EMAILSENDER_EMAIL_TEMPLATE_READ_ALL: "emailsender.email_template.read.all",
-  EMAILSENDER_EMAIL_TEMPLATE_READ_SINGLE: "emailsender.email_template.read.single",
-  EMAILSENDER_EMAIL_TEMPLATE_READ_AUDIT: "emailsender.email_template.read.audit",
-  EMAILSENDER_EMAIL_TEMPLATE_EXPORT: "emailsender.email_template.export",
-  EMAILSENDER_EMAIL_TEMPLATE_CREATE_SINGLE: "emailsender.email_template.create.single",
-  EMAILSENDER_EMAIL_TEMPLATE_CREATE_BULK: "emailsender.email_template.create.bulk",
-  EMAILSENDER_EMAIL_TEMPLATE_UPDATE_SINGLE: "emailsender.email_template.update.single",
-  EMAILSENDER_EMAIL_TEMPLATE_UPDATE_BULK: "emailsender.email_template.update.bulk",
-  EMAILSENDER_EMAIL_TEMPLATE_DELETE_SINGLE: "emailsender.email_template.delete.single",
-  EMAILSENDER_EMAIL_TEMPLATE_DELETE_BULK: "emailsender.email_template.delete.bulk",
-  EMAILSENDER_EMAIL_TEMPLATE_RESTORE_SINGLE: "emailsender.email_template.restore.single",
-  EMAILSENDER_EMAIL_TEMPLATE_RESTORE_BULK: "emailsender.email_template.restore.bulk",
-  EMAILSENDER_EMAIL_TEMPLATE_DUPLICATE_SINGLE: "emailsender.email_template.duplicate.single",
-  EMAILSENDER_EMAIL_TEMPLATE_DUPLICATE_BULK: "emailsender.email_template.duplicate.bulk",
+  // --- kms action permissions (Category-2 verbs — feature-field-security-fle
+  // piece 11 ratified family galahad.rotate/initialize/recover/import — renamed in the T5 arthurian migration (service identity IS the permission namespace, herald.provider precedent); members
+  // land with their milestone — M8 implements the genesis ceremony, M9 the
+  // rotation ceremony). ---
+  GALAHAD_INITIALIZE: "galahad.initialize",
+  GALAHAD_ROTATE: "galahad.rotate",
 
-  // --- Action permissions (non-entity, module-scoped verbs) ---
-  // Service action (Category-2 endpoint) — verb-form scope, qualifier-free
-  // by grammar extension: a bare `{scope}.{action}` is legal only when
-  // `action` is NOT a reserved entity op (read/create/update/delete/restore/
-  // duplicate/export) — those always require a qualifier.
-  EMAILSENDER_SEND: "emailsender.send",
-  EMAILSENDER_LOG_CREATE_SINGLE: "emailsender.log.create.single",
+
+  // --- herald.provider (microservice entity — module-prefixed scope) ---
+  HERALD_PROVIDER_READ_ALL: "herald.provider.read.all",
+  HERALD_PROVIDER_READ_SINGLE: "herald.provider.read.single",
+  HERALD_PROVIDER_READ_AUDIT: "herald.provider.read.audit",
+  HERALD_PROVIDER_EXPORT: "herald.provider.export",
+  HERALD_PROVIDER_CREATE_SINGLE: "herald.provider.create.single",
+  HERALD_PROVIDER_CREATE_BULK: "herald.provider.create.bulk",
+  HERALD_PROVIDER_UPDATE_SINGLE: "herald.provider.update.single",
+  HERALD_PROVIDER_UPDATE_BULK: "herald.provider.update.bulk",
+  HERALD_PROVIDER_DELETE_SINGLE: "herald.provider.delete.single",
+  HERALD_PROVIDER_DELETE_BULK: "herald.provider.delete.bulk",
+  HERALD_PROVIDER_RESTORE_SINGLE: "herald.provider.restore.single",
+  HERALD_PROVIDER_RESTORE_BULK: "herald.provider.restore.bulk",
+  HERALD_PROVIDER_DUPLICATE_SINGLE: "herald.provider.duplicate.single",
+  HERALD_PROVIDER_DUPLICATE_BULK: "herald.provider.duplicate.bulk",
+
+  // --- herald.email_template (microservice entity — module-prefixed scope) ---
+  HERALD_EMAIL_TEMPLATE_READ_ALL: "herald.email_template.read.all",
+  HERALD_EMAIL_TEMPLATE_READ_SINGLE: "herald.email_template.read.single",
+  HERALD_EMAIL_TEMPLATE_READ_AUDIT: "herald.email_template.read.audit",
+  HERALD_EMAIL_TEMPLATE_EXPORT: "herald.email_template.export",
+  HERALD_EMAIL_TEMPLATE_CREATE_SINGLE: "herald.email_template.create.single",
+  HERALD_EMAIL_TEMPLATE_CREATE_BULK: "herald.email_template.create.bulk",
+  HERALD_EMAIL_TEMPLATE_UPDATE_SINGLE: "herald.email_template.update.single",
+  HERALD_EMAIL_TEMPLATE_UPDATE_BULK: "herald.email_template.update.bulk",
+  HERALD_EMAIL_TEMPLATE_DELETE_SINGLE: "herald.email_template.delete.single",
+  HERALD_EMAIL_TEMPLATE_DELETE_BULK: "herald.email_template.delete.bulk",
+  HERALD_EMAIL_TEMPLATE_RESTORE_SINGLE: "herald.email_template.restore.single",
+  HERALD_EMAIL_TEMPLATE_RESTORE_BULK: "herald.email_template.restore.bulk",
+  HERALD_EMAIL_TEMPLATE_DUPLICATE_SINGLE: "herald.email_template.duplicate.single",
+  HERALD_EMAIL_TEMPLATE_DUPLICATE_BULK: "herald.email_template.duplicate.bulk",
+
+  // --- herald notification_rule (S2 notification rules engine — arch-notification-system) ---
+  HERALD_NOTIFICATION_RULE_READ_ALL: "herald.notification_rule.read.all",
+  HERALD_NOTIFICATION_RULE_READ_SINGLE: "herald.notification_rule.read.single",
+  HERALD_NOTIFICATION_RULE_READ_AUDIT: "herald.notification_rule.read.audit",
+  HERALD_NOTIFICATION_RULE_EXPORT: "herald.notification_rule.export",
+  HERALD_NOTIFICATION_RULE_CREATE_SINGLE: "herald.notification_rule.create.single",
+  HERALD_NOTIFICATION_RULE_CREATE_BULK: "herald.notification_rule.create.bulk",
+  HERALD_NOTIFICATION_RULE_UPDATE_SINGLE: "herald.notification_rule.update.single",
+  HERALD_NOTIFICATION_RULE_UPDATE_BULK: "herald.notification_rule.update.bulk",
+  HERALD_NOTIFICATION_RULE_DELETE_SINGLE: "herald.notification_rule.delete.single",
+  HERALD_NOTIFICATION_RULE_DELETE_BULK: "herald.notification_rule.delete.bulk",
+  HERALD_NOTIFICATION_RULE_RESTORE_SINGLE: "herald.notification_rule.restore.single",
+  HERALD_NOTIFICATION_RULE_RESTORE_BULK: "herald.notification_rule.restore.bulk",
+  HERALD_NOTIFICATION_RULE_DUPLICATE_SINGLE: "herald.notification_rule.duplicate.single",
+  HERALD_NOTIFICATION_RULE_DUPLICATE_BULK: "herald.notification_rule.duplicate.bulk",
+
+  // --- herald action permissions (Category-2 verbs — per-channel send grammar) ---
+  HERALD_SEND_EMAIL: "herald.send.email",
+  HERALD_LOG_CREATE_SINGLE: "herald.log.create.single",
+
+  // --- nimue.ai_conversation / nimue.ai_message — brick nimue owns the AI-domain entities
+  // ownership-scoped entities of the platform, ai-module-vertical-stream D1).
+  // The `.own` qualifier is the ONLY_MINE grammar addition: it scopes rows to
+  // the actor's own `created_by`. The plain `.all`/`.single` remain the
+  // escalation grants (support/admin visibility across users). ---
+  NIMUE_AI_CONVERSATION_READ_ALL: "nimue.ai_conversation.read.all",
+  NIMUE_AI_CONVERSATION_READ_SINGLE: "nimue.ai_conversation.read.single",
+  NIMUE_AI_CONVERSATION_READ_AUDIT: "nimue.ai_conversation.read.audit",
+  NIMUE_AI_CONVERSATION_READ_OWN: "nimue.ai_conversation.read.own",
+  NIMUE_AI_CONVERSATION_CREATE_SINGLE: "nimue.ai_conversation.create.single",
+  NIMUE_AI_CONVERSATION_UPDATE_SINGLE: "nimue.ai_conversation.update.single",
+  NIMUE_AI_CONVERSATION_UPDATE_OWN: "nimue.ai_conversation.update.own",
+  NIMUE_AI_CONVERSATION_DELETE_SINGLE: "nimue.ai_conversation.delete.single",
+  NIMUE_AI_CONVERSATION_DELETE_OWN: "nimue.ai_conversation.delete.own",
+  NIMUE_AI_MESSAGE_READ_ALL: "nimue.ai_message.read.all",
+  NIMUE_AI_MESSAGE_READ_SINGLE: "nimue.ai_message.read.single",
+  NIMUE_AI_MESSAGE_READ_OWN: "nimue.ai_message.read.own",
+  NIMUE_AI_MESSAGE_CREATE_SINGLE: "nimue.ai_message.create.single",
+
+  // --- avalon action permissions (Category-2 verbs — arch-object-storage T3) ---
+  AVALON_UPLOAD: "avalon.upload",
+  AVALON_DOWNLOAD: "avalon.download",
+  AVALON_PUBLISH_ASSET: "avalon.publish_asset",
+  AVALON_WITHDRAW_ASSET: "avalon.withdraw_asset",
+  AVALON_SHARE: "avalon.share",
+  AVALON_RETRY_SCAN: "avalon.retry_scan",
+  AVALON_BYPASS_GOVERNANCE: "avalon.bypass_governance",
+  AVALON_PURGE_QUARANTINE: "avalon.purge_quarantine",
+
+  // --- avalon.* entity sets (arch-object-storage T3 — module-prefixed scope) ---
+  // --- avalon.namespace ---
+  AVALON_NAMESPACE_READ_ALL: "avalon.namespace.read.all",
+  AVALON_NAMESPACE_READ_SINGLE: "avalon.namespace.read.single",
+  AVALON_NAMESPACE_READ_AUDIT: "avalon.namespace.read.audit",
+  AVALON_NAMESPACE_EXPORT: "avalon.namespace.export",
+  AVALON_NAMESPACE_CREATE_SINGLE: "avalon.namespace.create.single",
+  AVALON_NAMESPACE_CREATE_BULK: "avalon.namespace.create.bulk",
+  AVALON_NAMESPACE_UPDATE_SINGLE: "avalon.namespace.update.single",
+  AVALON_NAMESPACE_UPDATE_BULK: "avalon.namespace.update.bulk",
+  AVALON_NAMESPACE_DELETE_SINGLE: "avalon.namespace.delete.single",
+  AVALON_NAMESPACE_DELETE_BULK: "avalon.namespace.delete.bulk",
+  AVALON_NAMESPACE_RESTORE_SINGLE: "avalon.namespace.restore.single",
+  AVALON_NAMESPACE_RESTORE_BULK: "avalon.namespace.restore.bulk",
+  AVALON_NAMESPACE_DUPLICATE_SINGLE: "avalon.namespace.duplicate.single",
+  AVALON_NAMESPACE_DUPLICATE_BULK: "avalon.namespace.duplicate.bulk",
+  // --- avalon.object ---
+  AVALON_OBJECT_READ_ALL: "avalon.object.read.all",
+  AVALON_OBJECT_READ_SINGLE: "avalon.object.read.single",
+  AVALON_OBJECT_READ_AUDIT: "avalon.object.read.audit",
+  AVALON_OBJECT_EXPORT: "avalon.object.export",
+  AVALON_OBJECT_CREATE_SINGLE: "avalon.object.create.single",
+  AVALON_OBJECT_CREATE_BULK: "avalon.object.create.bulk",
+  AVALON_OBJECT_UPDATE_SINGLE: "avalon.object.update.single",
+  AVALON_OBJECT_UPDATE_BULK: "avalon.object.update.bulk",
+  AVALON_OBJECT_DELETE_SINGLE: "avalon.object.delete.single",
+  AVALON_OBJECT_DELETE_BULK: "avalon.object.delete.bulk",
+  AVALON_OBJECT_RESTORE_SINGLE: "avalon.object.restore.single",
+  AVALON_OBJECT_RESTORE_BULK: "avalon.object.restore.bulk",
+  AVALON_OBJECT_DUPLICATE_SINGLE: "avalon.object.duplicate.single",
+  AVALON_OBJECT_DUPLICATE_BULK: "avalon.object.duplicate.bulk",
+  // --- avalon.object_version ---
+  AVALON_OBJECT_VERSION_READ_ALL: "avalon.object_version.read.all",
+  AVALON_OBJECT_VERSION_READ_SINGLE: "avalon.object_version.read.single",
+  AVALON_OBJECT_VERSION_READ_AUDIT: "avalon.object_version.read.audit",
+  AVALON_OBJECT_VERSION_EXPORT: "avalon.object_version.export",
+  AVALON_OBJECT_VERSION_CREATE_SINGLE: "avalon.object_version.create.single",
+  AVALON_OBJECT_VERSION_CREATE_BULK: "avalon.object_version.create.bulk",
+  AVALON_OBJECT_VERSION_UPDATE_SINGLE: "avalon.object_version.update.single",
+  AVALON_OBJECT_VERSION_UPDATE_BULK: "avalon.object_version.update.bulk",
+  AVALON_OBJECT_VERSION_DELETE_SINGLE: "avalon.object_version.delete.single",
+  AVALON_OBJECT_VERSION_DELETE_BULK: "avalon.object_version.delete.bulk",
+  AVALON_OBJECT_VERSION_RESTORE_SINGLE: "avalon.object_version.restore.single",
+  AVALON_OBJECT_VERSION_RESTORE_BULK: "avalon.object_version.restore.bulk",
+  AVALON_OBJECT_VERSION_DUPLICATE_SINGLE: "avalon.object_version.duplicate.single",
+  AVALON_OBJECT_VERSION_DUPLICATE_BULK: "avalon.object_version.duplicate.bulk",
+  // --- avalon.object_grant ---
+  AVALON_OBJECT_GRANT_READ_ALL: "avalon.object_grant.read.all",
+  AVALON_OBJECT_GRANT_READ_SINGLE: "avalon.object_grant.read.single",
+  AVALON_OBJECT_GRANT_READ_AUDIT: "avalon.object_grant.read.audit",
+  AVALON_OBJECT_GRANT_EXPORT: "avalon.object_grant.export",
+  AVALON_OBJECT_GRANT_CREATE_SINGLE: "avalon.object_grant.create.single",
+  AVALON_OBJECT_GRANT_CREATE_BULK: "avalon.object_grant.create.bulk",
+  AVALON_OBJECT_GRANT_UPDATE_SINGLE: "avalon.object_grant.update.single",
+  AVALON_OBJECT_GRANT_UPDATE_BULK: "avalon.object_grant.update.bulk",
+  AVALON_OBJECT_GRANT_DELETE_SINGLE: "avalon.object_grant.delete.single",
+  AVALON_OBJECT_GRANT_DELETE_BULK: "avalon.object_grant.delete.bulk",
+  AVALON_OBJECT_GRANT_RESTORE_SINGLE: "avalon.object_grant.restore.single",
+  AVALON_OBJECT_GRANT_RESTORE_BULK: "avalon.object_grant.restore.bulk",
+  AVALON_OBJECT_GRANT_DUPLICATE_SINGLE: "avalon.object_grant.duplicate.single",
+  AVALON_OBJECT_GRANT_DUPLICATE_BULK: "avalon.object_grant.duplicate.bulk",
+  // --- avalon.access_ticket ---
+  AVALON_ACCESS_TICKET_READ_ALL: "avalon.access_ticket.read.all",
+  AVALON_ACCESS_TICKET_READ_SINGLE: "avalon.access_ticket.read.single",
+  AVALON_ACCESS_TICKET_READ_AUDIT: "avalon.access_ticket.read.audit",
+  AVALON_ACCESS_TICKET_EXPORT: "avalon.access_ticket.export",
+  AVALON_ACCESS_TICKET_CREATE_SINGLE: "avalon.access_ticket.create.single",
+  AVALON_ACCESS_TICKET_CREATE_BULK: "avalon.access_ticket.create.bulk",
+  AVALON_ACCESS_TICKET_UPDATE_SINGLE: "avalon.access_ticket.update.single",
+  AVALON_ACCESS_TICKET_UPDATE_BULK: "avalon.access_ticket.update.bulk",
+  AVALON_ACCESS_TICKET_DELETE_SINGLE: "avalon.access_ticket.delete.single",
+  AVALON_ACCESS_TICKET_DELETE_BULK: "avalon.access_ticket.delete.bulk",
+  AVALON_ACCESS_TICKET_RESTORE_SINGLE: "avalon.access_ticket.restore.single",
+  AVALON_ACCESS_TICKET_RESTORE_BULK: "avalon.access_ticket.restore.bulk",
+  AVALON_ACCESS_TICKET_DUPLICATE_SINGLE: "avalon.access_ticket.duplicate.single",
+  AVALON_ACCESS_TICKET_DUPLICATE_BULK: "avalon.access_ticket.duplicate.bulk",
+  // --- avalon.scan_event ---
+  AVALON_SCAN_EVENT_READ_ALL: "avalon.scan_event.read.all",
+  AVALON_SCAN_EVENT_READ_SINGLE: "avalon.scan_event.read.single",
+  AVALON_SCAN_EVENT_READ_AUDIT: "avalon.scan_event.read.audit",
+  AVALON_SCAN_EVENT_EXPORT: "avalon.scan_event.export",
+  AVALON_SCAN_EVENT_CREATE_SINGLE: "avalon.scan_event.create.single",
+  AVALON_SCAN_EVENT_CREATE_BULK: "avalon.scan_event.create.bulk",
+  AVALON_SCAN_EVENT_UPDATE_SINGLE: "avalon.scan_event.update.single",
+  AVALON_SCAN_EVENT_UPDATE_BULK: "avalon.scan_event.update.bulk",
+  AVALON_SCAN_EVENT_DELETE_SINGLE: "avalon.scan_event.delete.single",
+  AVALON_SCAN_EVENT_DELETE_BULK: "avalon.scan_event.delete.bulk",
+  AVALON_SCAN_EVENT_RESTORE_SINGLE: "avalon.scan_event.restore.single",
+  AVALON_SCAN_EVENT_RESTORE_BULK: "avalon.scan_event.restore.bulk",
+  AVALON_SCAN_EVENT_DUPLICATE_SINGLE: "avalon.scan_event.duplicate.single",
+  AVALON_SCAN_EVENT_DUPLICATE_BULK: "avalon.scan_event.duplicate.bulk",
+  // --- avalon.quarantine_case ---
+  AVALON_QUARANTINE_CASE_READ_ALL: "avalon.quarantine_case.read.all",
+  AVALON_QUARANTINE_CASE_READ_SINGLE: "avalon.quarantine_case.read.single",
+  AVALON_QUARANTINE_CASE_READ_AUDIT: "avalon.quarantine_case.read.audit",
+  AVALON_QUARANTINE_CASE_EXPORT: "avalon.quarantine_case.export",
+  AVALON_QUARANTINE_CASE_CREATE_SINGLE: "avalon.quarantine_case.create.single",
+  AVALON_QUARANTINE_CASE_CREATE_BULK: "avalon.quarantine_case.create.bulk",
+  AVALON_QUARANTINE_CASE_UPDATE_SINGLE: "avalon.quarantine_case.update.single",
+  AVALON_QUARANTINE_CASE_UPDATE_BULK: "avalon.quarantine_case.update.bulk",
+  AVALON_QUARANTINE_CASE_DELETE_SINGLE: "avalon.quarantine_case.delete.single",
+  AVALON_QUARANTINE_CASE_DELETE_BULK: "avalon.quarantine_case.delete.bulk",
+  AVALON_QUARANTINE_CASE_RESTORE_SINGLE: "avalon.quarantine_case.restore.single",
+  AVALON_QUARANTINE_CASE_RESTORE_BULK: "avalon.quarantine_case.restore.bulk",
+  AVALON_QUARANTINE_CASE_DUPLICATE_SINGLE: "avalon.quarantine_case.duplicate.single",
+  AVALON_QUARANTINE_CASE_DUPLICATE_BULK: "avalon.quarantine_case.duplicate.bulk",
+  // --- avalon.public_asset ---
+  AVALON_PUBLIC_ASSET_READ_ALL: "avalon.public_asset.read.all",
+  AVALON_PUBLIC_ASSET_READ_SINGLE: "avalon.public_asset.read.single",
+  AVALON_PUBLIC_ASSET_READ_AUDIT: "avalon.public_asset.read.audit",
+  AVALON_PUBLIC_ASSET_EXPORT: "avalon.public_asset.export",
+  AVALON_PUBLIC_ASSET_CREATE_SINGLE: "avalon.public_asset.create.single",
+  AVALON_PUBLIC_ASSET_CREATE_BULK: "avalon.public_asset.create.bulk",
+  AVALON_PUBLIC_ASSET_UPDATE_SINGLE: "avalon.public_asset.update.single",
+  AVALON_PUBLIC_ASSET_UPDATE_BULK: "avalon.public_asset.update.bulk",
+  AVALON_PUBLIC_ASSET_DELETE_SINGLE: "avalon.public_asset.delete.single",
+  AVALON_PUBLIC_ASSET_DELETE_BULK: "avalon.public_asset.delete.bulk",
+  AVALON_PUBLIC_ASSET_RESTORE_SINGLE: "avalon.public_asset.restore.single",
+  AVALON_PUBLIC_ASSET_RESTORE_BULK: "avalon.public_asset.restore.bulk",
+  AVALON_PUBLIC_ASSET_DUPLICATE_SINGLE: "avalon.public_asset.duplicate.single",
+  AVALON_PUBLIC_ASSET_DUPLICATE_BULK: "avalon.public_asset.duplicate.bulk",
+  // --- avalon.notification_rule ---
+  AVALON_NOTIFICATION_RULE_READ_ALL: "avalon.notification_rule.read.all",
+  AVALON_NOTIFICATION_RULE_READ_SINGLE: "avalon.notification_rule.read.single",
+  AVALON_NOTIFICATION_RULE_READ_AUDIT: "avalon.notification_rule.read.audit",
+  AVALON_NOTIFICATION_RULE_EXPORT: "avalon.notification_rule.export",
+  AVALON_NOTIFICATION_RULE_CREATE_SINGLE: "avalon.notification_rule.create.single",
+  AVALON_NOTIFICATION_RULE_CREATE_BULK: "avalon.notification_rule.create.bulk",
+  AVALON_NOTIFICATION_RULE_UPDATE_SINGLE: "avalon.notification_rule.update.single",
+  AVALON_NOTIFICATION_RULE_UPDATE_BULK: "avalon.notification_rule.update.bulk",
+  AVALON_NOTIFICATION_RULE_DELETE_SINGLE: "avalon.notification_rule.delete.single",
+  AVALON_NOTIFICATION_RULE_DELETE_BULK: "avalon.notification_rule.delete.bulk",
+  AVALON_NOTIFICATION_RULE_RESTORE_SINGLE: "avalon.notification_rule.restore.single",
+  AVALON_NOTIFICATION_RULE_RESTORE_BULK: "avalon.notification_rule.restore.bulk",
+  AVALON_NOTIFICATION_RULE_DUPLICATE_SINGLE: "avalon.notification_rule.duplicate.single",
+  AVALON_NOTIFICATION_RULE_DUPLICATE_BULK: "avalon.notification_rule.duplicate.bulk",
+  // --- avalon.s3_credential ---
+  AVALON_S3_CREDENTIAL_READ_ALL: "avalon.s3_credential.read.all",
+  AVALON_S3_CREDENTIAL_READ_SINGLE: "avalon.s3_credential.read.single",
+  AVALON_S3_CREDENTIAL_READ_AUDIT: "avalon.s3_credential.read.audit",
+  AVALON_S3_CREDENTIAL_EXPORT: "avalon.s3_credential.export",
+  AVALON_S3_CREDENTIAL_CREATE_SINGLE: "avalon.s3_credential.create.single",
+  AVALON_S3_CREDENTIAL_CREATE_BULK: "avalon.s3_credential.create.bulk",
+  AVALON_S3_CREDENTIAL_UPDATE_SINGLE: "avalon.s3_credential.update.single",
+  AVALON_S3_CREDENTIAL_UPDATE_BULK: "avalon.s3_credential.update.bulk",
+  AVALON_S3_CREDENTIAL_DELETE_SINGLE: "avalon.s3_credential.delete.single",
+  AVALON_S3_CREDENTIAL_DELETE_BULK: "avalon.s3_credential.delete.bulk",
+  AVALON_S3_CREDENTIAL_RESTORE_SINGLE: "avalon.s3_credential.restore.single",
+  AVALON_S3_CREDENTIAL_RESTORE_BULK: "avalon.s3_credential.restore.bulk",
+  AVALON_S3_CREDENTIAL_DUPLICATE_SINGLE: "avalon.s3_credential.duplicate.single",
+  AVALON_S3_CREDENTIAL_DUPLICATE_BULK: "avalon.s3_credential.duplicate.bulk",
+  // --- avalon.multipart_upload ---
+  AVALON_MULTIPART_UPLOAD_READ_ALL: "avalon.multipart_upload.read.all",
+  AVALON_MULTIPART_UPLOAD_READ_SINGLE: "avalon.multipart_upload.read.single",
+  AVALON_MULTIPART_UPLOAD_READ_AUDIT: "avalon.multipart_upload.read.audit",
+  AVALON_MULTIPART_UPLOAD_EXPORT: "avalon.multipart_upload.export",
+  AVALON_MULTIPART_UPLOAD_CREATE_SINGLE: "avalon.multipart_upload.create.single",
+  AVALON_MULTIPART_UPLOAD_CREATE_BULK: "avalon.multipart_upload.create.bulk",
+  AVALON_MULTIPART_UPLOAD_UPDATE_SINGLE: "avalon.multipart_upload.update.single",
+  AVALON_MULTIPART_UPLOAD_UPDATE_BULK: "avalon.multipart_upload.update.bulk",
+  AVALON_MULTIPART_UPLOAD_DELETE_SINGLE: "avalon.multipart_upload.delete.single",
+  AVALON_MULTIPART_UPLOAD_DELETE_BULK: "avalon.multipart_upload.delete.bulk",
+  AVALON_MULTIPART_UPLOAD_RESTORE_SINGLE: "avalon.multipart_upload.restore.single",
+  AVALON_MULTIPART_UPLOAD_RESTORE_BULK: "avalon.multipart_upload.restore.bulk",
+  AVALON_MULTIPART_UPLOAD_DUPLICATE_SINGLE: "avalon.multipart_upload.duplicate.single",
+  AVALON_MULTIPART_UPLOAD_DUPLICATE_BULK: "avalon.multipart_upload.duplicate.bulk",
+  // --- avalon.vault_entry ---
+  AVALON_VAULT_ENTRY_READ_ALL: "avalon.vault_entry.read.all",
+  AVALON_VAULT_ENTRY_READ_SINGLE: "avalon.vault_entry.read.single",
+  AVALON_VAULT_ENTRY_READ_AUDIT: "avalon.vault_entry.read.audit",
+  AVALON_VAULT_ENTRY_CREATE_SINGLE: "avalon.vault_entry.create.single",
+  AVALON_VAULT_ENTRY_UPDATE_SINGLE: "avalon.vault_entry.update.single",
+  AVALON_VAULT_ENTRY_DELETE_SINGLE: "avalon.vault_entry.delete.single",
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -462,7 +695,8 @@ export function isPermissionSentinel(p: string): boolean {
   return (
     p === Permission.PUBLIC ||
     p === Permission.AUTHENTICATED_USER ||
-    p === Permission.AUTHENTICATED_ADMIN
+    p === Permission.AUTHENTICATED_ADMIN ||
+    p === Permission.SYSTEM_PROCESS
   );
 }
 
@@ -554,4 +788,22 @@ export async function expandPermissions(
   }
 
   return { patterns: Array.from(patterns), isAdmin };
+}
+
+/**
+ * Dynamic fieldsecurity permission leaf shape —
+ * `fieldsecurity.{entity}.{column}.{read|export}`.
+ *
+ * The family is census-derived at runtime (never enum members): this helper
+ * is the closed grammar gate used by convention/validation surfaces.
+ */
+export function isFieldsecurityPermission(value: string): boolean {
+  const parts = value.split(".");
+  if (parts.length !== 4) return false;
+  const [root, entity, column, axis] = parts;
+  const apiName = /^[a-z][a-z0-9_]*$/;
+  return root === "fieldsecurity"
+    && apiName.test(entity)
+    && apiName.test(column)
+    && (axis === "read" || axis === "export");
 }

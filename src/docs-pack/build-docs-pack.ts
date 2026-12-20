@@ -10,19 +10,18 @@
  * extractors (e.g. BE: *.meta.ts → entity-field-reference).
  */
 
-import { createHash } from "node:crypto";
 import { extJsonStringify } from "../json/ext-json.js";
 import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { join, relative, sep } from "node:path";
+  copyFile,
+  copyTree,
+  dirExists,
+  fileExists,
+  listFilesRecursive,
+  readFileBytes,
+  removeTree,
+  writeTextFile,
+} from "../fs-bun/fs-bun.js";
+import { joinPath } from "../path/path-utils.js";
 import {
   DOCS_PACK_SCHEMA_VERSION,
   type DocsPackFile,
@@ -65,55 +64,49 @@ export interface BuildDocsPackOptions {
   openapi?: Record<string, unknown>;
 }
 
-function listFilesRecursive(dir: string): string[] {
-  const out: string[] = [];
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name);
-    if (statSync(full).isDirectory()) out.push(...listFilesRecursive(full));
-    else out.push(full);
-  }
-  return out;
-}
-
-function sha256(content: string | Buffer): string {
-  return createHash("sha256").update(content).digest("hex");
+// sha256 hex over raw bytes — Bun.CryptoHasher is bun-native sync
+// (R.26 option A); the digest is byte-identical to node:crypto's by
+// construction (same FIPS 180-4 algorithm), so existing pack manifests
+// validate unchanged.
+function sha256(content: Uint8Array): string {
+  return new Bun.CryptoHasher("sha256").update(content).digest("hex");
 }
 
 export async function buildDocsPack(opts: BuildDocsPackOptions): Promise<DocsPackManifest> {
   const { repo, docsDir, outDir, generators = [], openapiPath, openapi } = opts;
-  if (docsDir && !existsSync(docsDir)) {
+  if (docsDir && !(await dirExists(docsDir))) {
     throw new Error(`buildDocsPack: docsDir not found: ${docsDir}`);
   }
 
-  mkdirSync(outDir, { recursive: true });
-  const docsOut = join(outDir, "docs");
+  const docsOut = joinPath(outDir, "docs");
   // Recreate docs/ each build — stale files must never linger in the pack.
-  rmSync(docsOut, { recursive: true, force: true });
-  if (docsDir) cpSync(docsDir, docsOut, { recursive: true });
+  await removeTree(docsOut);
+  if (docsDir) await copyTree(docsDir, docsOut);
 
   for (const gen of generators) {
     const docs = await gen({ repo, outDir });
     for (const doc of docs) {
-      const target = join(docsOut, doc.path);
-      mkdirSync(join(target, ".."), { recursive: true });
-      writeFileSync(target, doc.content, "utf-8");
+      // Bun.write creates parent directories — no mkdir needed.
+      await writeTextFile(joinPath(docsOut, doc.path), doc.content);
     }
   }
 
   let hasOpenapi = false;
   if (openapi) {
-    writeFileSync(join(outDir, "openapi.json"), JSON.stringify(openapi, null, 2), "utf-8");
+    await writeTextFile(joinPath(outDir, "openapi.json"), JSON.stringify(openapi, null, 2));
     hasOpenapi = true;
-  } else if (openapiPath && existsSync(openapiPath)) {
-    cpSync(openapiPath, join(outDir, "openapi.json"));
+  } else if (openapiPath && (await fileExists(openapiPath))) {
+    await copyFile(openapiPath, joinPath(outDir, "openapi.json"));
     hasOpenapi = true;
   }
 
-  const files: DocsPackFile[] = (existsSync(docsOut) ? listFilesRecursive(docsOut) : []).map((full) => {
-    const rel = relative(docsOut, full).split(sep).join("/");
-    const content = readFileSync(full);
-    return { path: rel, sha256: sha256(content), bytes: content.byteLength };
-  });
+  const files: DocsPackFile[] = [];
+  // listFilesRecursive returns forward-slashed paths relative to docsOut —
+  // the manifest rel-path contract directly, byte-order stable.
+  for (const rel of (await dirExists(docsOut)) ? await listFilesRecursive(docsOut) : []) {
+    const content = await readFileBytes(joinPath(docsOut, rel));
+    files.push({ path: rel, sha256: sha256(content), bytes: content.byteLength });
+  }
 
   const manifest: DocsPackManifest = {
     schema: DOCS_PACK_SCHEMA_VERSION,
@@ -122,6 +115,6 @@ export async function buildDocsPack(opts: BuildDocsPackOptions): Promise<DocsPac
     files,
     has_openapi: hasOpenapi || undefined,
   };
-  writeFileSync(join(outDir, "manifest.json"), extJsonStringify(manifest), "utf-8");
+  await writeTextFile(joinPath(outDir, "manifest.json"), extJsonStringify(manifest));
   return manifest;
 }

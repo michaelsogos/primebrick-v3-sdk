@@ -13,8 +13,8 @@
  * inference. Catch-all segments are rejected upstream (collectDocRoutes).
  */
 
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { readDir, removeFile, writeTextFile } from "../fs-bun/fs-bun.js";
+import { joinPath, resolvePath } from "../path/path-utils.js";
 import type {
   DocRoute,
   DocSheet,
@@ -44,6 +44,13 @@ export interface RenderContext {
   perm_values?: Record<string, string>;
   /** Merged translation dict — own schema first (the T() source). */
   translations: Record<string, string>;
+  /**
+   * The module's flattened nav leaves — powers the SAME title fallback
+   * the host PageHeader renders: a route without `label_key` derives its
+   * title from the leaf whose href matches the route, so the user guide
+   * can never drift from what the user sees in the app (L1.NAMING).
+   */
+  nav_leaves?: { href: string; label_key: string }[];
   /** Census option vocabularies for `options_source` fields. */
   census_options?: { emits: CensusOption[]; callables: CensusOption[] };
   /**
@@ -55,7 +62,7 @@ export interface RenderContext {
   foreign_entities?: string[];
   /** Identity-provider display name (config-derived). */
   idp_name?: string;
-  /** Access namespace of the module — nav.access (e.g. `access.system.job`). */
+  /** Access namespace of the module — nav.access (e.g. `access.system.chancellor`). */
   access_namespace?: string;
   /**
    * Output directory — pipeline-owned by THIS generator alone; any `.mdx`
@@ -172,7 +179,7 @@ const WIDGET_PROSE: Record<string, string> = {
 
 // ── the renderer ────────────────────────────────────────────────────────
 
-export function generatePageDocs(ctx: RenderContext): RenderReport {
+export async function generatePageDocs(ctx: RenderContext): Promise<RenderReport> {
   const T = (key?: string) => (key ? ctx.translations[key] : undefined);
   const IDP_NAME = ctx.idp_name;
   const extra_routes = ctx.extra_routes ?? [];
@@ -335,11 +342,20 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
     return /\/create$/.test(route) ? lf + "-create" : /\{[^}]+\}$/.test(route) ? lf + "-edit" : lf;
   };
   const foreignSet = new Set(ctx.foreign_entities ?? []);
+  // Per-module ownership (2026-12 contract wave, user-ratified option A):
+  // the entities this service itself SERVES — present in meta_by_entity,
+  // where builtin decls land through the makeServiceRoutes merge — are
+  // documented here no matter how many other services' censuses also claim
+  // them. Without this discriminator the multi-module builtins (sequences)
+  // were mutually foreign everywhere and their settings pages vanished
+  // from every docs pack the moment the wave flattened the route census.
+  const servedLocally = new Set(Object.keys(ctx.meta_by_entity ?? {}));
   for (const [route, r] of routes) {
     const declEntity = r.entity ?? r.facts?.entityDecl?.entity;
-    // foreign = claimed by ANOTHER service's census — never "missing meta
-    // locally" (a service's own surfaces may legitimately carry no meta)
-    const foreign = !!declEntity && foreignSet.has(declEntity);
+    // foreign = claimed by ANOTHER service's census AND not served here —
+    // never "missing meta locally" (a service's own surfaces may
+    // legitimately carry no meta, but then there is nothing to own)
+    const foreign = !!declEntity && foreignSet.has(declEntity) && !servedLocally.has(declEntity);
     // every DECLARED route is documentable (census is the truth); the only
     // skips are a foreign entity (ownership boundary) or an empty slug
     // (the "/" root is the app shell, never a documented page)
@@ -374,9 +390,9 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
   const sheetSlug = (key: string) => key.split(".").slice(1).join("-").replace(/([A-Z])/g, (m) => "-" + m.toLowerCase()).replace(/^-/, "");
 
   const emitted: string[] = [];
-  const outDir = resolve(ctx.out_dir);
+  const outDir = resolvePath(ctx.out_dir);
 
-  function emitRoute(route: string, r: DocRoute): void {
+  async function emitRoute(route: string, r: DocRoute): Promise<void> {
     const facts = allFacts(r);
     const out: string[] = [];
     const parentList = route.replace(/\/(create|\{uuid\}|\{[^}]+\})$/, "");
@@ -408,9 +424,15 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
     const kind = isCreate ? "create" : isEdit ? "edit" : "list";
     const declaredLabel = T(r.label_key);
     const declaredDesc = T(r.description_key);
+    // The host PageHeader chain mirrored: decl.label_key → nav leaf by
+    // href → humanized path. A route that drops its override (the 1:1
+    // nav-leaf surfaces) keeps the ONE ratified name in the user guide too.
+    const navLeafLabel = !declaredLabel
+      ? T(ctx.nav_leaves?.find((l) => l.href === route)?.label_key)
+      : undefined;
     const pageName = r.kind === "page"
-      ? (declaredLabel ?? titleOf(route))
-      : (declaredLabel && kind === "list" ? declaredLabel : interp(pageTitleTpl(kind)));
+      ? (declaredLabel ?? navLeafLabel ?? titleOf(route))
+      : (declaredLabel && kind === "list" ? declaredLabel : navLeafLabel ?? interp(pageTitleTpl(kind)));
     const purpose = declaredDesc ?? (isCreate
       ? pick(`system.settings.${leaf}.createSubtitle`, `system.settings.${leaf}.create.subtitle`, `system.entities.${tkey}.create.description`, `${ctx.service_code}.entities.${tkey}.create.description`) ?? `Create a new ${entSingularT.toLowerCase()}.`
       : isEdit
@@ -908,13 +930,12 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
     out.push("");
 
     const slug = slugFor(route);
-    mkdirSync(outDir, { recursive: true });
-    writeFileSync(join(outDir, slug + ".mdx"), out.join("\n") + "\n");
+    await writeTextFile(joinPath(outDir, slug + ".mdx"), out.join("\n") + "\n");
     emitted.push(slug + ".mdx");
   }
 
   // ── sheet pages — declared surfaces with full prose ──
-  function emitSheet(sheet: DocSheet): void {
+  async function emitSheet(sheet: DocSheet): Promise<void> {
     const out: string[] = [];
     const name = sheet.key.split(".")[1] ?? sheet.key;
     const label = T(sheet.label_key) ?? titleOf(name);
@@ -958,17 +979,16 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
     out.push(`- [Entities Crud](${linkFor("entities-crud")})`);
     out.push("");
     const slug = sheetSlug(sheet.key);
-    mkdirSync(outDir, { recursive: true });
-    writeFileSync(join(outDir, slug + ".mdx"), out.join("\n") + "\n");
+    await writeTextFile(joinPath(outDir, slug + ".mdx"), out.join("\n") + "\n");
     emitted.push(slug + ".mdx");
   }
 
   // ── run ──
   for (const [route, r] of routes) {
     if (!documentable.get(route)) continue;
-    emitRoute(route, r);
+    await emitRoute(route, r);
   }
-  for (const sheet of ctx.sheets) emitSheet(sheet);
+  for (const sheet of ctx.sheets) await emitSheet(sheet);
 
   // ── ghost auto-delete — `out_dir` is owned by this generator alone:
   // any .mdx not re-emitted this run is a stale ghost and is deleted.
@@ -976,14 +996,14 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
   // under `reference/`, not here.)
   const ghosts: string[] = [];
   try {
-    for (const f of readdirSync(outDir)) {
-      if (!f.endsWith(".mdx")) continue;
-      if (!emitted.includes(f)) ghosts.push(f);
+    for (const e of await readDir(outDir)) {
+      if (e.isDirectory || !e.name.endsWith(".mdx")) continue;
+      if (!emitted.includes(e.name)) ghosts.push(e.name);
     }
   } catch { /* out dir may not exist yet */ }
   const ghosts_deleted: string[] = [];
   for (const g of ghosts) {
-    rmSync(join(outDir, g));
+    await removeFile(joinPath(outDir, g));
     ghosts_deleted.push(g);
   }
 

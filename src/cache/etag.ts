@@ -9,7 +9,7 @@
  * supported by `etagMatches` — the `W/` prefix is stripped before comparison.
  */
 
-import { createHash } from "node:crypto";
+import { sha256HexWeb } from "../crypto/hmac-web.js";
 import { extJsonStringify } from "../json/ext-json.js";
 import type { CacheEntry } from "./cache-entry.js";
 
@@ -19,9 +19,9 @@ import type { CacheEntry } from "./cache-entry.js";
  *
  * BigInt values are serialized correctly via `extJsonStringify`.
  */
-export function computeETag(value: unknown): string {
+export async function computeETag(value: unknown): Promise<string> {
   const json = extJsonStringify(value);
-  const hash = createHash("sha256").update(json).digest("hex").slice(0, 16);
+  const hash = (await sha256HexWeb(json)).slice(0, 16);
   return `"${hash}"`;
 }
 
@@ -37,10 +37,10 @@ export function computeVersionETag(version: number | string): string {
  * Wrap a value + ETag into a `CacheEntry` for Redis storage.
  * If `etag` is omitted, it is computed via `computeETag`.
  */
-export function wrapCacheEntry<T>(data: T, etag?: string): CacheEntry<T> {
+export async function wrapCacheEntry<T>(data: T, etag?: string): Promise<CacheEntry<T>> {
   return {
     data,
-    etag: etag ?? computeETag(data),
+    etag: etag ?? (await computeETag(data)),
     cached_at: Date.now(),
   };
 }

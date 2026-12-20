@@ -48,7 +48,7 @@
  * carries the envelope format without a contract change.
  */
 
-import { randomBytes } from "node:crypto";
+import { randomBytesWeb, bytesToBase64url } from "../crypto/random-web.js";
 import { NatsClient } from "../nats/nats-client.js";
 import { logger } from "../lifecycle/logger.js";
 
@@ -151,7 +151,7 @@ function assertValidSchema(schema: string): void {
   }
 }
 
-const newMaterial = () => randomBytes(32).toString("base64url");
+const newMaterial = () => bytesToBase64url(randomBytesWeb(32));
 
 // ─── Writer engine ──────────────────────────────────────────────────────────
 

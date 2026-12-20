@@ -44,6 +44,8 @@
  */
 
 import { extJsonStringify } from "../json/ext-json.js";
+import type { AuthUser } from "../auth/types.js";
+import { isPermissionGranted } from "../auth/permissions.js";
 import { STANDARD_OPS, validateActionChrome, resolveDisplayTemplate, type ActionColor, type ActionVariant, type EntityMeta } from "@primebrick/core";
 import {
   streamEntityExport,
@@ -175,6 +177,14 @@ export interface EntityActionMeta {
   confirm_key?: string;
   /** In-flight confirm-button label override — see `EntityAction.busy_key`. */
   busy_key?: string;
+  /** Display-once result channel — the op's success response is a
+   *  one-time reveal (recovery-codes pattern: credential secrets, KMS
+   *  passphrases). Names a remote sheet declared in the owning module's
+   *  `nav.sheets[]` (`<module>.<name>`): after a successful dispatch the
+   *  host opens it passing the response verbatim as sheet props — the
+   *  sheet content is the ONLY surface the reveal ever renders on.
+   *  Merged from `entity_op.result_sheet` — never authored by hand. */
+  result_sheet?: string;
 }
 
 /** A custom entity op bound to an RPC route via `RpcRoute.entity_op` —
@@ -195,6 +205,13 @@ export interface EntityCustomOp {
   variant?: ActionVariant;
   confirm_key?: string;
   busy_key?: string;
+  /** Irreversible operation (oblio-class) — the ONE confirm dialog renders
+   *  the irreversible warning chrome. See `EntityActionMeta.irreversible`. */
+  irreversible?: boolean;
+  /** Display-once result channel — see `EntityActionMeta.result_sheet`.
+   *  Inherited by the claimed standard action (`crud_action`) or carried
+   *  by the custom op's own entry. */
+  result_sheet?: string;
 }
 
 const SENTINEL_RE = /^_(public|authenticated_user|authenticated_admin)$/;
@@ -501,6 +518,74 @@ const BULK_PARENT: Partial<Record<EntityAction, EntityAction>> = {
   bulkUpdate: "update",
 };
 
+
+/**
+ * FLE wire guard (piece 8 ratified) — the ONE stripping point for secured
+ * columns at the owner-service wire boundary. The guard knows nothing about
+ * crypto: rows arrive already hydrated (post-decrypt, piece 5) and it only
+ * evaluates presence/absence of the `fieldsecurity.{entity}.{column}.read`
+ * grant. Grant absent → the property is REMOVED (never null, never sentinel —
+ * the NO-PROP wire contract). `isAdmin` is deliberately never consulted:
+ * admin is not passpartout on the fieldsecurity namespace — bootstrap is an
+ * explicit, audited grant (piece 8.4).
+ */
+function stripSecuredForUser(
+  rows: Array<Record<string, unknown>>,
+  meta: { columns?: Array<{ key: string; secured?: boolean }> } | undefined,
+  entityName: string,
+  user: AuthUser | undefined,
+): void {
+  const secured = (meta?.columns ?? []).filter((c) => c.secured === true);
+  if (secured.length === 0 || rows.length === 0) return;
+  // piece 8.3: the bare `*` super-wildcard and the is_admin bypass NEVER
+  // honor the fieldsecurity namespace — only explicit in-branch grants count
+  // (`fieldsecurity.customer.*` / `fieldsecurity.*` are explicit in-branch).
+  const raw = user?.permissions ?? new Set<string>();
+  const perms = new Set<string>([...raw].filter((p) => p !== "*"));
+  const denied = secured
+    .map((c) => ({ key: c.key, perm: `fieldsecurity.${entityName}.${c.key}.read` }))
+    .filter((x) => !isPermissionGranted(perms, x.perm));
+  if (denied.length === 0) return;
+  for (const row of rows) {
+    for (const d of denied) {
+      if (d.key in row) delete row[d.key];
+    }
+  }
+}
+
+/**
+ * FLE wire guard for the audit surface (piece 8 doctrine extended to the
+ * version-history read chain) — same rules as `stripSecuredForUser`,
+ * delta-aware: the fact-of-change KEY survives (the viewer sees WHICH
+ * secured field changed) while every value companion collapses to an empty
+ * change object — never null, never a sentinel, and never ciphertext (the
+ * service edge has already opened or erased-collapsed it upstream). Same
+ * anti-passpartout rule: the bare `*` never honors the fieldsecurity
+ * namespace.
+ */
+function stripSecuredAuditDeltasForUser(
+  entries: Array<{ delta?: Record<string, unknown> }>,
+  meta: { columns?: Array<{ key: string; secured?: boolean }> } | undefined,
+  entityName: string,
+  user: AuthUser | undefined,
+): void {
+  const secured = (meta?.columns ?? []).filter((c) => c.secured === true);
+  if (secured.length === 0 || entries.length === 0) return;
+  const raw = user?.permissions ?? new Set<string>();
+  const perms = new Set<string>([...raw].filter((p) => p !== "*"));
+  const denied = secured
+    .map((c) => ({ key: c.key, perm: `fieldsecurity.${entityName}.${c.key}.read` }))
+    .filter((x) => !isPermissionGranted(perms, x.perm));
+  if (denied.length === 0) return;
+  for (const entry of entries) {
+    const delta = entry?.delta;
+    if (!delta || typeof delta !== "object") continue;
+    for (const d of denied) {
+      if (d.key in delta) delta[d.key] = {};
+    }
+  }
+}
+
 /**
  * Effective permissions for an op — the single source for BOTH route
  * registration (`push`/`specOpsFor`) and `meta.actions` derivation.
@@ -558,6 +643,7 @@ function deriveActions(
       if (replacer.color) entry.color = replacer.color;
       if (replacer.confirm_key) entry.confirm_key = replacer.confirm_key;
       if (replacer.busy_key) entry.busy_key = replacer.busy_key;
+      if (replacer.result_sheet) entry.result_sheet = replacer.result_sheet;
       if (replacer.permissions.length) entry.permissions = replacer.permissions.filter((p) => !SENTINEL_RE.test(p));
       // The override's own permissions gate the op even when the standard
       // entity route was disabled — the RPC is now the backing route.
@@ -622,7 +708,9 @@ function deriveActions(
         ...(c.color ? { color: c.color } : {}),
         ...(c.variant ? { variant: c.variant } : {}),
         ...(c.confirm_key ? { confirm_key: c.confirm_key } : {}),
+        ...(c.irreversible ? { irreversible: true } : {}),
         ...(c.busy_key ? { busy_key: c.busy_key } : {}),
+        ...(c.result_sheet ? { result_sheet: c.result_sheet } : {}),
       };
     });
   return [...standard, ...custom];
@@ -726,7 +814,14 @@ export function makeEntityRouter<TEntity = unknown>(
       const q = config.schemas?.listQuery
         ? runValidator(config.schemas.listQuery, parsed)
         : parsed;
-      return service.list(q);
+      const result = (await service.list(q)) as { rows?: unknown[] };
+      stripSecuredForUser(
+        (result.rows ?? []) as unknown as Array<Record<string, unknown>>,
+        config.meta,
+        config.entityName,
+        ctx.user,
+      );
+      return result;
     },
   });
 
@@ -742,10 +837,29 @@ export function makeEntityRouter<TEntity = unknown>(
       if (q.file_type !== "csv" && q.file_type !== "xlsx" && q.file_type !== "html") {
         throw new ValidationError("Query param 'file_type' must be csv|xlsx|html");
       }
+      // piece 8.5 export guard: secured columns the caller is not granted
+      // for are absent ENTIRELY — never a header, never a cell, never a
+      // ciphertext leak. Column-level contract (unlike row-level stripping
+      // in get/list): the export shape itself excludes them.
+      const rawPerms = ctx.user?.permissions ?? new Set<string>();
+      const perms = new Set<string>([...rawPerms].filter((pp) => pp !== "*"));
+      // piece 8.5 verbatim: the leaf is `fieldsecurity.{entity}.{col}.export`
+      // — DATA ACCESS in the export channel, orthogonal to `.read` (the
+      // display channel). Neither implies the other: read-only viewers never
+      // exfiltrate, export-only viewers (unusual but legal) extract without
+      // display. The entity-level ACTION permission (`{entity}.export`)
+      // was already evaluated by runGuard above.
+      const exportMeta = {
+        ...config.meta!,
+        columns: (config.meta!.columns ?? []).filter((c) => {
+          if (c.secured !== true) return true;
+          return isPermissionGranted(perms, `fieldsecurity.${config.entityName}.${c.key}.export`);
+        }),
+      };
       await streamEntityExport(
         {
           entityName: config.entityName,
-          meta: config.meta!,
+          meta: exportMeta as typeof config.meta & object,
           stream: (qq) => service.stream(qq),
           export: config.export,
         },
@@ -900,7 +1014,11 @@ export function makeEntityRouter<TEntity = unknown>(
   push("get", {
     method: "GET",
     path: `${base}/:uuid`,
-    handler: async (ctx) => service.get(requireUuidParam(ctx)),
+    handler: async (ctx) => {
+      const row = await service.get(requireUuidParam(ctx));
+      stripSecuredForUser([row as unknown as Record<string, unknown>], config.meta, config.entityName, ctx.user);
+      return row;
+    },
   });
 
   push("update", {
@@ -971,7 +1089,11 @@ export function makeEntityRouter<TEntity = unknown>(
             page: Math.max(1, Number(parsed.page) || 1),
             limit: Math.min(50, Math.max(1, Number(parsed.limit) || 50)),
           };
-      return service.audit(uuid, q.page, q.limit);
+      const result = (await service.audit(uuid, q.page, q.limit)) as {
+        data?: Array<{ delta?: Record<string, unknown> }>;
+      };
+      stripSecuredAuditDeltasForUser(result.data ?? [], config.meta, config.entityName, ctx.user);
+      return result;
     },
   });
 
@@ -981,5 +1103,21 @@ export function makeEntityRouter<TEntity = unknown>(
   // not at the first /meta request.
   if (config.meta) deriveActions(config, registered);
 
-  return makeRpcRouter(routes);
+  const handler = makeRpcRouter(routes);
+  // Extraction/introspection seam — the served meta is a construction-time
+  // constant, auth-invariant by design (the route handler closes over no
+  // request): attach the assembled object to the branded handler so
+  // extraction tooling and conformance testees capture the REAL derivation
+  // instead of replicating it. Custom ops injected by makeServiceRoutes
+  // flow through `config.custom_ops` before this point, so the sidecar is
+  // the complete served form.
+  if (config.meta && registered.has("meta")) {
+    (handler as EntityMetaCarrier).entityMeta = assembleMeta(config, registered);
+  }
+  return handler;
+}
+
+/** Sidecar carrier — the assembled /meta object attached at construction. */
+export interface EntityMetaCarrier {
+  entityMeta?: Record<string, unknown>;
 }

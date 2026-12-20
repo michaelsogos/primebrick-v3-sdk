@@ -21,8 +21,8 @@
  * `DATABASE_*`/`DB_*` prefix family in process.env.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { fileExists, readTextFile } from "../fs-bun/fs-bun.js";
+import { joinPath } from "../path/path-utils.js";
 
 export type DbEnv = {
   url: string;
@@ -66,10 +66,10 @@ function assertValidConnString(url: string): void {
   );
 }
 
-function assertEnvFileClosedSet(cwd: string, errors: string[]): void {
-  const envFile = join(cwd, ".env");
-  if (!existsSync(envFile)) return;
-  for (const line of readFileSync(envFile, "utf8").split("\n")) {
+async function assertEnvFileClosedSet(cwd: string, errors: string[]): Promise<void> {
+  const envFile = joinPath(cwd, ".env");
+  if (!(await fileExists(envFile))) return;
+  for (const line of (await readTextFile(envFile)).split("\n")) {
     const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
     if (m && !ALLOWED_KEYS.has(m[1]!)) {
       errors.push(`.env contains '${m[1]}' — only DATABASE_URL is allowed`);
@@ -81,10 +81,10 @@ function assertEnvFileClosedSet(cwd: string, errors: string[]): void {
  * Validate the DB env contract and return the resolved `{ url }`.
  * Throws with the full violation list on any failure — services MUST crash.
  */
-export function assertDbEnv(cwd = process.cwd()): DbEnv {
+export async function assertDbEnv(cwd = process.cwd()): Promise<DbEnv> {
   const errors: string[] = [];
 
-  assertEnvFileClosedSet(cwd, errors);
+  await assertEnvFileClosedSet(cwd, errors);
 
   const url = process.env.DATABASE_URL;
   if (!url?.trim()) {

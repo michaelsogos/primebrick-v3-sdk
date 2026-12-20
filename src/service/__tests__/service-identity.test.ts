@@ -19,25 +19,25 @@ describe("detectPackageIdentity", () => {
 
 describe("resolveServiceCode", () => {
   it("derives code from primebrick-<code> package name", () => {
-    expect(resolveServiceCode({ name: "primebrick-job" })).toBe("job");
+    expect(resolveServiceCode({ name: "primebrick-chancellor" })).toBe("chancellor");
     expect(resolveServiceCode({ name: "primebrick-emailsender" })).toBe("emailsender");
   });
   it("package.json service_code override wins over the name derivation", () => {
-    expect(resolveServiceCode({ name: "primebrick-job-handler", service_code: "job" })).toBe("job");
+    expect(resolveServiceCode({ name: "primebrick-chancellor-handler", service_code: "chancellor" })).toBe("chancellor");
   });
   it("non-prefixed package name derives to the full name", () => {
     expect(resolveServiceCode({ name: "crm_playground" })).toBe("crm_playground");
   });
   it("rejects invalid derived codes (must declare an explicit override)", () => {
-    expect(() => resolveServiceCode({ name: "primebrick-job-handler" })).toThrow("Invalid service_code");
+    expect(() => resolveServiceCode({ name: "primebrick-chancellor-handler" })).toThrow("Invalid service_code");
     expect(() => resolveServiceCode({ name: "app" })).not.toThrow(); // "app" is a valid code
   });
   it("matching config row passes silently", () => {
-    expect(resolveServiceCode({ name: "primebrick-job" }, "job")).toBe("job");
+    expect(resolveServiceCode({ name: "primebrick-chancellor" }, "chancellor")).toBe("chancellor");
   });
   it("config drift trips loudly — a runtime-edited service_code never wins", () => {
-    expect(() => resolveServiceCode({ name: "primebrick-job" }, "scheduler")).toThrow("service_code config drift");
-    expect(() => resolveServiceCode({ name: "primebrick-job-handler", service_code: "job" }, "scheduler")).toThrow(
+    expect(() => resolveServiceCode({ name: "primebrick-chancellor" }, "scheduler")).toThrow("service_code config drift");
+    expect(() => resolveServiceCode({ name: "primebrick-chancellor-handler", service_code: "chancellor" }, "scheduler")).toThrow(
       "service_code config drift",
     );
   });

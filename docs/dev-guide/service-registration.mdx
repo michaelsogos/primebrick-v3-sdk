@@ -30,8 +30,8 @@ Three NATS™ subjects carry lifecycle events:
 
 | Subject | When | Payload |
 |---------|------|---------|
-| `service.register` | On startup + on gateway restart | `ServiceRegisterPayload` — code, base_url, endpoints, health, metadata, capabilities |
-| `service.heartbeat` | Every 30s (default) | `ServiceHeartbeatPayload` — code, base_url, health, metadata |
+| `service.register` | On startup + on gateway restart | `ServiceRegisterPayload` — code, base_url, endpoints, health, metadata, capabilities, optional licensing summary |
+| `service.heartbeat` | Every 30s (default) | `ServiceHeartbeatPayload` — code, base_url, health, metadata (never licensing) |
 | `service.unregister` | On graceful shutdown | `ServiceUnregisterPayload` — code, base_url |
 | `service.stale` | Watchdog-detected silence | `ServiceStalePayload` |
 | `service.gateway_online` | BE startup (broadcast) | `{ at }` — every live service re-registers |
@@ -49,6 +49,28 @@ identity/endpoints/capabilities and re-discovers OpenAPI without polling.
 because every running service instance must observe it.
 
 These subjects are defined in the `SERVICE_SUBJECTS` constant.
+
+### Licensing self-declaration
+
+At boot `createMicroservice` reads the artifact's pack-time
+`licensing-manifest.json` from the service working directory and summarizes it
+as the optional `licensing` field of `service.register`:
+
+```ts
+licensing: {
+  self_license?: string;
+  state: "compliant" | "compliant-with-obligations" | "violations" | "undeclared" | "invalid-declaration";
+  deps_total: number;
+  deps_violations: number;
+  deps_asserted: number;
+  obligations_count: number;
+}
+```
+
+The summary is evidence produced when the brick was packed — boot never
+rescans dependencies. A missing or unreadable manifest omits `licensing`
+entirely and never blocks registration. Heartbeats never repeat it: re-register
+after a deploy or gateway restart is the refresh lane.
 
 ## Usage
 
@@ -132,6 +154,28 @@ import { validateNavDeclaration } from "@primebrick/sdk";
 expect(validateNavDeclaration("crm", CRM_NAV, "crm")).toBeNull();
 ```
 
+## Field-security census — validated at enrollment
+
+When `makeServiceRoutes` serves entity metadata whose columns carry the
+derived `secured` class fact, the same branded handler also carries a
+`fieldsecurity` census. `createMicroservice` publishes it as
+`endpoints.fieldsecurity` in `service.register`:
+
+```json
+{
+  "entities": [
+    { "entity": "customer", "secured_columns": ["email", "tax_code"] }
+  ]
+}
+```
+
+The declaration is facts-only: entity names plus secured column keys, derived
+from the same entity declarations that produce the routes — never a
+hand-maintained permission list. The BE validates it at enrollment with
+`validateFieldsecurityDeclaration` and derives the governed dynamic RBAC
+leaves `fieldsecurity.{entity}.{column}.{read|export}` from the registered
+inventory.
+
 ## Health checks
 
 The `healthCheckFn` (third constructor argument) is called on each heartbeat to
@@ -158,6 +202,7 @@ with empty checks.
 | `service_version` | no | Semver string |
 | `is_behind_scaler` | no | Whether the service is behind a scaler (default: false) |
 | `icon` / `icon_type` | no | Icon for UI display |
+| `licensing` | no | Boot-time licensing self-declaration summary (normally auto-wired by `createMicroservice`) |
 
 ## ServiceRegistryPort
 

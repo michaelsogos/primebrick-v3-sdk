@@ -91,9 +91,13 @@ function audit(): number {
     console.log(`  ✗ ILLEGAL REMOTE BRANCH: ${b} — origin must carry only main/develop plus canonical work branches`);
   }
 
+  // Parallel lanes era (user decision 2026-12-17): multiple open work branches
+  // are the operating mode — lanes live in separate worktrees where contamination
+  // is impossible by construction. Multiplicity is reported for visibility,
+  // never a violation. Hygiene anomalies that survive: ORPHAN (landed, never
+  // closed) and the sync information below.
   if (open.length > 1) {
-    bad++;
-    console.log(`  ✗ ${open.length} open work branches (${open.join(", ")}) — at most ONE of feature/release/hotfix may be open`);
+    console.log(`  ℹ ${open.length} open work branches (${open.join(", ")}) — parallel lanes era: legal when each lane lives in its own worktree`);
   }
   for (const b of open) {
     const kind = b.split("/")[0];
@@ -107,16 +111,15 @@ function audit(): number {
       bad++;
       console.log(`  ✗ ORPHAN: ${b} is fully merged into ${BASE[kind]} — it should have been closed via gitflow finish. STOP and report.`);
     }
-    // STALE BASE — main/develop are merge-only, so while a work branch is
-    // open its base can only move through the governed close of THAT
-    // branch. Base commits missing from the work branch are proof of a
-    // violation: a direct commit on the base, or an illicit close.
+    // BASE SYNC — informational since the parallel-lanes era (2026-12-17):
+    // the base legitimately advances through OTHER lanes' governed closes,
+    // so a behind-base branch is the normal state of parallel work, never
+    // proof of violation. Resync (merge the base in) is due before finish.
     const stale = exists(BASE[kind]) ? aheadOf(b, BASE[kind]) : 0;
     if (stale > 0) {
-      bad++;
       console.log(
-        `  ✗ STALE BASE: ${BASE[kind]} has ${stale} commit(s) not in ${b} — bases are merge-only, ` +
-          `so it can only have advanced through a direct ${BASE[kind]} commit or an illicit close. STOP and report.`,
+        `  ℹ BASE SYNC: ${BASE[kind]} has ${stale} commit(s) not in ${b} — normal in parallel lanes; ` +
+          `merge the base into ${b} before its governed finish.`,
       );
     }
   }
@@ -189,14 +192,26 @@ function finish(name?: string): number {
     version = br.split("/")[1];
     if (!version || !/^\d+\.\d+\.\d+$/.test(version))
       die(`${br}: branch name must carry an unprefixed semver — release/X.Y.Z (docs/gitflow.md)`);
-    const versionFile = git(["config", "primebrick.versionfile"]).out.trim() || "package.json";
+    // git object paths are forward-slash by spec — normalize the Windows
+      // backslash trap defensively, a misconfigured repo must not fail closed
+      const versionFile = (git(["config", "primebrick.versionfile"]).out.trim() || "package.json").replace(/\\/g, "/");
     const raw = git(["show", `${br}:${versionFile}`]);
     if (raw.code !== 0) die(`${br}: cannot read ${versionFile} at branch tip`);
+    // polyglot extraction (2026-12-17 — the governed close was impossible in
+    // C#/Python repos: JSON-only parsing failed closed by design). The file
+    // extension picks the language; anything else keeps the JSON contract.
+    // Missing/unclear versions fail closed below — never guessed.
     let pkgVersion: string | undefined;
-    try {
-      pkgVersion = JSON.parse(raw.out).version;
-    } catch {
-      /* malformed json — treated as missing below */
+    if (versionFile.endsWith(".csproj")) {
+      pkgVersion = raw.out.match(/<Version>([^<]+)<\/Version>/)?.[1]?.trim();
+    } else if (versionFile.endsWith("pyproject.toml")) {
+      pkgVersion = raw.out.match(/^version\s*=\s*"([^"]+)"/m)?.[1]?.trim();
+    } else {
+      try {
+        pkgVersion = JSON.parse(raw.out).version;
+      } catch {
+        /* malformed json — treated as missing below */
+      }
     }
     if (!pkgVersion) die(`${br}: ${versionFile} has no version field — the invariant cannot be verified, failing closed`);
     if (pkgVersion !== version)

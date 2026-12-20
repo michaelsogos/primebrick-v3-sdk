@@ -37,6 +37,14 @@ export class RedisCachePort implements CachePort {
     }
   }
 
+  async setIfAbsent<T>(key: string, value: T, ttl: number): Promise<boolean> {
+    if (!Number.isFinite(ttl) || ttl <= 0) {
+      throw new Error("setIfAbsent requires a positive bounded ttl in milliseconds");
+    }
+    const result = await this.redis.set(key, extJsonStringify(value), { PX: ttl, NX: true });
+    return result === "OK";
+  }
+
   async del(key: string): Promise<void> {
     await this.redis.del(key);
   }

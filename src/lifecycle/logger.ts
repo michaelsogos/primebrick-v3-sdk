@@ -21,10 +21,14 @@
  */
 
 import { context, trace } from "@opentelemetry/api";
-import { inspect } from "node:util";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { extJsonParse } from "../json/ext-json.js";
+import { joinPath } from "../path/path-utils.js";
+
+// bun-native conversions (R.26 option A): Bun.inspect accepts the node-shaped
+// options object and renders the same multi-line style (probed); the
+// package.json identity read uses the ESM require() of JSON — sync, the
+// boot-time contract of detectService is unchanged.
+declare const require: (id: string) => unknown;
+const inspect = (value: unknown, opts: object): string => Bun.inspect(value, opts as never);
 import { setCoreLogTransport } from "@primebrick/core";
 
 export type LogLevel = "debug" | "info" | "done" | "warn" | "error";
@@ -54,9 +58,7 @@ interface LoggerState {
 // still override `service` for non-package contexts.
 function detectService(): { service: string; version?: string } {
   try {
-    const pkg = extJsonParse<{ name?: string; version?: string }>(
-      readFileSync(join(process.cwd(), "package.json"), "utf8"),
-    );
+    const pkg = require(joinPath(process.cwd(), "package.json")) as { name?: string; version?: string };
     return { service: pkg.name ?? "app", version: pkg.version };
   } catch {
     return { service: "app" };
@@ -77,7 +79,6 @@ const state: LoggerState = {
   ...detectService(),
 };
 
-declare const Bun: { write: (dest: unknown, data: string) => Promise<unknown>; stdout: unknown; stderr: unknown } | undefined;
 
 const isBun = typeof (globalThis as Record<string, unknown>).Bun !== "undefined";
 

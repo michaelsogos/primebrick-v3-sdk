@@ -86,7 +86,7 @@ export async function internalFetch(url: string | URL, init: RequestInit = {}): 
     );
   }
 
-  const signed = signInternalRequest({
+  const signed = await signInternalRequest({
     service: currentServiceCode(),
     method,
     path,

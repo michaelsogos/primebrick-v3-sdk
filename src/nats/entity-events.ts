@@ -20,7 +20,7 @@
  * consumers, which the JH durable binding is what makes survivable.
  */
 
-import { HONEST_FORMAT_HINTS, type EntityMeta, type MetaColumn } from "@primebrick/core";
+import { HONEST_FORMAT_HINTS, type EntityMeta, type MetaColumn, type ModuleEventsDecl } from "@primebrick/core";
 import { NatsClient } from "./nats-client.js";
 
 // The event contract is OWNED by dal-pg (`src/entity/events.ts` — the
@@ -33,7 +33,7 @@ type EntityWriteAction =
   | "create" | "update" | "delete" | "restore" | "purge" | "duplicate"
   | "bulk_create" | "bulk_update" | "bulk_delete" | "bulk_restore" | "bulk_purge";
 export interface EntityEventEnvelope {
-  schema: 2;
+  schema: 3;
   service: string;
   subject: string;
   emitted_at: string;
@@ -45,7 +45,7 @@ export interface EntityEventEnvelope {
 }
 export interface EntityEvent {
   event: EntityEventEnvelope;
-  entity: {
+  entity_diff: {
     before: Record<string, unknown> | null;
     after: Record<string, unknown> | null;
     delta: Record<string, { old: unknown; new: unknown }> | null;
@@ -61,11 +61,186 @@ export interface EntityEvent {
 }
 export interface EntityEventDraft {
   event: Omit<EntityEventEnvelope, "service" | "subject">;
-  entity: EntityEvent["entity"];
+  entity_diff: EntityEvent["entity_diff"];
   entities?: EntityEvent["entities"];
 }
 export interface EntityEventPort {
   emit(event: EntityEventDraft): Promise<void>;
+}
+
+/** Structural parser boundary — consumers normally supply zod schemas, but
+ *  the SDK never imports zod or inspects zod internals. */
+export interface DomainEventParser<T> {
+  safeParse(input: unknown):
+    | { success: true; data: T }
+    | { success: false; error: unknown };
+}
+
+/** One authored semantic event entry. `payload_schema` is the consumer-side
+ *  JSON-Schema derivation of the same parser and describes domain content only
+ *  — never the platform-owned `event` envelope. */
+export interface DomainEventSource<T = any> {
+  schema: DomainEventParser<T>;
+  payload_schema: Record<string, unknown>;
+  label_key?: string;
+  description_key?: string;
+  entity: { entity: string; table?: string };
+}
+
+export type DomainEventSourceMap = Record<string, DomainEventSource<any>>;
+type ParserOutput<P> = P extends DomainEventParser<infer T> ? T : never;
+type PayloadFor<Events extends DomainEventSourceMap, Subject extends keyof Events> =
+  Events[Subject] extends { schema: infer Parser } ? ParserOutput<Parser> : never;
+
+export interface DomainEventEmitInput<Payload> {
+  actor: string;
+  entity: { uuid: string };
+  headers?: Record<string, string>;
+  payload: Payload;
+}
+
+export interface DomainEventEmitter<Events extends DomainEventSourceMap> {
+  emit<Subject extends keyof Events & string>(
+    subject: Subject,
+    input: DomainEventEmitInput<PayloadFor<Events, Subject>>,
+  ): Promise<void>;
+}
+
+const SEMANTIC_ENTITY_EVENT = /^events\.([a-z0-9_-]+)\.([a-z0-9_-]+)\.on\.([a-z0-9_-]+)$/;
+const PLATFORM_RESERVED_KEYS = new Set(["event", "entity_diff", "entities"]);
+
+function parseSemanticEntitySubject(subject: string): { service: string; entity: string; action: string } | null {
+  const match = SEMANTIC_ENTITY_EVENT.exec(subject);
+  if (!match) return null;
+  return { service: match[1]!, entity: match[2]!, action: match[3]! };
+}
+
+function domainSchemaProperties(entry: DomainEventSource): Record<string, unknown> {
+  const properties = entry.payload_schema["properties"];
+  return typeof properties === "object" && properties !== null && !Array.isArray(properties)
+    ? properties as Record<string, unknown>
+    : {};
+}
+
+function validateDomainEventSource(serviceCode: string, subject: string, entry: DomainEventSource): void {
+  const parsed = parseSemanticEntitySubject(subject);
+  if (!parsed) {
+    throw new Error(`Domain event subject "${subject}" must use events.<service>.<entity>.on.<name> grammar`);
+  }
+  if (parsed.service !== serviceCode) {
+    throw new Error(`Domain event subject "${subject}" service "${parsed.service}" does not match factory service "${serviceCode}"`);
+  }
+  if (parsed.entity !== entry.entity.entity) {
+    throw new Error(`Domain event subject "${subject}" entity "${parsed.entity}" does not match declaration entity "${entry.entity.entity}"`);
+  }
+  for (const key of Object.keys(domainSchemaProperties(entry))) {
+    if (PLATFORM_RESERVED_KEYS.has(key)) {
+      throw new Error(`Domain event subject "${subject}" declares platform-owned top-level key "${key}"`);
+    }
+  }
+}
+
+function assertWirePayloadObject(subject: string, payload: unknown): asserts payload is Record<string, unknown> {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    throw new Error(`Domain event "${subject}" parser must produce a top-level object payload`);
+  }
+  for (const key of Object.keys(payload)) {
+    if (PLATFORM_RESERVED_KEYS.has(key)) {
+      throw new Error(`Domain event "${subject}" parser produced platform-owned top-level key "${key}"`);
+    }
+  }
+}
+
+/** Factory bound to the module's closed semantic-event vocabulary. Runtime
+ *  validation is mandatory on every emission: malformed domain data never
+ *  reaches the durable ENTITY_EVENTS stream. */
+export function makeDomainEventEmitter<Events extends DomainEventSourceMap>(options: {
+  serviceCode: string;
+  events: Events;
+}): DomainEventEmitter<Events> {
+  for (const [subject, entry] of Object.entries(options.events)) {
+    validateDomainEventSource(options.serviceCode, subject, entry);
+  }
+  return {
+    async emit(subject, input) {
+      const entry = (options.events as DomainEventSourceMap)[subject];
+      if (!entry) {
+        throw new Error(`Unknown domain event subject "${String(subject)}" for service "${options.serviceCode}"`);
+      }
+      const parsedSubject = parseSemanticEntitySubject(String(subject));
+      if (!parsedSubject) {
+        throw new Error(`Domain event subject "${String(subject)}" must use events.<service>.<entity>.on.<name> grammar`);
+      }
+      if (!input?.actor) {
+        throw new Error(`Domain event "${String(subject)}" requires an explicit actor`);
+      }
+      if (!input?.entity?.uuid) {
+        throw new Error(`Domain event "${String(subject)}" requires explicit entity uuid`);
+      }
+      const parsed = entry.schema.safeParse(input.payload);
+      if (!parsed.success) {
+        const detail = parsed.error instanceof Error ? parsed.error.message : String(parsed.error);
+        throw new Error(`Domain event "${String(subject)}" payload validation failed: ${detail}`);
+      }
+      assertWirePayloadObject(String(subject), parsed.data);
+      const wire = {
+        event: {
+          schema: 3 as const,
+          service: options.serviceCode,
+          subject: String(subject),
+          emitted_at: new Date().toISOString(),
+          emitted_by: input.actor,
+          action: parsedSubject.action,
+          entity: parsedSubject.entity,
+          uuid: input.entity.uuid,
+        },
+        ...parsed.data,
+      };
+      await NatsClient.publish(String(subject), wire, input.headers);
+    },
+  };
+}
+
+function semanticEnvelopeJsonSchema(): Record<string, unknown> {
+  const base = structuredClone(ENTITY_EVENT_PAYLOAD_SCHEMA) as Record<string, any>;
+  const event = base.properties.event;
+  event.properties.action = { type: "string", x_label_key: "app.entity_events.event.action" };
+  delete event.properties.version;
+  return event;
+}
+
+/** Derive the census/registry declaration from the same subject-keyed authoring
+ *  source used by the emitter. The platform envelope schema is composed
+ *  mechanically around each event's domain-content schema; zod never enters
+ *  the registry or the SDK dependency graph. */
+export function deriveModuleEventsDecl(events: DomainEventSourceMap): ModuleEventsDecl {
+  return {
+    emits: Object.entries(events).map(([subject, entry]) => {
+      const domain = entry.payload_schema;
+      const { type: _type, properties: _properties, required: domainRequiredValue, ...domainRest } = domain;
+      const domainRequired = Array.isArray(domainRequiredValue)
+        ? domainRequiredValue.filter((key): key is string => typeof key === "string")
+        : [];
+      return {
+        subject,
+        ...(entry.label_key ? { label_key: entry.label_key } : {}),
+        ...(entry.description_key ? { description_key: entry.description_key } : {}),
+        payload_schema: {
+          ...domainRest,
+          type: "object",
+          required: ["event", ...domainRequired],
+          properties: {
+            event: semanticEnvelopeJsonSchema(),
+            ...domainSchemaProperties(entry),
+          },
+        },
+        entity: {
+          entity: entry.entity.entity,
+          ...(entry.entity.table ? { table: entry.entity.table } : {}),
+        },
+      };
+    }),
+  };
 }
 
 /** Stream all entity-domain events land on. */
@@ -116,7 +291,7 @@ export const ENTITY_EVENT_PAYLOAD_SCHEMA: Record<string, unknown> = {
       x_label_key: "app.entity_events.event",
       required: ["schema", "service", "subject", "emitted_at", "emitted_by", "action", "entity", "uuid"],
       properties: {
-        schema: { const: 2 },
+        schema: { const: 3 },
         service: { type: "string", x_label_key: "app.entity_events.event.service" },
         subject: { type: "string", x_label_key: "app.entity_events.event.subject" },
         emitted_at: { type: "string", format: "date-time", x_label_key: "app.entity_events.event.emitted_at" },
@@ -133,14 +308,14 @@ export const ENTITY_EVENT_PAYLOAD_SCHEMA: Record<string, unknown> = {
         version: { type: "integer", x_label_key: "app.entity_events.event.version" },
       },
     },
-    entity: {
+    entity_diff: {
       type: "object",
-      x_label_key: "app.entity_events.entity",
+      x_label_key: "app.entity_events.entity_diff",
       required: ["before", "after", "delta"],
       properties: {
-        before: { type: ["object", "null"], x_label_key: "app.entity_events.entity.before" },
-        after: { type: ["object", "null"], x_label_key: "app.entity_events.entity.after" },
-        delta: { type: ["object", "null"], x_label_key: "app.entity_events.entity.delta" },
+        before: { type: ["object", "null"], x_label_key: "app.entity_events.entity_diff.before" },
+        after: { type: ["object", "null"], x_label_key: "app.entity_events.entity_diff.after" },
+        delta: { type: ["object", "null"], x_label_key: "app.entity_events.entity_diff.delta" },
       },
     },
     entities: {
@@ -264,23 +439,23 @@ export function entityEventPayloadSchema(meta?: EntityMeta): Record<string, unkn
     deltaProps[col.key] = {
       type: "object",
       properties: {
-        old: { ...leaf, x_label_key: "app.entity_events.entity.delta.old" },
-        new: { ...leaf, x_label_key: "app.entity_events.entity.delta.new" },
+        old: { ...leaf, x_label_key: "app.entity_events.entity_diff.delta.old" },
+        new: { ...leaf, x_label_key: "app.entity_events.entity_diff.delta.new" },
       },
       ...(leaf.x_label_key ? { x_label_key: leaf.x_label_key } : {}),
     };
   }
-  const baseEntity = (ENTITY_EVENT_PAYLOAD_SCHEMA.properties as Record<string, any>).entity;
+  const baseEntityDiff = (ENTITY_EVENT_PAYLOAD_SCHEMA.properties as Record<string, any>).entity_diff;
   return {
     ...ENTITY_EVENT_PAYLOAD_SCHEMA,
     properties: {
       ...(ENTITY_EVENT_PAYLOAD_SCHEMA.properties as Record<string, unknown>),
-      entity: {
-        ...baseEntity,
+      entity_diff: {
+        ...baseEntityDiff,
         properties: {
-          before: { type: ["object", "null"], properties: snapshot, x_label_key: "app.entity_events.entity.before" },
-          after: { type: ["object", "null"], properties: snapshot, x_label_key: "app.entity_events.entity.after" },
-          delta: { type: ["object", "null"], properties: deltaProps, x_label_key: "app.entity_events.entity.delta" },
+          before: { type: ["object", "null"], properties: snapshot, x_label_key: "app.entity_events.entity_diff.before" },
+          after: { type: ["object", "null"], properties: snapshot, x_label_key: "app.entity_events.entity_diff.after" },
+          delta: { type: ["object", "null"], properties: deltaProps, x_label_key: "app.entity_events.entity_diff.delta" },
         },
       },
     },
@@ -312,9 +487,57 @@ export async function ensureEntityEventsStream(): Promise<void> {
  * with a settable `eventPort`.
  */
 export async function wireEntityEventEmission(
-  dal: { eventPort?: EntityEventPort },
+  dal: {
+    eventPort?: EntityEventPort;
+    /** Structural port optionally exposed by dal-pg's `Dal` — the RAM query
+     *  index coherence handler (piece 6.9). The dependency direction is
+     *  dal → sdk: this contract is structural, never an import. */
+    ramIndexEventHandler?: (event: {
+      entity: string;
+      uuid: string;
+      action: string;
+      version?: bigint;
+    }) => Promise<void>;
+  },
   serviceCode: string,
 ): Promise<void> {
-  await ensureEntityEventsStream();
+  // The port assignment is the entire initDal-time contract — pure, I/O-free.
+  // Every NATS effect is deferred to the configured connect: wiring runs
+  // inside initDal (createMicroservice step 2), LONG before the config-table
+  // connect (step 6). Opening a connection here resolves the loopback
+  // default — dead `nats_url` row on host by coincidence, fatal inside a
+  // dev container where loopback is the container itself.
   dal.eventPort = makeNatsEntityEventPort(serviceCode);
+  NatsClient.onConnect(async () => {
+    await ensureEntityEventsStream();
+
+    // RAM query index cross-instance coherence (piece 6.9 ratified): every
+    // replica aligns its volatile index from the entity events of its OWN
+    // service. Broadcast WITHOUT queue group — every instance must receive
+    // each event (the NatsClient doc sanctions exactly this class: lifecycle
+    // events, cache invalidation). Ciphertext-clean events carry no plaintext
+    // (piece 4.8): the handler refetches + re-opens inside its own trust
+    // domain, version-stamped so out-of-order replays discard themselves.
+    // Local writes never wait on this — the write-through updates the local
+    // index synchronously in the same operation.
+    if (typeof dal.ramIndexEventHandler === "function") {
+      const handler = dal.ramIndexEventHandler;
+      await NatsClient.subscribe<EntityEvent>(`events.${serviceCode}.>`, async (event) => {
+        try {
+          const envelope = event?.event;
+          if (!envelope?.entity || !envelope.uuid || !envelope.action) return;
+          await handler({
+            entity: envelope.entity,
+            uuid: envelope.uuid,
+            action: envelope.action,
+            version: envelope.version,
+          });
+        } catch {
+          // coherence is best-effort across instances — a failed alignment
+          // never breaks the consumer loop; the next event re-aligns, and
+          // cold indexes self-heal at warm by construction
+        }
+      });
+    }
+  });
 }
