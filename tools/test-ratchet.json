@@ -1,6 +1,6 @@
 {
  "_doctrine": "harness migration vitest→bun test — il ratchet può solo restringersi: check-test-ratchet.mjs blocca rossi non ratificati, esige shrink a debito ripagato, e stale entries sono violazioni",
- "measured_at": "2026-12-20T18:53:08.915Z",
+ "measured_at": "2026-12-20T21:58:00.000Z",
  "known_red": [
   {
    "file": "src/http/__tests__/rpc-router.test.ts",
@@ -9,14 +9,6 @@
   {
    "file": "src/http/__tests__/traffic-rate-limit.spec.ts",
    "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
-  },
-  {
-   "file": "src/service/__tests__/licensing-summary.test.ts",
-   "friction": "needs-triage — rosso confermato anche sotto bun 1.4.2 — causa non ancora classificata"
-  },
-  {
-   "file": "src/service/__tests__/service-registrar.test.ts",
-   "friction": "fake-timers — idem (advanceTimersByTimeAsync)"
   },
   {
    "file": "tools/__tests__/one-branch-enforcement.test.ts",
