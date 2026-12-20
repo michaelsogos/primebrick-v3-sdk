@@ -59,8 +59,8 @@ import { SecretVaultReader, MESSAGE_KEY_MATERIAL_REF, VAULT_SUBJECTS, type SqlPo
 import { bootVaultSecrets, type VaultSecretDeclaration } from "./vault-boot.js";
 import { MessageKeyProvider, setMessageKeyProvider } from "../nats/message-key-provider.js";
 import type { IncomingMessage, ServerResponse, Server } from "node:http";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { fileExists } from "../fs-bun/fs-bun.js";
+import { joinPath } from "../path/path-utils.js";
 import { composeRouteHandlers, type RouteHandler } from "../http/rpc-router.js";
 import { mergeBuiltinNav, builtinNavContributions } from "../http/builtin-entities.js";
 import { deriveEntityNav, potUnassignedNavLeaves } from "../http/derive-entity-nav.js";
@@ -455,9 +455,9 @@ export async function createMicroservice(
     // same strictness as the env contract (boot crash on malformed names).
     schemas = assertValidSchemaList(options.schemas);
   } catch (error) {
-    const envFile = join(process.cwd(), ".env");
+    const envFile = joinPath(process.cwd(), ".env");
     const missing = (error as Error).message;
-    const fileHint = existsSync(envFile)
+    const fileHint = (await fileExists(envFile))
       ? `.env found at ${envFile} — the following keys are missing or empty in the environment:`
       : `NO .env file at ${envFile} — create it from .env.example (or export the vars).`;
     process.stderr.write(
@@ -709,7 +709,7 @@ export async function createMicroservice(
   //                        than the pack — the `docs_pack` capability is
   //                        always backed by a fresh pack in dev, and the
   //                        pack is assembled before registration.
-  const docsPackDir = options.docsPackDir ?? join(process.cwd(), "dist", "docs-pack");
+  const docsPackDir = options.docsPackDir ?? joinPath(process.cwd(), "dist", "docs-pack");
   const emitFlag = process.argv.includes("--emit-docs");
   const emitCheck = process.argv.includes("--check");
   const branded = options.routeHandler as
@@ -1008,7 +1008,7 @@ export async function createMicroservice(
   // manifest that makes the registrar declare `docs_pack`. Services never
   // wire this by hand; building the pack is the only opt-in.
   let routeHandler: RouteHandler | undefined = options.routeHandler;
-  if (existsSync(join(docsPackDir, "manifest.json"))) {
+  if (await fileExists(joinPath(docsPackDir, "manifest.json"))) {
     routeHandler = routeHandler
       ? composeRouteHandlers(routeHandler, docsPackRouteHandler(docsPackDir))
       : docsPackRouteHandler(docsPackDir);

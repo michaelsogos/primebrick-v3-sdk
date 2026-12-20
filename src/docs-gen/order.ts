@@ -14,8 +14,8 @@
  * other's entries.
  */
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { fileExists, readDir, readTextFile, writeTextFile } from "../fs-bun/fs-bun.js";
+import { basenamePath, joinPath } from "../path/path-utils.js";
 import { extJsonParse, extJsonStringify } from "../json/ext-json.js";
 
 /**
@@ -23,16 +23,16 @@ import { extJsonParse, extJsonStringify } from "../json/ext-json.js";
  * using `basename(dir)` as the entry prefix. Returns the change summary
  * for reporting.
  */
-export function reconcileOrder(dir: string): { added: string[]; dropped: string[] } {
-  const prefix = `${basename(dir)}/`;
-  const orderPath = join(dir, "..", "_order.json");
-  const order = existsSync(orderPath)
-    ? (extJsonParse(readFileSync(orderPath, "utf-8")) as { pages: string[] })
+export async function reconcileOrder(dir: string): Promise<{ added: string[]; dropped: string[] }> {
+  const prefix = `${basenamePath(dir)}/`;
+  const orderPath = joinPath(dir, "..", "_order.json");
+  const order = (await fileExists(orderPath))
+    ? (extJsonParse(await readTextFile(orderPath)) as { pages: string[] })
     : { pages: [] as string[] };
   const onDisk = new Set(
-    readdirSync(dir)
-      .filter((f) => f.endsWith(".mdx") && !f.startsWith("["))
-      .map((f) => `${prefix}${f.replace(/\.mdx$/, "")}`),
+    (await readDir(dir))
+      .filter((e) => !e.isDirectory && e.name.endsWith(".mdx") && !e.name.startsWith("["))
+      .map((e) => `${prefix}${e.name.replace(/\.mdx$/, "")}`),
   );
   // 1. drop <prefix>/* entries whose file is gone
   const before = order.pages;
@@ -48,6 +48,6 @@ export function reconcileOrder(dir: string): { added: string[]; dropped: string[
   // deterministic pretty format — `{ "pages": [...] }`, one entry per
   // line (extJson-safe per element, no JSON.* anywhere)
   const lines = order.pages.map((p) => `    ${extJsonStringify(p)}`).join(",\n");
-  writeFileSync(orderPath, `{\n  "pages": [\n${lines}\n  ]\n}\n`, "utf-8");
+  await writeTextFile(orderPath, `{\n  "pages": [\n${lines}\n  ]\n}\n`);
   return { added: missing, dropped };
 }

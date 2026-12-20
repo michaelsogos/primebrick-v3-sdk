@@ -11,6 +11,8 @@
  *   - Bun.Glob.scan returns paths forward-slashed relative to the scan cwd.
  */
 
+import { joinPath } from "../path/path-utils.js";
+
 /** Read a text file utf-8. */
 export async function readTextFile(path: string): Promise<string> {
   return Bun.file(path).text();
@@ -97,6 +99,33 @@ export async function mtimeMs(path: string): Promise<number | null> {
 }
 
 /** Remove a file or directory tree — rmSync({recursive}) replacement. No error when absent. */
+/** Read a file as raw bytes — binary-safe (docs packs carry assets). */
+export async function readFileBytes(path: string): Promise<Uint8Array> {
+  return new Uint8Array(await Bun.file(path).arrayBuffer());
+}
+
+/** Copy a single file byte-exact, creating parent dirs. */
+export async function copyFile(src: string, dest: string): Promise<void> {
+  await Bun.write(dest, Bun.file(src));
+}
+
+/** Copy a directory tree byte-exact — absent source is a no-op. */
+export async function copyTree(srcDir: string, destDir: string): Promise<void> {
+  if (!(await dirExists(srcDir))) return;
+  for (const rel of await listFilesRecursive(srcDir)) {
+    await copyFile(joinPath(srcDir, rel), joinPath(destDir, rel));
+  }
+}
+
+/** Delete a single file — absent is a no-op (ghost-cleanup semantics). */
+export async function removeFile(path: string): Promise<void> {
+  try {
+    await Bun.file(path).delete();
+  } catch {
+    // absent — nothing to delete
+  }
+}
+
 export async function removeTree(path: string): Promise<void> {
   const { $ } = await import("bun");
   await $`rm -rf ${path}`.quiet().nothrow();

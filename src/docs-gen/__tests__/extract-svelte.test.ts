@@ -94,7 +94,7 @@ const PAGES: Record<string, Component> = { '/system/ai/console': AiSettingsPage 
 const PANELS: Record<string, Component> = { 'ai.modelCache': ModelCacheSheet };
 `;
 
-describe("extract-svelte", () => {
+describe("extract-svelte", async () => {
   it("extracts host facts: zod fields, endpoints, navigations, entity decl, i18n", async () => {
     const svelte = await loadSvelte();
     if (!svelte) return; // compiler not resolvable in this env
@@ -128,7 +128,7 @@ describe("extract-svelte", () => {
     expect(s.sheetProps).toContain("status");
   });
 
-  it("parses fixed-mount dispatch → all declared routes/keys map to the component", () => {
+  it("parses fixed-mount dispatch → all declared routes/keys map to the component", async () => {
     const d = parseRemoteDispatch(DISPATCH_ENTRY, {
       component_url_routes: ["/system/chancellor/job-schedules/create"],
       sheet_keys: ["chancellor.runDetail"],
@@ -137,13 +137,13 @@ describe("extract-svelte", () => {
     expect(d.sheets["chancellor.runDetail"]).toBe("RunDetailSheet.svelte");
   });
 
-  it("parses record-literal dispatch (PAGES/PANELS maps)", () => {
+  it("parses record-literal dispatch (PAGES/PANELS maps)", async () => {
     const d = parseRemoteDispatch(DISPATCH_ENTRY_MAP, {}, ts);
     expect(d.pages["/system/ai/console"]).toBe("AiSettingsPage.svelte");
     expect(d.sheets["ai.modelCache"]).toBe("ModelCacheSheet.svelte");
   });
 
-  it("derives routes from host file paths", () => {
+  it("derives routes from host file paths", async () => {
     expect(routeFromHostFile("D:/x/src/routes/(app)/system/chancellor/rules/+page.svelte", "D:/x/src/routes/(app)"))
       .toBe("/system/chancellor/rules");
     expect(routeFromHostFile("D:/x/src/routes/(app)/system/settings/users/{uuid}/+page.svelte", "D:/x/src/routes/(app)"))

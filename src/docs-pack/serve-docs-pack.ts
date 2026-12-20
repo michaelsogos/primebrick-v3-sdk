@@ -10,23 +10,13 @@
  * service identity.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { dirExists, fileExists, listFilesRecursive, readTextFile } from "../fs-bun/fs-bun.js";
+import { joinPath } from "../path/path-utils.js";
 import { makeRpcRouter, type RouteHandler } from "../http/rpc-router.js";
 
 import { parseDocsPackPayload, type DocsPackPayload } from "./manifest.js";
 
 export const DOCS_PACK_ROUTE = "/api/v1/system/docs/pack";
-
-function listFilesRecursive(dir: string): string[] {
-  const out: string[] = [];
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name);
-    if (statSync(full).isDirectory()) out.push(...listFilesRecursive(full));
-    else out.push(full);
-  }
-  return out;
-}
 
 /**
  * @param packDir absolute path of the built pack (e.g. "dist/docs-pack").
@@ -46,24 +36,28 @@ export function docsPackRouteHandler(packDir: string): RouteHandler {
         tags: ["system", "docs"],
       },
       handler: async (): Promise<DocsPackPayload> => {
-        const manifestPath = join(packDir, "manifest.json");
-        const docsDir = join(packDir, "docs");
-        if (!existsSync(manifestPath)) {
+        const manifestPath = joinPath(packDir, "manifest.json");
+        const docsDir = joinPath(packDir, "docs");
+        if (!(await fileExists(manifestPath))) {
           throw new Error(`docs pack not built at ${packDir} — run buildDocsPack first`);
         }
         // parseDocsPackPayload strict-checks schema/bytes as numbers —
         // extJsonParse bigint-ifies them and would reject a valid pack.
-        const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
+        const manifest = JSON.parse(await readTextFile(manifestPath));
         // docs/ may be absent on openapi-only packs (dev-only services
         // ship no user docs) — the manifest already reports files: [].
-        const files = existsSync(docsDir)
-          ? listFilesRecursive(docsDir).map((full) => ({
-              path: relative(docsDir, full).split(sep).join("/"),
-              content: readFileSync(full, "utf-8"),
-            }))
+        // listFilesRecursive already yields the forward-slashed rel path
+        // contract — no separator plumbing.
+        const files = (await dirExists(docsDir))
+          ? await Promise.all(
+              (await listFilesRecursive(docsDir)).map(async (rel) => ({
+                path: rel,
+                content: await readTextFile(joinPath(docsDir, rel)),
+              })),
+            )
           : [];
-        const openapiPath = join(packDir, "openapi.json");
-        const openapi = existsSync(openapiPath) ? readFileSync(openapiPath, "utf-8") : undefined;
+        const openapiPath = joinPath(packDir, "openapi.json");
+        const openapi = (await fileExists(openapiPath)) ? await readTextFile(openapiPath) : undefined;
         return parseDocsPackPayload({ manifest, files, openapi });
       },
     },

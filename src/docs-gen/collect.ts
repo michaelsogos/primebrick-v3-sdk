@@ -18,8 +18,8 @@
  *   - `assertWithinRoot` — hard repository isolation guard.
  */
 
-import { readFileSync, readdirSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { listFilesRecursive, readTextFile } from "../fs-bun/fs-bun.js";
+import { joinPath, resolvePath } from "../path/path-utils.js";
 import type {
   CallableDecl,
   EmitDecl,
@@ -36,11 +36,13 @@ import type { DocRoute, DocSheet, EntityCaps } from "./types.js";
  * Throws on escape — enforcement, never a warning.
  */
 export function assertWithinRoot(root: string, ...paths: string[]): void {
-  const r = resolve(root) + sep;
+  // path-utils normalizes to forward slashes — the separator is "/"
+  // canonically on every platform (Windows drive letters included).
+  const r = resolvePath(root) + "/";
   for (const p of paths) {
-    const abs = resolve(p);
-    if (!abs.startsWith(r) && abs !== resolve(root)) {
-      throw new Error(`docs-gen: path escapes repository root — ${abs} (root: ${resolve(root)})`);
+    const abs = resolvePath(p);
+    if (!abs.startsWith(r) && abs !== resolvePath(root)) {
+      throw new Error(`docs-gen: path escapes repository root — ${abs} (root: ${resolvePath(root)})`);
     }
   }
 }
@@ -156,23 +158,19 @@ export interface RouterScanResult {
 }
 
 /** Parse `@primebrick/sdk` permissions.d.ts → enum NAME → permission string. */
-export function loadPermValues(dtsPath: string): Record<string, string> {
+export async function loadPermValues(dtsPath: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   try {
-    const dts = readFileSync(dtsPath, "utf8");
+    const dts = await readTextFile(dtsPath);
     for (const m of dts.matchAll(/readonly\s+(\w+)\s*:\s*"([^"]+)"/g)) out[m[1]] = m[2];
   } catch { /* absent — enum names fall through unresolved */ }
   return out;
 }
 
-function findRouterFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) out.push(...findRouterFiles(p));
-    else if (e.name.endsWith(".router.ts")) out.push(p);
-  }
-  return out;
+async function findRouterFiles(dir: string): Promise<string[]> {
+  return (await listFilesRecursive(dir))
+    .filter((rel) => rel.endsWith(".router.ts"))
+    .map((rel) => joinPath(dir, rel));
 }
 
 /**
@@ -182,11 +180,11 @@ function findRouterFiles(dir: string): string[] {
  * (→ stepUp) and `metaExtraScans` prefixes — same output as the legacy
  * ai/scripts scan, moved into the shared engine.
  */
-export function scanRouterCaps(routerDir: string, permValues: Record<string, string>): RouterScanResult {
+export async function scanRouterCaps(routerDir: string, permValues: Record<string, string>): Promise<RouterScanResult> {
   const caps_by_entity: Record<string, EntityCaps> = {};
   const extraRoutes: ScannedRoute[] = [];
-  for (const f of findRouterFiles(routerDir)) {
-    const src = readFileSync(f, "utf8");
+  for (const f of await findRouterFiles(routerDir)) {
+    const src = await readTextFile(f);
     for (const rm of src.matchAll(/\{\s*method:\s*"(\w+)",\s*path:\s*"([^"]+)",([\s\S]*?)\}/g)) {
       const perms = [...rm[3].matchAll(/Permission\.(\w+)/g)].map((x) => permValues[x[1]] ?? x[1]);
       extraRoutes.push({ method: rm[1].toUpperCase(), path: rm[2], perms, stepUp: /requireMfaStepUp/.test(rm[3]) });

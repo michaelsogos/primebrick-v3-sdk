@@ -26,8 +26,9 @@
  * overridable per entity via `templates`.
  */
 
-import path from "node:path";
+
 import type { ServerResponse } from "node:http";
+import { joinPath } from "../path/path-utils.js";
 import type { EntityMeta, MetaColumn } from "@primebrick/core";
 
 import { exportDataWithTemplateToStream } from "../export/index.js";
@@ -233,8 +234,8 @@ export async function streamEntityExport(
 
   const templatePath =
     file_type === "html"
-      ? (cfg.templates?.html ?? path.join(process.cwd(), "templates", `${entityName}_export_template.html`))
-      : (cfg.templates?.xlsx ?? path.join(process.cwd(), "templates", `${entityName}_export_template.xlsx`));
+      ? (cfg.templates?.html ?? joinPath(process.cwd(), "templates", `${entityName}_export_template.html`))
+      : (cfg.templates?.xlsx ?? joinPath(process.cwd(), "templates", `${entityName}_export_template.xlsx`));
 
   await exportDataWithTemplateToStream(templatePath, res, file_type, config);
 }

@@ -13,8 +13,8 @@
  * inference. Catch-all segments are rejected upstream (collectDocRoutes).
  */
 
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { readDir, removeFile, writeTextFile } from "../fs-bun/fs-bun.js";
+import { joinPath, resolvePath } from "../path/path-utils.js";
 import type {
   DocRoute,
   DocSheet,
@@ -179,7 +179,7 @@ const WIDGET_PROSE: Record<string, string> = {
 
 // ── the renderer ────────────────────────────────────────────────────────
 
-export function generatePageDocs(ctx: RenderContext): RenderReport {
+export async function generatePageDocs(ctx: RenderContext): Promise<RenderReport> {
   const T = (key?: string) => (key ? ctx.translations[key] : undefined);
   const IDP_NAME = ctx.idp_name;
   const extra_routes = ctx.extra_routes ?? [];
@@ -390,9 +390,9 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
   const sheetSlug = (key: string) => key.split(".").slice(1).join("-").replace(/([A-Z])/g, (m) => "-" + m.toLowerCase()).replace(/^-/, "");
 
   const emitted: string[] = [];
-  const outDir = resolve(ctx.out_dir);
+  const outDir = resolvePath(ctx.out_dir);
 
-  function emitRoute(route: string, r: DocRoute): void {
+  async function emitRoute(route: string, r: DocRoute): Promise<void> {
     const facts = allFacts(r);
     const out: string[] = [];
     const parentList = route.replace(/\/(create|\{uuid\}|\{[^}]+\})$/, "");
@@ -930,13 +930,12 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
     out.push("");
 
     const slug = slugFor(route);
-    mkdirSync(outDir, { recursive: true });
-    writeFileSync(join(outDir, slug + ".mdx"), out.join("\n") + "\n");
+    await writeTextFile(joinPath(outDir, slug + ".mdx"), out.join("\n") + "\n");
     emitted.push(slug + ".mdx");
   }
 
   // ── sheet pages — declared surfaces with full prose ──
-  function emitSheet(sheet: DocSheet): void {
+  async function emitSheet(sheet: DocSheet): Promise<void> {
     const out: string[] = [];
     const name = sheet.key.split(".")[1] ?? sheet.key;
     const label = T(sheet.label_key) ?? titleOf(name);
@@ -980,17 +979,16 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
     out.push(`- [Entities Crud](${linkFor("entities-crud")})`);
     out.push("");
     const slug = sheetSlug(sheet.key);
-    mkdirSync(outDir, { recursive: true });
-    writeFileSync(join(outDir, slug + ".mdx"), out.join("\n") + "\n");
+    await writeTextFile(joinPath(outDir, slug + ".mdx"), out.join("\n") + "\n");
     emitted.push(slug + ".mdx");
   }
 
   // ── run ──
   for (const [route, r] of routes) {
     if (!documentable.get(route)) continue;
-    emitRoute(route, r);
+    await emitRoute(route, r);
   }
-  for (const sheet of ctx.sheets) emitSheet(sheet);
+  for (const sheet of ctx.sheets) await emitSheet(sheet);
 
   // ── ghost auto-delete — `out_dir` is owned by this generator alone:
   // any .mdx not re-emitted this run is a stale ghost and is deleted.
@@ -998,14 +996,14 @@ export function generatePageDocs(ctx: RenderContext): RenderReport {
   // under `reference/`, not here.)
   const ghosts: string[] = [];
   try {
-    for (const f of readdirSync(outDir)) {
-      if (!f.endsWith(".mdx")) continue;
-      if (!emitted.includes(f)) ghosts.push(f);
+    for (const e of await readDir(outDir)) {
+      if (e.isDirectory || !e.name.endsWith(".mdx")) continue;
+      if (!emitted.includes(e.name)) ghosts.push(e.name);
     }
   } catch { /* out dir may not exist yet */ }
   const ghosts_deleted: string[] = [];
   for (const g of ghosts) {
-    rmSync(join(outDir, g));
+    await removeFile(joinPath(outDir, g));
     ghosts_deleted.push(g);
   }
 

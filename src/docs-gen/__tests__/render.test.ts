@@ -96,10 +96,10 @@ function ctx(outDir: string): RenderContext {
   };
 }
 
-describe("generatePageDocs", () => {
-  it("renders list + form-decl create/edit + sheet pages", () => {
+describe("generatePageDocs", async () => {
+  it("renders list + form-decl create/edit + sheet pages", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docsgen-"));
-    const report = generatePageDocs(ctx(dir));
+    const report = await generatePageDocs(ctx(dir));
     expect(report.emitted).toContain("rules.mdx");
     expect(report.emitted).toContain("rules-create.mdx");
     expect(report.emitted).toContain("rules-edit.mdx");
@@ -137,12 +137,12 @@ describe("generatePageDocs", () => {
     expect(sheet).toContain("openSheet('chancellor.runDetail')");
   });
 
-  it("auto-deletes ghost mdx files not re-emitted", () => {
+  it("auto-deletes ghost mdx files not re-emitted", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docsgen-"));
     writeFileSync(join(dir, "rules.mdx"), "stale");
     writeFileSync(join(dir, "customers.mdx"), "ghost");
     writeFileSync(join(dir, "entity-api-catalog.mdx"), "reference doc");
-    const report = generatePageDocs(ctx(dir));
+    const report = await generatePageDocs(ctx(dir));
     expect(report.ghosts_deleted).toContain("customers.mdx");
     expect(existsSync(join(dir, "customers.mdx"))).toBe(false);
     // generated/ is single-owner — sibling generators must emit elsewhere
@@ -151,17 +151,17 @@ describe("generatePageDocs", () => {
     expect(report.emitted).toContain("rules.mdx");
   });
 
-  it("flags foreign entities as skipped, never emits them", () => {
+  it("flags foreign entities as skipped, never emits them", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docsgen-"));
     const c = ctx(dir);
     c.routes = [...ROUTES, { route: "/crm/customers", kind: "list", entity: "customer", delivery: "host-static" }];
     c.foreign_entities = ["customer"]; // claimed by the crm service's census
-    const report = generatePageDocs(c);
+    const report = await generatePageDocs(c);
     expect(report.skipped).toContainEqual({ route: "/crm/customers", reason: "entity 'customer' owned by another service" });
     expect(report.emitted).not.toContain("customers.mdx");
   });
 
-  it("foreign claims never override local ownership — an entity the service itself serves is always documented", () => {
+  it("foreign claims never override local ownership — an entity the service itself serves is always documented", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docsgen-"));
     const c = ctx(dir);
     // The multi-module builtin seam (2026-12 contract wave, user-ratified
@@ -174,12 +174,12 @@ describe("generatePageDocs", () => {
     // wins over any foreign claim. job_rule plays the sequence role here:
     // same discriminator, zero fixture duplication.
     c.foreign_entities = ["job_rule"];
-    const report = generatePageDocs(c);
+    const report = await generatePageDocs(c);
     expect(report.emitted).toContain("rules.mdx");
     expect(report.skipped.some((s) => s.route === "/system/chancellor/rules")).toBe(false);
   });
 
-  it("a page route without label_key derives its title from the nav leaf by href — the PageHeader fallback chain, never the humanized path", () => {
+  it("a page route without label_key derives its title from the nav leaf by href — the PageHeader fallback chain, never the humanized path", async () => {
     // L1.NAMING contract (2026-12-17): the host PageHeader resolves the H1
     // as decl.label_key → nav-leaf label (href match) → entity template.
     // The docs generator must mirror the SAME chain, or the user guide
@@ -198,14 +198,14 @@ describe("generatePageDocs", () => {
     c.sheets = [];
     c.nav_leaves = [{ href: "/system/ai/assistant", label_key: "ai.nav.assistant" }];
     c.translations = { ...TRANSLATIONS, "ai.nav.assistant": "Agentic Assistant" };
-    const report = generatePageDocs(c);
+    const report = await generatePageDocs(c);
     expect(report.emitted).toContain("assistant.mdx");
     const page = readFileSync(join(dir, "assistant.mdx"), "utf8");
     expect(page).toContain("title: Agentic Assistant");
     expect(page).not.toContain("title: Assistant\n");
   });
 
-  it("a page route without label_key AND without a matching leaf still falls back to the humanized path", () => {
+  it("a page route without label_key AND without a matching leaf still falls back to the humanized path", async () => {
     const dir = mkdtempSync(join(tmpdir(), "docsgen-"));
     const c = ctx(dir);
     c.routes = [
@@ -217,7 +217,7 @@ describe("generatePageDocs", () => {
     ];
     c.sheets = [];
     c.nav_leaves = [];
-    const report = generatePageDocs(c);
+    const report = await generatePageDocs(c);
     const page = readFileSync(join(dir, "assistant.mdx"), "utf8");
     expect(page).toContain("title: Assistant");
   });

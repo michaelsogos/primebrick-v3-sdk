@@ -18,9 +18,18 @@
  * Consumers never guess it: they read `service_registry.instance_id`.
  */
 
-import { hostname } from "node:os";
 import { randomBytesWeb, bytesToHex } from "../crypto/random-web.js";
-import { existsSync } from "node:fs";
+
+// bun-native conversions (R.26 option A — both empirically probed):
+//  - HOSTNAME/COMPUTERNAME env substitute os.hostname(): docker/k8s inject
+//    HOSTNAME with the container id BY CONSTRUCTION (probed inside the
+//    devstack: HOSTNAME=1519c3c1abe1 = container id), which is exactly the
+//    identity this module exists to read; bare Windows always carries
+//    COMPUTERNAME. The sanitize+random-suffix path absorbs any residual
+//    bare-host divergence by construction.
+//  - require() of the EMPTY /.dockerenv file succeeds as a valid empty
+//    module — the throw IS the existence probe, sync, zero node:fs.
+declare const require: (id: string) => unknown;
 
 let cached: string | null = null;
 
@@ -34,14 +43,20 @@ function sanitizeToken(raw: string): string {
 }
 
 function isContainerized(): boolean {
-  // docker always writes /.dockerenv; k8s injects KUBERNETES_SERVICE_HOST.
+  // docker always writes /.dockerenv (empty — require-able as an empty
+  // module, the throw is the probe); k8s injects KUBERNETES_SERVICE_HOST.
   // Platform detection, not a runtime setting — env policy untouched.
-  return existsSync("/.dockerenv") || typeof process.env.KUBERNETES_SERVICE_HOST === "string";
+  try {
+    require("/.dockerenv");
+    return true;
+  } catch {
+    return typeof process.env.KUBERNETES_SERVICE_HOST === "string";
+  }
 }
 
 export function getInstanceId(): string {
   if (cached) return cached;
-  const host = sanitizeToken(hostname()) || "host";
+  const host = sanitizeToken(process.env.HOSTNAME ?? process.env.COMPUTERNAME ?? "") || "host";
   cached = isContainerized() ? host : `${host}-${bytesToHex(randomBytesWeb(4))}`;
   return cached;
 }
