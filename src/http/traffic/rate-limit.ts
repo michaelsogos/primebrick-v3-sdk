@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import { isIP } from "node:net";
+import { isIP } from "../../net/is-ip.js";
 import { RateLimiterRedis } from "rate-limiter-flexible";
 import type { RedisClientType } from "redis";
 import { getRedisClient } from "../../cache/redis-client.js";

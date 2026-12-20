@@ -1,4 +1,3 @@
-import os from "node:os";
 import { logger } from "./logger.js";
 import { lifecycleRegistry } from "./process-registry.js";
 
@@ -48,10 +47,15 @@ export class GracefulShutdown {
       registry.signalListeners!.push({ event, fn });
     };
 
+    // POSIX signal numbers as constant data — the three handled signals have
+    // the same numbers on every POSIX platform (and the values are only used
+    // to compute the conventional 128+signo exit code). Embedding them drops
+    // the node:os import for a lookup table that never changes.
+    const SIGNAL_NUMBERS: Record<string, number> = { SIGTERM: 15, SIGINT: 2, SIGHUP: 1 };
     const signals: NodeJS.Signals[] = ["SIGTERM", "SIGINT", "SIGHUP"];
     for (const sig of signals) {
       on(sig, () => {
-        const code = 128 + (os.constants.signals[sig as keyof typeof os.constants.signals] ?? 0);
+        const code = 128 + (SIGNAL_NUMBERS[sig] ?? 0);
         void this.shutdown(sig, code);
       });
     }
