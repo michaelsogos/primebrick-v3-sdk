@@ -19,7 +19,7 @@
  */
 
 import { hostname } from "node:os";
-import { randomBytes } from "node:crypto";
+import { randomBytesWeb, bytesToHex } from "../crypto/random-web.js";
 import { existsSync } from "node:fs";
 
 let cached: string | null = null;
@@ -42,7 +42,7 @@ function isContainerized(): boolean {
 export function getInstanceId(): string {
   if (cached) return cached;
   const host = sanitizeToken(hostname()) || "host";
-  cached = isContainerized() ? host : `${host}-${randomBytes(4).toString("hex")}`;
+  cached = isContainerized() ? host : `${host}-${bytesToHex(randomBytesWeb(4))}`;
   return cached;
 }
 

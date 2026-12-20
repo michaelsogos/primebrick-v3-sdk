@@ -29,7 +29,7 @@
  *      without restarts; the same hint doubles as the self-heal trigger.
  */
 
-import { randomBytes } from "node:crypto";
+import { randomBytesWeb, bytesToHex } from "../crypto/random-web.js";
 import { VaultSecrets, type VaultSqlExecutor } from "../vault/vault-secrets.js";
 import { setVaultSecrets } from "../vault/vault-holder.js";
 import { RedisMeshRootStore } from "../kms/redis-mesh-root-store.js";
@@ -246,7 +246,7 @@ export async function migrateAndEnforceDeclarations(
       }
     }
     if (!migrated && d.generate_bytes && vault.get(d.key, scope) === null) {
-      const generated = randomBytes(d.generate_bytes).toString("hex");
+      const generated = bytesToHex(randomBytesWeb(d.generate_bytes));
       await vault.migratePlaintext({
         key: d.key,
         plaintext: generated,
