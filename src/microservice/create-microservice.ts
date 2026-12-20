@@ -63,7 +63,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { composeRouteHandlers, type RouteHandler } from "../http/rpc-router.js";
 import { mergeBuiltinNav, builtinNavContributions } from "../http/builtin-entities.js";
-import { deriveEntityNav } from "../http/derive-entity-nav.js";
+import { deriveEntityNav, potUnassignedNavLeaves } from "../http/derive-entity-nav.js";
 import { entityEventPayloadSchema } from "../nats/entity-events.js";
 import type { EntityRouteDecl } from "../http/service-routes.js";
 import type { FieldsecurityDeclaration } from "../service/fieldsecurity-declaration.js";
@@ -671,13 +671,31 @@ export async function createMicroservice(
       .map((c) => c.entity)
       .filter((e): e is string => e !== undefined),
   );
-  const nav = mergeBuiltinNav(
+  const mergedNav = mergeBuiltinNav(
     deriveEntityNav(brandedNav?.entityDecls ?? [], options.nav, {
       module_code: serviceCode,
       suppress_entities: builtinOwned,
     }),
     schemas,
   );
+  // The catch-all potting — the FINAL step of the nav pipeline, applied to
+  // the fully merged tree so no authoring, derivation or builtin contribution
+  // can leave a loose leaf at the module root (user-ratified doctrine
+  // 2026-12-20: "la 2° colonna serve a definire cartelle di navigazione, mai
+  // leaf" — unassigned leaves land in the operational catch-all, the
+  // calderone sibling of settings). Self-rootedness is derived with the same
+  // collapsed-prefix algebra the entity derivation uses.
+  const nav =
+    mergedNav && mergedNav.nav.length > 0
+      ? {
+          ...mergedNav,
+          nav: potUnassignedNavLeaves(mergedNav.nav, {
+            module_code: serviceCode,
+            default_operational_group: mergedNav.default_operational_group,
+            self_rooted: mergedNav.route_prefixes[0] === `/${serviceCode}`,
+          }),
+        }
+      : mergedNav;
 
   // Docs emit — the service documents itself from THIS options object
   // (nav + the route handler's .entityDecls/.spec brands), never a

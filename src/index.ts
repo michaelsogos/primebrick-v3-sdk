@@ -429,7 +429,9 @@ export {
 } from "./http/service-routes.js";
 export {
   deriveEntityNav,
+  potUnassignedNavLeaves,
   type DeriveEntityNavOpts,
+  type PotUnassignedNavLeavesOpts,
 } from "./http/derive-entity-nav.js";
 export {
   mergeBuiltinNav,

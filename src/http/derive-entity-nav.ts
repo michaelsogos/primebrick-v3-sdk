@@ -43,6 +43,7 @@
  */
 
 import {
+  isNavGroup,
   upsertNavLeaf,
   type ModuleNavDeclaration,
   type ModuleNavGroup,
@@ -95,6 +96,55 @@ export function cosmeticNavMerge(existing: ModuleNavLink, incoming: ModuleNavLin
     ...(existing.order !== undefined ? { order: existing.order } : {}),
     ...(existing.default !== undefined ? { default: existing.default } : {}),
   };
+}
+
+/** The catch-all potting — user-ratified doctrine 2026-12-20 (verbatim):
+ *  "la NAV NON PUO ESSERE MAI A 2 COLONNE, la 2° colonna serve a definire
+ *  cartelle di navigazione, mai leaf", and the correction: "esiste un preciso
+ *  default a colonna 2 che se non viene dichiarato finisce tutto li! calderone
+ *  unico — sibling di settings propri". The doctrine is ABSORPTION, never
+ *  rejection: any leaf sitting loose at the module root is unassigned, and
+ *  unassigned leaves default into the module's `default_operational_group`
+ *  when declared, otherwise the reserved `operational_area` group — the same
+ *  precedence entity derivation already applies (parent A6 step 3). Because
+ *  this runs inside `createMicroservice` on the FINAL merged tree, a loose
+ *  leaf at module root is impossible by construction: no authoring, no
+ *  derivation, no builtin contribution can produce one.
+ *
+ *  Scope discipline (the same algebra the entity derivation uses):
+ *  - self-rooted modules only: shared-system modules are wrapped in their
+ *    owner folder by the launcher projection — that folder IS the container;
+ *  - authored groups and their nested children are never touched;
+ *  - an existing catch-all group absorbs, never duplicates;
+ *  - leaf order is preserved; `default`/`sidebar`/cosmetics ride along.
+ *
+ *  Pure: the input tree is never mutated. */
+export interface PotUnassignedNavLeavesOpts {
+  /** Module code ("crm") — seeds the i18n label keys for a materialized group. */
+  module_code: string;
+  /** The module's declared default operational group, when any — absorbs
+   *  loose leaves in precedence over the reserved `operational_area`. */
+  default_operational_group?: string;
+  /** Self-rooted modules fuse at level 2 of their own root — loose leaves
+   *  there violate the folders-only doctrine. Shared-system modules render
+   *  inside the owner folder, which already is the operational container. */
+  self_rooted: boolean;
+}
+
+export function potUnassignedNavLeaves(
+  nodes: readonly ModuleNavNode[],
+  opts: PotUnassignedNavLeavesOpts,
+): ModuleNavNode[] {
+  if (!opts.self_rooted) return [...nodes];
+  const loose = nodes.filter((n): n is ModuleNavLink => !isNavGroup(n));
+  if (loose.length === 0) return [...nodes];
+  const target = opts.default_operational_group ?? "operational_area";
+  const makeGroup = derivedNavGroupFactory(opts.module_code);
+  let tree: ModuleNavNode[] = nodes.filter((n) => isNavGroup(n));
+  for (const leaf of loose) {
+    tree = upsertNavLeaf(tree, leaf, { group_path: [target], makeGroup, merge: cosmeticNavMerge });
+  }
+  return tree;
 }
 
 /** Columns editable on a create surface — class-derived semantics decide,
