@@ -3,9 +3,9 @@
   "platform": "any",
   "generator": "@primebrick/licensing-engine",
   "counts": {
-    "total": 292,
+    "total": 293,
     "families": {
-      "permissive": 292
+      "permissive": 293
     }
   },
   "platformExcluded": [],
@@ -1766,9 +1766,9 @@
       ]
     },
     {
-      "packageKey": "@types/node@24.13.3",
+      "packageKey": "@types/node@24.19.4",
       "name": "@types/node",
-      "version": "24.13.3",
+      "version": "24.19.4",
       "licenseDeclared": "MIT",
       "licenseConcluded": "MIT",
       "family": "permissive",
@@ -2370,6 +2370,21 @@
       "resolution": "declared",
       "copyright": "Copyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>",
       "upstreamUrl": "https://github.com/moxystudio/node-cross-spawn",
+      "obligations": [
+        "notice",
+        "license-text"
+      ]
+    },
+    {
+      "packageKey": "csv-stringify@6.6.0",
+      "name": "csv-stringify",
+      "version": "6.6.0",
+      "licenseDeclared": "MIT",
+      "licenseConcluded": "MIT",
+      "family": "permissive",
+      "overlay": false,
+      "resolution": "declared",
+      "upstreamUrl": "https://csv.js.org/stringify",
       "obligations": [
         "notice",
         "license-text"
@@ -4404,9 +4419,9 @@
       ]
     },
     {
-      "packageKey": "undici-types@7.18.2",
+      "packageKey": "undici-types@7.24.6",
       "name": "undici-types",
-      "version": "7.18.2",
+      "version": "7.24.6",
       "licenseDeclared": "MIT",
       "licenseConcluded": "MIT",
       "family": "permissive",

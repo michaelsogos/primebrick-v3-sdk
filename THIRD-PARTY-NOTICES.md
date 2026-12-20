@@ -129,7 +129,7 @@ PrimeBrick is MIT-licensed open source. The third-party components listed below 
 | @types/connect@3.4.38 | MIT | permissive |
 | @types/memcached@2.2.10 | MIT | permissive |
 | @types/node@14.18.63 | MIT | permissive |
-| @types/node@24.13.3 | MIT | permissive |
+| @types/node@24.19.4 | MIT | permissive |
 | @types/pg-pool@2.0.7 | MIT | permissive |
 | @types/pg@8.15.6 | MIT | permissive |
 | @types/pg@8.23.1 | MIT | permissive |
@@ -167,6 +167,7 @@ PrimeBrick is MIT-licensed open source. The third-party components listed below 
 | crc-32@1.2.2 | Apache-2.0 | permissive |
 | crc32-stream@4.0.3 | MIT | permissive |
 | cross-spawn@7.0.6 | MIT | permissive |
+| csv-stringify@6.6.0 | MIT | permissive |
 | data-uri-to-buffer@4.0.1 | MIT | permissive |
 | dayjs@1.11.21 | MIT | permissive |
 | debug@4.4.3 | MIT | permissive |
@@ -294,7 +295,7 @@ PrimeBrick is MIT-licensed open source. The third-party components listed below 
 | traverse@0.3.9 | MIT/X11 | permissive |
 | tweetnacl@1.0.3 | Unlicense | permissive |
 | uglify-js@3.19.3 | BSD-2-Clause | permissive |
-| undici-types@7.18.2 | MIT | permissive |
+| undici-types@7.24.6 | MIT | permissive |
 | unzipper@0.10.14 | MIT | permissive |
 | util-deprecate@1.0.2 | MIT | permissive |
 | uuid@8.3.2 | MIT | permissive |

@@ -319,18 +319,13 @@ Custody fail-closed violation — the durability chain is incomplete
 
 ### `FleKeyDestroyedError`
 
-The subject's key was crypto-shredded — terminal evidence state, never
- a silent re-mint. Codified for the RFC7807 surface.
-
-| Property | Type | Description |
-|----------|------|-------------|
-| code | `"FLE_KEY_DESTROYED"` |  |
-
-#### `FleKeyDestroyedError(message)`
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| message | `string` |  |
+The subject's DEK was destroyed (crypto-shredding — piece 9): every
+ ciphertext of the subject is permanently unreadable BY PHYSICS. Read
+ paths absorb this into property absence — erased means the property
+ does not exist on the wire, for anyone, including full-grant viewers:
+ never an error surface, never a sentinel value. The port owner defines
+ the contract here so dal read paths recognize destruction structurally
+ (), robust across bundle boundaries.
 
 ### `GracefulShutdown`
 
@@ -446,9 +441,9 @@ Encrypt key material under the KEK. Returns the self-describing
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| plaintextKey | `Buffer` |  |
+| plaintextKey | `Uint8Array` |  |
 
-#### `InternalKmsProvider.unwrap(wrappedKey): Promise<Buffer<ArrayBufferLike>>`
+#### `InternalKmsProvider.unwrap(wrappedKey): Promise<Uint8Array<ArrayBufferLike>>`
 
 Decrypt a wrapped blob back to raw key material.
 
@@ -497,7 +492,7 @@ Network/availability failure — the KMS cannot be reached or answered
 |-----------|------|-------------|
 | mesh | `MeshRootStore` |  |
 
-#### `MeshDekCustody.resolveDek(input): Promise<Buffer<ArrayBufferLike>>`
+#### `MeshDekCustody.resolveDek(input): Promise<Uint8Array<ArrayBufferLike>>`
 
 Get-or-create the subject's DEK. The same call serves create and
  update: get-or-create returns the row-lifetime key when present and
@@ -596,6 +591,17 @@ The `publish()` and `subscribe()` methods use
 Ext-JSON (BigInt-safe) serialization automatically. Consumers pass plain
 TS objects and receive plain TS objects — they never call extJson functions
 directly.
+
+#### `NatsClient.onConnect(hook)`
+
+Register work to execute once a connection is established. If one is
+already alive the hook is scheduled on the microtask queue. Hooks fire
+once, inside the establishing connect — boot ordering guarantee: the
+work completes before `getConnection` resolves, hence before traffic.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| hook | `() => Promise<void>` |  |
 
 #### `NatsClient.getConnection(url): Promise<NatsConnection>`
 
@@ -932,6 +938,27 @@ The custody seal flips exactly once per generation lifecycle — when
  the durability chain broke, which is a platform-fatal operator
  procedure, not a runtime state.
 
+#### `RedisMeshRootStore.windowGenerations(): number[]`
+
+The full in-window generation set — the sweep executor and the mesh
+ payload encoder need the complete picture, never just current.
+
+#### `RedisMeshRootStore.replaceWindow(entries)`
+
+Authoritative window replacement (feature-field-security-fle D9.13):
+ the rendezvous payload IS the truth — generations absent from it are
+ retired and die from RAM. adoptRoot is monotonic-additive by design
+ and can never express retirement; the rotation state machine's
+ retirement step and the consumer boot-sync converge through this.
+ Safety: retirement only happens when zero stale-generation live rows
+ exist fleet-wide, so no live ciphertext can reference a dropped
+ generation — and even a lagging consumer holding extra RAM material
+ is harmless (nothing physical references it).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| entries | `ReadonlyMap<number, Buffer<ArrayBufferLike>> \| Iterable<typeOperator, any, any>` |  |
+
 ### `RedisPresencePort`
 
 #### `RedisPresencePort(redis, ttlMs)`
@@ -1264,6 +1291,95 @@ Cache-first; falls back to DB on miss.
 | internal_code | `string` |  |
 | extra | `Record<string, unknown>` |  |
 
+### `VaultSecretMissingError`
+
+Codified missing-required-secret refusal — the message MUST carry the
+ key name: an operator reading the boot failure knows exactly what is
+ missing. Spec gate G5 pins this contract.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| code | `"VAULT_SECRET_MISSING"` |  |
+
+#### `VaultSecretMissingError(scope, key)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| scope | `string` |  |
+| key | `string` |  |
+
+### `VaultSecrets`
+
+#### `VaultSecrets(deps)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| deps | `VaultSecretsDeps` |  |
+
+#### `VaultSecrets.load(): Promise<void>`
+
+Boot load — pull every vault entry, open each ciphertext in-process
+ with its subject DEK, cache the plaintexts. NEVER NATS, never lazy:
+ a secret the service needs must be present before service-specific
+ init runs (pena il servizio non parte — the ratified rule).
+
+#### `VaultSecrets.reload(): Promise<void>`
+
+Re-pull after a rotation hint — idempotent, monotonic with the store.
+
+#### `VaultSecrets.get(key, scope): string \| null`
+
+Cache read — null when absent. Throws if load() never ran: consuming
+ before the boot slot is a programming error and must be loud.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| key | `string` |  |
+| scope | `string` |  |
+
+#### `VaultSecrets.require(key, scope): string`
+
+Cache read, fail-closed — the missing-required refusal names the key
+ so the boot failure is actionable. Pena il servizio non parte.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| key | `string` |  |
+| scope | `string` |  |
+
+#### `VaultSecrets.sealForWrite(input): Promise<{ scope: string; key: string; ciphertext: string }>`
+
+Seal a plaintext for a governed write — the sealing half of `write()`,
+ without the INSERT. The governed write surface (arch-vault-kms V3)
+ rides the DAL entity create so the
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| input | `{ key: string; plaintext: string; scope: string }` |  |
+
+#### `VaultSecrets.write(input): Promise<number>`
+
+Write a new revision of a secret — rotation IS a new row (versioning
+ IS rotation, the ratified surface doctrine). The plaintext is sealed
+ BEFORE touching the store: the value at rest is always the envelope
+ ciphertext, in rows, in audit, in backups. Returns the revision.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| input | `{ key: string; plaintext: string; scope: string; actor: string \| null }` |  |
+
+#### `VaultSecrets.migratePlaintext(input): Promise<boolean>`
+
+Just-in-time migration (fabric boot-self-heal precedent): when the
+ vault has NO row for the key but a plaintext legacy config value
+ exists, seal it in as revision 1. Returns true when THIS call migrated.
+ The caller owns deleting the legacy config row in the same boot —
+ migration shape PIENA: the plaintext dies, no zombie pointer.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| input | `{ key: string; plaintext: string; scope: string; actor: string \| null }` |  |
+
 ### `VaultTransitKmsProvider`
 
 Port — the contract every KMS backend implements.
@@ -1286,9 +1402,9 @@ Encrypt key material under the KEK. Returns the self-describing
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| plaintextKey | `Buffer` |  |
+| plaintextKey | `Uint8Array` |  |
 
-#### `VaultTransitKmsProvider.unwrap(wrappedKey): Promise<Buffer<ArrayBufferLike>>`
+#### `VaultTransitKmsProvider.unwrap(wrappedKey): Promise<Uint8Array<ArrayBufferLike>>`
 
 Decrypt a wrapped blob back to raw key material.
 
@@ -1316,6 +1432,15 @@ Input claims the `wrapped:` shape but violates the format grammar.
 | message | `string` |  |
 
 ## Interfaces
+
+### `ActiveRotation`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rotation_id | `string` |  |
+| generation | `number` | The NEW generation the fleet is rotating to — the sweep target. |
+| state | `"rotating" \| "sweeping"` |  |
+| started_at | `Date` |  |
 
 ### `AdvancedFilter`
 
@@ -1698,7 +1823,7 @@ One documentable route — normalized union of declared + static facts.
 | Field | Type | Description |
 |-------|------|-------------|
 | route | `string` |  |
-| kind | `"create" \| "list" \| "detail" \| "page" \| "dict"` |  |
+| kind | `"create" \| "list" \| "detail" \| "page" \| "dict" \| "explorer"` |  |
 | entity | `string` |  |
 | label_key | `string` |  |
 | description_key | `string` |  |
@@ -1881,6 +2006,9 @@ unavailable for everyone (route missing or product-disabled).
  e.g. soft-delete-as-disable → "disattivare" + reversible note. |
 | busy_key | `string` | In-flight confirm-button label override (default `app.common.
  {deleting,restoring}`) — e.g. "Disattivazione…" while disabling. |
+| irreversible | `boolean` | Irreversible operation (oblio-class: what it destroys can never be
+ recovered) — the ONE confirm dialog renders the irreversible warning
+ chrome. Declared on the op; absent/false = ordinary confirm. |
 | result_sheet | `string` | Display-once result channel (recovery-codes pattern) — the op's
  success response is a one-time reveal (credential secrets, KMS
  passphrases). Names a remote sheet declared in the owning module's
@@ -2012,6 +2140,11 @@ foreign for merge/conflict purposes. |
 | dictResolver | `(locale: string) => Promise<Record<string, string> \| null>` | Locale-aware dictionary resolver — the service wires its own
  `TranslationsService` (module-qualified table) here. Return `null`
  for "no dictionary" (labels fall back to humanized keys). |
+| formats | `{ fields: Record<string, { pattern: string }> }` | Dev pattern overrides — layer-2 dev voice (Fase 3a ratified design):
+ per-column LDML datetime patterns with optional `:{zone}` conversion
+ suffix. The pattern wins over every meta-derived rendering, in every
+ format. Malformed patterns are loud construction errors at export
+ start — never silent degradation, never mid-stream failure. |
 
 ### `EntityExportQuery`
 
@@ -2234,6 +2367,9 @@ Minimum evaluated shape — matches `EntityRouteDecl`/`EntityRouterConfig`.
  template column. Templates must NEVER carry `{#<appendix field>}`
  tags — a collision is an explicit construction error, not a silent
  duplication. |
+| csv | `{ delimiter: string; bom: boolean; line_ending: "crlf" \| "lf" }` | csv dialect overrides — defaults are the ratified canonical dialect
+ (comma delimiter, `"` quoting, CRLF record terminators, UTF-8 BOM).
+ Declared here explicitly, never hardcoded in the writer. |
 
 ### `ExportFieldMapping`
 
@@ -2241,10 +2377,25 @@ Minimum evaluated shape — matches `EntityRouteDecl`/`EntityRouterConfig`.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| type | `"string" \| "number" \| "date" \| "datetime" \| "currency" \| "percentage"` |  |
+| type | `"string" \| "number" \| "boolean" \| "date" \| "datetime" \| "currency" \| "percentage" \| "dateonly"` | Export type vocabulary — meta-derived, never dev-declared for facts the
+ meta already knows:
+ - `date`/`datetime` — an INSTANT: wall-converted in xlsx/html
+   (record-iana or default zone), verbatim ISO-UTC in csv.
+ - `dateonly` — a CIVIL calendar date (`type:"date"` in meta): never an
+   instant, never zone-shifted in ANY format; csv carries `YYYY-MM-DD`
+   verbatim, xlsx a face-value date cell, html the locale calendar date.
+ - `boolean` — csv/html canonical lowercase `true`/`false` (ratified:
+   never localized); xlsx a typed boolean cell (Excel localizes itself).
+ - `currency`/`percentage` — from `uom` linkage; the canonical value is
+   the raw number (percentage is a fraction: 0.2 = 20%). |
 | precision | `number \| "seconds"` |  |
 | timezoneField | `string` |  |
 | currencyField | `string` |  |
+| pattern | `string` | Dev pattern override (Fase 3a — ratified F6/F7): LDML datetime subset
+ with optional `:{zone}` suffix. When present the pattern wins over every
+ meta-derived rendering in all three formats — the dev defines THEIR
+ exporter. Validated at export construction: malformed patterns are loud
+ errors, never silent degradation. |
 
 ### `ExportOutputPaths`
 
@@ -2383,6 +2534,9 @@ The unified health response returned by `/health` on both BE and US.
 | ok | `boolean` | true only if ALL checks pass. |
 | service | `string` | Service identifier (e.g. "primebrick-api", "emailsender"). |
 | version | `string` | Service version (from package.json). |
+| instance_id | `string` | Instance identity of the answering replica (arch-dynamic-port-fabric):
+the physical proof a pinned HTTP request reached its target — and the
+discovery handle tests use to compose pin subjects/headers. |
 | url | `string` | Base URL the service is listening on (if applicable). |
 | checks | `Record<string, HealthCheckResult>` | Map of check name → result. Keys are service-specific (db, redis, nats, idp). |
 
@@ -2473,7 +2627,7 @@ Outcome message published on `jobs.result.<…>` after a correlated handler.
 | Field | Type | Description |
 |-------|------|-------------|
 | status | `"succeeded" \| "failed"` | Run-row status vocabulary — `succeeded`/`failed` are the SAME words the
-`job.job_runs` row and the admin stats/sparkline surfaces use: the
+`chancellor.job_runs` row and the admin stats/sparkline surfaces use: the
 recorder folds this value verbatim, no mapping layer. |
 | run_id | `string` |  |
 | schedule_subject | `string` |  |
@@ -2688,6 +2842,12 @@ service's `OWNED_SCHEMAS` const): it feeds the service_registry
 ownership claim, the entity schema-domain assert, and the migration
 boot step. It is deliberately NOT env-configurable — a mutated schema
 silently bifurcates the database. |
+| vaultSecrets | `typeOperator` | Vault secrets the service consumes (arch-vault-kms — custody migration
+ M10). Drives just-in-time migration out of the service's own
+ config_entries (plaintext is erased after sealing) and fail-closed
+ boot enforcement: a missing required secret kills the boot. Services
+ read values at runtime via getVaultSecrets().require(key) — never via
+ ConfigLoader, never via env. |
 | serviceDisplayName | `string` | Human-readable name shown in service registry (e.g. "Email Sender"). |
 | serviceDescription | `string` | Service description for service registry. |
 | icon | `string` | Icon name for service registry (e.g. "mail"). |
@@ -3057,6 +3217,39 @@ Context the resolver reads meta values from.
 | icon_color | `string` | Color token for the option icon (`_icon_color`). |
 | icon_dashed | `boolean` | Dashed-stroke rendering for the option icon (`_icon_dashed`). |
 
+### `PotUnassignedNavLeavesOpts`
+
+The catch-all potting — user-ratified doctrine 2026-12-20 (verbatim):
+ "la NAV NON PUO ESSERE MAI A 2 COLONNE, la 2° colonna serve a definire
+ cartelle di navigazione, mai leaf", and the correction: "esiste un preciso
+ default a colonna 2 che se non viene dichiarato finisce tutto li! calderone
+ unico — sibling di settings propri". The doctrine is ABSORPTION, never
+ rejection: any leaf sitting loose at the module root is unassigned, and
+ unassigned leaves default into the module's `default_operational_group`
+ when declared, otherwise the reserved `operational_area` group — the same
+ precedence entity derivation already applies (parent A6 step 3). Because
+ this runs inside `createMicroservice` on the FINAL merged tree, a loose
+ leaf at module root is impossible by construction: no authoring, no
+ derivation, no builtin contribution can produce one.
+
+ Scope discipline (the same algebra the entity derivation uses):
+ - self-rooted modules only: shared-system modules are wrapped in their
+   owner folder by the launcher projection — that folder IS the container;
+ - authored groups and their nested children are never touched;
+ - an existing catch-all group absorbs, never duplicates;
+ - leaf order is preserved; `default`/`sidebar`/cosmetics ride along.
+
+ Pure: the input tree is never mutated.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| module_code | `string` | Module code ("crm") — seeds the i18n label keys for a materialized group. |
+| default_operational_group | `string` | The module's declared default operational group, when any — absorbs
+ loose leaves in precedence over the reserved `operational_area`. |
+| self_rooted | `boolean` | Self-rooted modules fuse at level 2 of their own root — loose leaves
+ there violate the folders-only doctrine. Shared-system modules render
+ inside the owner folder, which already is the operational container. |
+
 ### `PresenceDelta`
 
 Delta published on the NATS `presence.{entityType}.{entityUuid}` subject.
@@ -3219,13 +3412,17 @@ index.ts; single-entry chunks leave both on). Default:
 | extra_routes | `ScannedRoute[]` | BE fallback — extra-scanned routes (empty for us services). |
 | perm_values | `Record<string, string>` | Permission enum values for the `<entity>.<op>` guess path. |
 | translations | `Record<string, string>` | Merged translation dict — own schema first (the T() source). |
+| nav_leaves | `{ href: string; label_key: string }[]` | The module's flattened nav leaves — powers the SAME title fallback
+the host PageHeader renders: a route without `label_key` derives its
+title from the leaf whose href matches the route, so the user guide
+can never drift from what the user sees in the app (L1.NAMING). |
 | census_options | `{ emits: CensusOption[]; callables: CensusOption[] }` | Census option vocabularies for `options_source` fields. |
 | foreign_entities | `string[]` | Entity names declared by OTHER services' nav/census — the ownership
 boundary. A route declaring a foreign entity is skipped (its doc is
 the owning service's job); an entity merely lacking local meta/caps
 is still local (e.g. BE's own service_registry surface). |
 | idp_name | `string` | Identity-provider display name (config-derived). |
-| access_namespace | `string` | Access namespace of the module — nav.access (e.g. `access.system.job`). |
+| access_namespace | `string` | Access namespace of the module — nav.access (e.g. `access.system.chancellor`). |
 | out_dir | `string` | Output directory — pipeline-owned by THIS generator alone; any `.mdx`
 not re-emitted this run is a stale ghost and is deleted. Other
 generators MUST emit into their own dir (never share `out_dir`). |
@@ -3256,6 +3453,14 @@ forwards the full AuthUser in headers.
 | idp_org | `string \| null` |  |
 | idp_username | `string \| null` |  |
 
+### `RetractRearmResult`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| key | `string` |  |
+| action | `"retracted" \| "already_retracted" \| "rearmed" \| "already_armed" \| "not_found"` |  |
+| uuid | `string` |  |
+
 ### `Rfc7807Body`
 
 | Field | Type | Description |
@@ -3285,6 +3490,18 @@ forwards them in headers.
 
 ### `RoleMappingPort`
 
+### `RotationSweepWiringPorts`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| schema | `string` | Owned schema — sovereignty boundary, the only schema ever swept. |
+| meshStore | `RedisMeshRootStore` | The service's live mesh view — shared with the custody provider. |
+| execute | `QueryExecutor` | The service's own query executor — dal-pool wired. |
+| syncMesh | `() => Promise<void>` | Mesh re-sync — the service's existing boot-sync closure (redis pull +
+ window replace). Invoked before every sweep: rewrapping requires the
+ new generation in RAM. |
+| log | `(message: string, meta: Record<string, unknown>) => void` |  |
+
 ### `RouterScanResult`
 
 | Field | Type | Description |
@@ -3312,10 +3529,13 @@ UI configuration for a non-standard row CTA (route-backed bare op).
  sparkline `row_key` (e.g. `schedule_subject`). When absent and the
  endpoint path carries `:param` placeholders, params substitute from
  the row fields of the same name (`:uuid` ← `meta.uid`). |
-| visible_on | `{ field: string; values: string \| number \| boolean[] }` | Show the CTA only when the row's `status` (or `visible_on.field`)
+| visible_on | `{ field: string; values: string \| number \| boolean \| null[] }` | Show the CTA only when the row's `status` (or `visible_on.field`)
  equals one of these values — e.g. show `resume` only on `paused`
  rows. Absent = always visible. Scalar comparison — boolean/number
- fields are allowed (e.g. `enabled ∈ [false]` for an Enable CTA). |
+ fields are allowed (e.g. `enabled ∈ [false]` for an Enable CTA).
+ `null` in values matches the row field being null/undefined — e.g.
+ `anonymized_at ∈ [null]` shows the CTA only while the row was never
+ anonymized (write-once stamp ⇒ the gate closes forever after). |
 
 ### `RpcRoute`
 
@@ -3579,6 +3799,11 @@ One insertable entry of the pattern grammar — the SINGLE catalog the
 |-------|------|-------------|
 | code | `string` |  |
 | base_url | `string` |  |
+| instance_id | `string` | Physical replica identity (arch-dynamic-port-fabric S1) — container
+hostname inside docker, host+boot-suffix on bare metal. Persisted in
+service_registry.instance_id; tests/consumers use it to force
+deliverability (pin subjects, proxy pin header). Optional in the type
+only for mixed-version tolerance — current SDK always sends it. |
 | service_version | `string` |  |
 | name | `string` |  |
 | description | `string` |  |
@@ -3600,6 +3825,11 @@ it forms the canonical identity `{pkg_name}/{version}`
 |-------|------|-------------|
 | code | `string` |  |
 | base_url | `string` |  |
+| instance_id | `string` | Physical replica identity (arch-dynamic-port-fabric S1) — container
+hostname inside docker, host+boot-suffix on bare metal. Persisted in
+service_registry.instance_id; tests/consumers use it to force
+deliverability (pin subjects, proxy pin header). Optional in the type
+only for mixed-version tolerance — current SDK always sends it. |
 | service_version | `string` |  |
 | name | `string` |  |
 | description | `string` |  |
@@ -3773,6 +4003,11 @@ inside services. May be empty for `"system"` callers. |
 | idpUsername | `string \| null` | IDP username (from `name`, `username`, or `preferred_username` claim). `null` for `"system"`. |
 | isVerified | `boolean` | Email verification status from IDP. `null` for `"system"`. |
 | emailVerified | `boolean` | Email verification status (email-specific). `null` for `"system"`. |
+| permissions | `ReadonlySet<string>` | Flat permission set resolved for this actor (role_mappings expansion,
+wildcard literals included — matching is the consumer's business, same
+contract as `AuthUser.permissions`). Absent for `"system"` sessions and
+legacy non-HTTP paths: ownership enforcement treats absence as
+unprivileged (fail-closed) — never as an escalation grant. |
 | issuer | `string` | IDP issuer URL (from `iss` claim). `null` for `"system"`. |
 | clientSessionId | `string` | FE tab-session id — populated from the `X-Client-Session` request header
 by the auth middleware. Used by the collaboration layer to stamp
@@ -3906,6 +4141,28 @@ the historical `pages.json` carried, extended with remote-source facts.
 | remoteMount | `boolean` | RemotePageMount present on the page. |
 | sheetProps | `string[]` | Remote-source facts — `ctx.sheet.props.*` keys consumed by a sheet. |
 | sheetOpenings | `string[]` | Remote-source facts — `openSheet('<key>')` targets called by the source. |
+
+### `SweepOutcome`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| swept | `number` | Rows rewrapped in THIS run. |
+| already_current | `number` | Rows already at the current generation — skipped free. |
+| unopenable | `number` | Rows whose generation is absent from the window — impossible in the
+ ratified flow, loud evidence of window incoherence if nonzero. |
+| remaining_stale | `number` | Live rows still below the current generation after this run — nonzero
+ means the schema is NOT complete (down-time partial sweep is legal). |
+
+### `SweepPorts`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| execute | `QueryExecutor` | The service's own query executor — wired at the dal seam, never owned here. |
+| schema | `string` | The owned schema — sweep sovereignty boundary. |
+| mesh | `MeshRootStore` | The live mesh view — MUST already carry the rotation window (boot-sync
+ or hint-pull first): rewrap needs BOTH generations present. |
+| batchSize | `number` | Batch size of one scan page — bounds memory on large tables; the outer
+ loop paginates by primary key so rows updated mid-scan never re-enter. |
 
 ### `SystemJobDecl`
 
@@ -4108,6 +4365,21 @@ Empty string or undefined = no flags. Flags are NOT parsed from the pattern stri
 | protocols | `string[]` | Allowed URL protocols, e.g. ["http", "https", "redis", "rediss", "tcp"]. |
 | error_label_key | `string` |  |
 
+### `VaultBootDeps`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| pool | `SqlPoolPort` |  |
+| ownSchema | `string` | The service's own schema (schemas[0]) — where its config_entries live. |
+| serviceName | `string` | Service name — migration authorship + log attribution. |
+| secrets | `typeOperator` | Declared secrets — migration + enforcement source of truth. |
+| nats | `VaultBootNatsPort` |  |
+
+### `VaultBootNatsPort`
+
+Minimal NATS port — the subscription primitive the factory connection
+ already exposes, structurally typed to keep this module decoupled.
+
 ### `VaultEntryPolicy`
 
 | Field | Type | Description |
@@ -4117,6 +4389,15 @@ Empty string or undefined = no flags. Flags are NOT parsed from the pattern stri
  older than this (checked at boot and on the interval). |
 | retentionMs | `number` | Retention window — generations older than this are physically deleted
  inside every rotation transaction. |
+
+### `VaultEntryRow`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| scope | `string` |  |
+| key | `string` |  |
+| revision | `number` |  |
+| ciphertext | `string` |  |
 
 ### `VaultGenerations`
 
@@ -4128,12 +4409,38 @@ is `new MessageKeyProvider(() => reader.readGenerations(ref))`.
 | generation | `number` |  |
 | generations | `Record<string, string>` |  |
 
+### `VaultSecretDeclaration`
+
+Declaration of one secret the service consumes — drives just-in-time
+ migration from config_entries and boot-time enforcement. snake_case per
+ data-model conventions (shared wire-visible type).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| key | `string` | Vault key — the same name it had in config_entries, never renamed. |
+| scope | `string` | Scope — default "global" (fleet-wide secrets). |
+| required | `boolean` | Default true — missing after migration+load = fatal boot error. |
+| migrate_from_config | `boolean` | Default true — migrate plaintext found in the service's own
+ config_entries into the vault, then hard-delete the config rows. |
+| generate_bytes | `number` | Platform-generated class: byte length to generate when the key is
+ absent everywhere (mfa_challenge_signing_secret precedent). Undefined
+ = operator-provided class, never generated. |
+
 ### `VaultSecretRef`
 
 | Field | Type | Description |
 |-------|------|-------------|
 | scope | `string` | "global" for fleet-wide secrets, or a service/module scope. |
 | name | `string` |  |
+
+### `VaultSecretsDeps`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| execute | `VaultSqlExecutor` |  |
+| resolveDek | `VaultDekResolver` |  |
+| schema | `string` | Schema owning the vault tables — `avalon` per the binding placement;
+ injectable for tests. |
 
 ### `VaultTransitConfig`
 
@@ -4903,11 +5210,11 @@ conventions — the AI route census (derived from the consolidated
 
 Page archetype vocabulary — what the route renders, regardless of delivery.
 
-**Type:** `"list" \| "detail" \| "create" \| "page" \| "dict"`
+**Type:** `"list" \| "detail" \| "create" \| "page" \| "dict" \| "explorer"`
 
 ### `PageRouteProps`
 
-`page_props` — free-form per-route metadata with a typed `form` axis.
+`page_props` — free-form per-route metadata with typed axes.
 
 ### `PayloadInjector`
 
@@ -5248,6 +5555,22 @@ Tooltip visual severity — drives icon and title color in priority
 
 **Type:** `{ allowed: true } \| { allowed: false; retry_after_sec: number }`
 
+### `VaultDekResolver`
+
+Minimal DEK resolution port — production wires MeshDekCustody.resolveDek
+ (get-or-create, race-safe); tests inject deterministic doubles. The DEK
+ is the plaintext key material of exactly one secret, resolved inside
+ the process and never persisted.
+
+**Type:** `(input: { schema: string; subject: string; execute: VaultSqlExecutor }) => Promise<Uint8Array>`
+
+### `VaultSqlExecutor`
+
+Minimal SQL executor port — satisfied by a pg pool adapter at the boot
+ seam (the same shape the mesh custody consumes), never a hard pg dep.
+
+**Type:** `(sql: string, params: unknown[]) => Promise<{ rows: unknown[] }>`
+
 ### `VendorManifest`
 
 Host `vendor-manifest.json` — specifier → published vendor asset.
@@ -5534,6 +5857,24 @@ A new dishonesty case is added HERE — never re-invented per surface.
 
 **Type:** `RegExp`
 
+### `INSTANCE_PIN_HEADER`
+
+The ONE canonical pin header name, shared by every plane: the HTTP
+proxy reads it off the request (`x-pb-instance-pin`), job trigger lanes
+carry it on the triggering event. Transport-level routing metadata —
+never sensitive identity, so it travels as a cleartext transport header
+by the codec's own classification (like user-agent). The value grammar
+is the instance-identity grammar itself: lowercase alphanumeric + dash.
+
+**Type:** `"x-pb-instance-pin"`
+
+### `INSTANCE_PIN_RE`
+
+Instance-pin values live in the same token grammar getInstanceId()
+ produces — anything else can never match a live replica.
+
+**Type:** `RegExp`
+
 ### `isClockTime`
 
 `HH:MM`/`HH:MM:SS` 24h clock.
@@ -5594,7 +5935,7 @@ Parseable ISO/RFC3339 datetime.
 
 ### `JOB_RUN_ID_HEADER`
 
-Correlation header — the `job.job_runs` row this work belongs to.
+Correlation header — the `chancellor.job_runs` row this work belongs to.
 
 **Type:** `"x-job-run-id"`
 
@@ -5650,9 +5991,19 @@ treated from the merged record the caller passes.
 
 ### `JOB_TRIGGERS_MATERIALIZE_SUBJECT`
 
-Control-plane route for system-trigger materialization (primebrick-job).
+Control-plane route for system-trigger materialization (primebrick-chancellor).
 
 **Type:** `"jobs.ctl.triggers.materialize"`
+
+### `JOB_TRIGGERS_REARM_SUBJECT`
+
+**Type:** `"jobs.ctl.triggers.rearm"`
+
+### `JOB_TRIGGERS_RETRACT_SUBJECT`
+
+Control-plane routes for the dynamic cascade verbs (primebrick-chancellor).
+
+**Type:** `"jobs.ctl.triggers.retract"`
 
 ### `KMS_MESH_RENDEZVOUS_KEY`
 
@@ -5891,13 +6242,14 @@ Three pseudo-permissions exist as sentinels handled directly by the middleware
                                       pass. Use for high-risk non-CRUD
                                       operations (e.g. admin change-password).
 
-**Type:** `{ PUBLIC: "_public"; AUTHENTICATED_USER: "_authenticated_user"; AUTHENTICATED_ADMIN: "_authenticated_admin"; MODULES_READ_ALL: "modules.read.all"; MODULES_READ_SINGLE: "modules.read.single"; MODULES_UPDATE_SINGLE: "modules.update.single"; MODULES_DELETE_SINGLE: "modules.delete.single"; MODULES_CONFIG_READ_SINGLE: "modules.config.read.single"; MODULES_CONFIG_UPDATE_SINGLE: "modules.config.update.single"; AUTH_EVENT_READ_ALL: "auth_event.read.all"; AUTH_EVENT_READ_SINGLE: "auth_event.read.single"; AUTH_EVENT_READ_AUDIT: "auth_event.read.audit"; AUTH_EVENT_EXPORT: "auth_event.export"; AUTH_EVENT_CREATE_SINGLE: "auth_event.create.single"; AUTH_EVENT_CREATE_BULK: "auth_event.create.bulk"; AUTH_EVENT_UPDATE_SINGLE: "auth_event.update.single"; AUTH_EVENT_UPDATE_BULK: "auth_event.update.bulk"; AUTH_EVENT_DELETE_SINGLE: "auth_event.delete.single"; AUTH_EVENT_DELETE_BULK: "auth_event.delete.bulk"; AUTH_EVENT_RESTORE_SINGLE: "auth_event.restore.single"; AUTH_EVENT_RESTORE_BULK: "auth_event.restore.bulk"; AUTH_EVENT_DUPLICATE_SINGLE: "auth_event.duplicate.single"; AUTH_EVENT_DUPLICATE_BULK: "auth_event.duplicate.bulk"; CLIENT_REGISTRY_READ_ALL: "client_registry.read.all"; CLIENT_REGISTRY_READ_SINGLE: "client_registry.read.single"; CLIENT_REGISTRY_READ_AUDIT: "client_registry.read.audit"; CLIENT_REGISTRY_EXPORT: "client_registry.export"; CLIENT_REGISTRY_CREATE_SINGLE: "client_registry.create.single"; CLIENT_REGISTRY_CREATE_BULK: "client_registry.create.bulk"; CLIENT_REGISTRY_UPDATE_SINGLE: "client_registry.update.single"; CLIENT_REGISTRY_UPDATE_BULK: "client_registry.update.bulk"; CLIENT_REGISTRY_DELETE_SINGLE: "client_registry.delete.single"; CLIENT_REGISTRY_DELETE_BULK: "client_registry.delete.bulk"; CLIENT_REGISTRY_RESTORE_SINGLE: "client_registry.restore.single"; CLIENT_REGISTRY_RESTORE_BULK: "client_registry.restore.bulk"; CLIENT_REGISTRY_DUPLICATE_SINGLE: "client_registry.duplicate.single"; CLIENT_REGISTRY_DUPLICATE_BULK: "client_registry.duplicate.bulk"; CUSTOMER_READ_ALL: "customer.read.all"; CUSTOMER_READ_SINGLE: "customer.read.single"; CUSTOMER_READ_AUDIT: "customer.read.audit"; CUSTOMER_EXPORT: "customer.export"; CUSTOMER_CREATE_SINGLE: "customer.create.single"; CUSTOMER_CREATE_BULK: "customer.create.bulk"; CUSTOMER_UPDATE_SINGLE: "customer.update.single"; CUSTOMER_UPDATE_BULK: "customer.update.bulk"; CUSTOMER_DELETE_SINGLE: "customer.delete.single"; CUSTOMER_DELETE_BULK: "customer.delete.bulk"; CUSTOMER_RESTORE_SINGLE: "customer.restore.single"; CUSTOMER_RESTORE_BULK: "customer.restore.bulk"; CUSTOMER_DUPLICATE_SINGLE: "customer.duplicate.single"; CUSTOMER_DUPLICATE_BULK: "customer.duplicate.bulk"; CRM_CUSTOMER_TYPE_READ_ALL: "crm.customer_type.read.all"; CRM_CUSTOMER_TYPE_READ_SINGLE: "crm.customer_type.read.single"; CRM_CUSTOMER_TYPE_READ_AUDIT: "crm.customer_type.read.audit"; CRM_CUSTOMER_TYPE_EXPORT: "crm.customer_type.export"; CRM_CUSTOMER_TYPE_CREATE_SINGLE: "crm.customer_type.create.single"; CRM_CUSTOMER_TYPE_CREATE_BULK: "crm.customer_type.create.bulk"; CRM_CUSTOMER_TYPE_UPDATE_SINGLE: "crm.customer_type.update.single"; CRM_CUSTOMER_TYPE_UPDATE_BULK: "crm.customer_type.update.bulk"; CRM_CUSTOMER_TYPE_DELETE_SINGLE: "crm.customer_type.delete.single"; CRM_CUSTOMER_TYPE_DELETE_BULK: "crm.customer_type.delete.bulk"; CRM_CUSTOMER_TYPE_RESTORE_SINGLE: "crm.customer_type.restore.single"; CRM_CUSTOMER_TYPE_RESTORE_BULK: "crm.customer_type.restore.bulk"; CRM_CUSTOMER_TYPE_DUPLICATE_SINGLE: "crm.customer_type.duplicate.single"; CRM_CUSTOMER_TYPE_DUPLICATE_BULK: "crm.customer_type.duplicate.bulk"; CRM_COMPANY_DIMENSION_READ_ALL: "crm.company_dimension.read.all"; CRM_COMPANY_DIMENSION_READ_SINGLE: "crm.company_dimension.read.single"; CRM_COMPANY_DIMENSION_READ_AUDIT: "crm.company_dimension.read.audit"; CRM_COMPANY_DIMENSION_EXPORT: "crm.company_dimension.export"; CRM_COMPANY_DIMENSION_CREATE_SINGLE: "crm.company_dimension.create.single"; CRM_COMPANY_DIMENSION_CREATE_BULK: "crm.company_dimension.create.bulk"; CRM_COMPANY_DIMENSION_UPDATE_SINGLE: "crm.company_dimension.update.single"; CRM_COMPANY_DIMENSION_UPDATE_BULK: "crm.company_dimension.update.bulk"; CRM_COMPANY_DIMENSION_DELETE_SINGLE: "crm.company_dimension.delete.single"; CRM_COMPANY_DIMENSION_DELETE_BULK: "crm.company_dimension.delete.bulk"; CRM_COMPANY_DIMENSION_RESTORE_SINGLE: "crm.company_dimension.restore.single"; CRM_COMPANY_DIMENSION_RESTORE_BULK: "crm.company_dimension.restore.bulk"; CRM_COMPANY_DIMENSION_DUPLICATE_SINGLE: "crm.company_dimension.duplicate.single"; CRM_COMPANY_DIMENSION_DUPLICATE_BULK: "crm.company_dimension.duplicate.bulk"; CRM_LEGAL_FORM_READ_ALL: "crm.legal_form.read.all"; CRM_LEGAL_FORM_READ_SINGLE: "crm.legal_form.read.single"; CRM_LEGAL_FORM_READ_AUDIT: "crm.legal_form.read.audit"; CRM_LEGAL_FORM_EXPORT: "crm.legal_form.export"; CRM_LEGAL_FORM_CREATE_SINGLE: "crm.legal_form.create.single"; CRM_LEGAL_FORM_CREATE_BULK: "crm.legal_form.create.bulk"; CRM_LEGAL_FORM_UPDATE_SINGLE: "crm.legal_form.update.single"; CRM_LEGAL_FORM_UPDATE_BULK: "crm.legal_form.update.bulk"; CRM_LEGAL_FORM_DELETE_SINGLE: "crm.legal_form.delete.single"; CRM_LEGAL_FORM_DELETE_BULK: "crm.legal_form.delete.bulk"; CRM_LEGAL_FORM_RESTORE_SINGLE: "crm.legal_form.restore.single"; CRM_LEGAL_FORM_RESTORE_BULK: "crm.legal_form.restore.bulk"; CRM_LEGAL_FORM_DUPLICATE_SINGLE: "crm.legal_form.duplicate.single"; CRM_LEGAL_FORM_DUPLICATE_BULK: "crm.legal_form.duplicate.bulk"; CRM_LOCAL_ADDRESS_TYPE_READ_ALL: "crm.local_address_type.read.all"; CRM_LOCAL_ADDRESS_TYPE_READ_SINGLE: "crm.local_address_type.read.single"; CRM_LOCAL_ADDRESS_TYPE_READ_AUDIT: "crm.local_address_type.read.audit"; CRM_LOCAL_ADDRESS_TYPE_EXPORT: "crm.local_address_type.export"; CRM_LOCAL_ADDRESS_TYPE_CREATE_SINGLE: "crm.local_address_type.create.single"; CRM_LOCAL_ADDRESS_TYPE_CREATE_BULK: "crm.local_address_type.create.bulk"; CRM_LOCAL_ADDRESS_TYPE_UPDATE_SINGLE: "crm.local_address_type.update.single"; CRM_LOCAL_ADDRESS_TYPE_UPDATE_BULK: "crm.local_address_type.update.bulk"; CRM_LOCAL_ADDRESS_TYPE_DELETE_SINGLE: "crm.local_address_type.delete.single"; CRM_LOCAL_ADDRESS_TYPE_DELETE_BULK: "crm.local_address_type.delete.bulk"; CRM_LOCAL_ADDRESS_TYPE_RESTORE_SINGLE: "crm.local_address_type.restore.single"; CRM_LOCAL_ADDRESS_TYPE_RESTORE_BULK: "crm.local_address_type.restore.bulk"; CRM_LOCAL_ADDRESS_TYPE_DUPLICATE_SINGLE: "crm.local_address_type.duplicate.single"; CRM_LOCAL_ADDRESS_TYPE_DUPLICATE_BULK: "crm.local_address_type.duplicate.bulk"; CRM_QUALIFICATION_READ_ALL: "crm.qualification.read.all"; CRM_QUALIFICATION_READ_SINGLE: "crm.qualification.read.single"; CRM_QUALIFICATION_READ_AUDIT: "crm.qualification.read.audit"; CRM_QUALIFICATION_EXPORT: "crm.qualification.export"; CRM_QUALIFICATION_CREATE_SINGLE: "crm.qualification.create.single"; CRM_QUALIFICATION_CREATE_BULK: "crm.qualification.create.bulk"; CRM_QUALIFICATION_UPDATE_SINGLE: "crm.qualification.update.single"; CRM_QUALIFICATION_UPDATE_BULK: "crm.qualification.update.bulk"; CRM_QUALIFICATION_DELETE_SINGLE: "crm.qualification.delete.single"; CRM_QUALIFICATION_DELETE_BULK: "crm.qualification.delete.bulk"; CRM_QUALIFICATION_RESTORE_SINGLE: "crm.qualification.restore.single"; CRM_QUALIFICATION_RESTORE_BULK: "crm.qualification.restore.bulk"; CRM_QUALIFICATION_DUPLICATE_SINGLE: "crm.qualification.duplicate.single"; CRM_QUALIFICATION_DUPLICATE_BULK: "crm.qualification.duplicate.bulk"; CRM_MARKETING_QUALIFICATION_READ_ALL: "crm.marketing_qualification.read.all"; CRM_MARKETING_QUALIFICATION_READ_SINGLE: "crm.marketing_qualification.read.single"; CRM_MARKETING_QUALIFICATION_READ_AUDIT: "crm.marketing_qualification.read.audit"; CRM_MARKETING_QUALIFICATION_EXPORT: "crm.marketing_qualification.export"; CRM_MARKETING_QUALIFICATION_CREATE_SINGLE: "crm.marketing_qualification.create.single"; CRM_MARKETING_QUALIFICATION_CREATE_BULK: "crm.marketing_qualification.create.bulk"; CRM_MARKETING_QUALIFICATION_UPDATE_SINGLE: "crm.marketing_qualification.update.single"; CRM_MARKETING_QUALIFICATION_UPDATE_BULK: "crm.marketing_qualification.update.bulk"; CRM_MARKETING_QUALIFICATION_DELETE_SINGLE: "crm.marketing_qualification.delete.single"; CRM_MARKETING_QUALIFICATION_DELETE_BULK: "crm.marketing_qualification.delete.bulk"; CRM_MARKETING_QUALIFICATION_RESTORE_SINGLE: "crm.marketing_qualification.restore.single"; CRM_MARKETING_QUALIFICATION_RESTORE_BULK: "crm.marketing_qualification.restore.bulk"; CRM_MARKETING_QUALIFICATION_DUPLICATE_SINGLE: "crm.marketing_qualification.duplicate.single"; CRM_MARKETING_QUALIFICATION_DUPLICATE_BULK: "crm.marketing_qualification.duplicate.bulk"; CRM_CONTACT_TYPE_READ_ALL: "crm.contact_type.read.all"; CRM_CONTACT_TYPE_READ_SINGLE: "crm.contact_type.read.single"; CRM_CONTACT_TYPE_READ_AUDIT: "crm.contact_type.read.audit"; CRM_CONTACT_TYPE_EXPORT: "crm.contact_type.export"; CRM_CONTACT_TYPE_CREATE_SINGLE: "crm.contact_type.create.single"; CRM_CONTACT_TYPE_CREATE_BULK: "crm.contact_type.create.bulk"; CRM_CONTACT_TYPE_UPDATE_SINGLE: "crm.contact_type.update.single"; CRM_CONTACT_TYPE_UPDATE_BULK: "crm.contact_type.update.bulk"; CRM_CONTACT_TYPE_DELETE_SINGLE: "crm.contact_type.delete.single"; CRM_CONTACT_TYPE_DELETE_BULK: "crm.contact_type.delete.bulk"; CRM_CONTACT_TYPE_RESTORE_SINGLE: "crm.contact_type.restore.single"; CRM_CONTACT_TYPE_RESTORE_BULK: "crm.contact_type.restore.bulk"; CRM_CONTACT_TYPE_DUPLICATE_SINGLE: "crm.contact_type.duplicate.single"; CRM_CONTACT_TYPE_DUPLICATE_BULK: "crm.contact_type.duplicate.bulk"; CRM_ACCOUNT_KIND_READ_ALL: "crm.account_kind.read.all"; CRM_ACCOUNT_KIND_READ_SINGLE: "crm.account_kind.read.single"; CRM_ACCOUNT_KIND_READ_AUDIT: "crm.account_kind.read.audit"; CRM_ACCOUNT_KIND_EXPORT: "crm.account_kind.export"; CRM_ACCOUNT_KIND_CREATE_SINGLE: "crm.account_kind.create.single"; CRM_ACCOUNT_KIND_CREATE_BULK: "crm.account_kind.create.bulk"; CRM_ACCOUNT_KIND_UPDATE_SINGLE: "crm.account_kind.update.single"; CRM_ACCOUNT_KIND_UPDATE_BULK: "crm.account_kind.update.bulk"; CRM_ACCOUNT_KIND_DELETE_SINGLE: "crm.account_kind.delete.single"; CRM_ACCOUNT_KIND_DELETE_BULK: "crm.account_kind.delete.bulk"; CRM_ACCOUNT_KIND_RESTORE_SINGLE: "crm.account_kind.restore.single"; CRM_ACCOUNT_KIND_RESTORE_BULK: "crm.account_kind.restore.bulk"; CRM_ACCOUNT_KIND_DUPLICATE_SINGLE: "crm.account_kind.duplicate.single"; CRM_ACCOUNT_KIND_DUPLICATE_BULK: "crm.account_kind.duplicate.bulk"; CRM_CUSTOMER_LINK_TYPE_READ_ALL: "crm.customer_link_type.read.all"; CRM_CUSTOMER_LINK_TYPE_READ_SINGLE: "crm.customer_link_type.read.single"; CRM_CUSTOMER_LINK_TYPE_READ_AUDIT: "crm.customer_link_type.read.audit"; CRM_CUSTOMER_LINK_TYPE_EXPORT: "crm.customer_link_type.export"; CRM_CUSTOMER_LINK_TYPE_CREATE_SINGLE: "crm.customer_link_type.create.single"; CRM_CUSTOMER_LINK_TYPE_CREATE_BULK: "crm.customer_link_type.create.bulk"; CRM_CUSTOMER_LINK_TYPE_UPDATE_SINGLE: "crm.customer_link_type.update.single"; CRM_CUSTOMER_LINK_TYPE_UPDATE_BULK: "crm.customer_link_type.update.bulk"; CRM_CUSTOMER_LINK_TYPE_DELETE_SINGLE: "crm.customer_link_type.delete.single"; CRM_CUSTOMER_LINK_TYPE_DELETE_BULK: "crm.customer_link_type.delete.bulk"; CRM_CUSTOMER_LINK_TYPE_RESTORE_SINGLE: "crm.customer_link_type.restore.single"; CRM_CUSTOMER_LINK_TYPE_RESTORE_BULK: "crm.customer_link_type.restore.bulk"; CRM_CUSTOMER_LINK_TYPE_DUPLICATE_SINGLE: "crm.customer_link_type.duplicate.single"; CRM_CUSTOMER_LINK_TYPE_DUPLICATE_BULK: "crm.customer_link_type.duplicate.bulk"; CRM_CONSENT_TYPE_READ_ALL: "crm.consent_type.read.all"; CRM_CONSENT_TYPE_READ_SINGLE: "crm.consent_type.read.single"; CRM_CONSENT_TYPE_READ_AUDIT: "crm.consent_type.read.audit"; CRM_CONSENT_TYPE_EXPORT: "crm.consent_type.export"; CRM_CONSENT_TYPE_CREATE_SINGLE: "crm.consent_type.create.single"; CRM_CONSENT_TYPE_CREATE_BULK: "crm.consent_type.create.bulk"; CRM_CONSENT_TYPE_UPDATE_SINGLE: "crm.consent_type.update.single"; CRM_CONSENT_TYPE_UPDATE_BULK: "crm.consent_type.update.bulk"; CRM_CONSENT_TYPE_DELETE_SINGLE: "crm.consent_type.delete.single"; CRM_CONSENT_TYPE_DELETE_BULK: "crm.consent_type.delete.bulk"; CRM_CONSENT_TYPE_RESTORE_SINGLE: "crm.consent_type.restore.single"; CRM_CONSENT_TYPE_RESTORE_BULK: "crm.consent_type.restore.bulk"; CRM_CONSENT_TYPE_DUPLICATE_SINGLE: "crm.consent_type.duplicate.single"; CRM_CONSENT_TYPE_DUPLICATE_BULK: "crm.consent_type.duplicate.bulk"; CRM_LOCAL_ADDRESS_READ_ALL: "crm.local_address.read.all"; CRM_LOCAL_ADDRESS_READ_SINGLE: "crm.local_address.read.single"; CRM_LOCAL_ADDRESS_READ_AUDIT: "crm.local_address.read.audit"; CRM_LOCAL_ADDRESS_EXPORT: "crm.local_address.export"; CRM_LOCAL_ADDRESS_CREATE_SINGLE: "crm.local_address.create.single"; CRM_LOCAL_ADDRESS_CREATE_BULK: "crm.local_address.create.bulk"; CRM_LOCAL_ADDRESS_UPDATE_SINGLE: "crm.local_address.update.single"; CRM_LOCAL_ADDRESS_UPDATE_BULK: "crm.local_address.update.bulk"; CRM_LOCAL_ADDRESS_DELETE_SINGLE: "crm.local_address.delete.single"; CRM_LOCAL_ADDRESS_DELETE_BULK: "crm.local_address.delete.bulk"; CRM_LOCAL_ADDRESS_RESTORE_SINGLE: "crm.local_address.restore.single"; CRM_LOCAL_ADDRESS_RESTORE_BULK: "crm.local_address.restore.bulk"; CRM_LOCAL_ADDRESS_DUPLICATE_SINGLE: "crm.local_address.duplicate.single"; CRM_LOCAL_ADDRESS_DUPLICATE_BULK: "crm.local_address.duplicate.bulk"; CRM_CUSTOMER_ACCOUNT_READ_ALL: "crm.customer_account.read.all"; CRM_CUSTOMER_ACCOUNT_READ_SINGLE: "crm.customer_account.read.single"; CRM_CUSTOMER_ACCOUNT_READ_AUDIT: "crm.customer_account.read.audit"; CRM_CUSTOMER_ACCOUNT_EXPORT: "crm.customer_account.export"; CRM_CUSTOMER_ACCOUNT_CREATE_SINGLE: "crm.customer_account.create.single"; CRM_CUSTOMER_ACCOUNT_CREATE_BULK: "crm.customer_account.create.bulk"; CRM_CUSTOMER_ACCOUNT_UPDATE_SINGLE: "crm.customer_account.update.single"; CRM_CUSTOMER_ACCOUNT_UPDATE_BULK: "crm.customer_account.update.bulk"; CRM_CUSTOMER_ACCOUNT_DELETE_SINGLE: "crm.customer_account.delete.single"; CRM_CUSTOMER_ACCOUNT_DELETE_BULK: "crm.customer_account.delete.bulk"; CRM_CUSTOMER_ACCOUNT_RESTORE_SINGLE: "crm.customer_account.restore.single"; CRM_CUSTOMER_ACCOUNT_RESTORE_BULK: "crm.customer_account.restore.bulk"; CRM_CUSTOMER_ACCOUNT_DUPLICATE_SINGLE: "crm.customer_account.duplicate.single"; CRM_CUSTOMER_ACCOUNT_DUPLICATE_BULK: "crm.customer_account.duplicate.bulk"; CRM_CUSTOMER_CONTACT_READ_ALL: "crm.customer_contact.read.all"; CRM_CUSTOMER_CONTACT_READ_SINGLE: "crm.customer_contact.read.single"; CRM_CUSTOMER_CONTACT_READ_AUDIT: "crm.customer_contact.read.audit"; CRM_CUSTOMER_CONTACT_EXPORT: "crm.customer_contact.export"; CRM_CUSTOMER_CONTACT_CREATE_SINGLE: "crm.customer_contact.create.single"; CRM_CUSTOMER_CONTACT_CREATE_BULK: "crm.customer_contact.create.bulk"; CRM_CUSTOMER_CONTACT_UPDATE_SINGLE: "crm.customer_contact.update.single"; CRM_CUSTOMER_CONTACT_UPDATE_BULK: "crm.customer_contact.update.bulk"; CRM_CUSTOMER_CONTACT_DELETE_SINGLE: "crm.customer_contact.delete.single"; CRM_CUSTOMER_CONTACT_DELETE_BULK: "crm.customer_contact.delete.bulk"; CRM_CUSTOMER_CONTACT_RESTORE_SINGLE: "crm.customer_contact.restore.single"; CRM_CUSTOMER_CONTACT_RESTORE_BULK: "crm.customer_contact.restore.bulk"; CRM_CUSTOMER_CONTACT_DUPLICATE_SINGLE: "crm.customer_contact.duplicate.single"; CRM_CUSTOMER_CONTACT_DUPLICATE_BULK: "crm.customer_contact.duplicate.bulk"; CRM_CUSTOMER_CONSENT_READ_ALL: "crm.customer_consent.read.all"; CRM_CUSTOMER_CONSENT_READ_SINGLE: "crm.customer_consent.read.single"; CRM_CUSTOMER_CONSENT_READ_AUDIT: "crm.customer_consent.read.audit"; CRM_CUSTOMER_CONSENT_EXPORT: "crm.customer_consent.export"; CRM_CUSTOMER_CONSENT_CREATE_SINGLE: "crm.customer_consent.create.single"; CRM_CUSTOMER_CONSENT_CREATE_BULK: "crm.customer_consent.create.bulk"; CRM_CUSTOMER_CONSENT_UPDATE_SINGLE: "crm.customer_consent.update.single"; CRM_CUSTOMER_CONSENT_UPDATE_BULK: "crm.customer_consent.update.bulk"; CRM_CUSTOMER_CONSENT_DELETE_SINGLE: "crm.customer_consent.delete.single"; CRM_CUSTOMER_CONSENT_DELETE_BULK: "crm.customer_consent.delete.bulk"; CRM_CUSTOMER_CONSENT_RESTORE_SINGLE: "crm.customer_consent.restore.single"; CRM_CUSTOMER_CONSENT_RESTORE_BULK: "crm.customer_consent.restore.bulk"; CRM_CUSTOMER_CONSENT_DUPLICATE_SINGLE: "crm.customer_consent.duplicate.single"; CRM_CUSTOMER_CONSENT_DUPLICATE_BULK: "crm.customer_consent.duplicate.bulk"; CRM_CUSTOMER_LINK_READ_ALL: "crm.customer_link.read.all"; CRM_CUSTOMER_LINK_READ_SINGLE: "crm.customer_link.read.single"; CRM_CUSTOMER_LINK_READ_AUDIT: "crm.customer_link.read.audit"; CRM_CUSTOMER_LINK_EXPORT: "crm.customer_link.export"; CRM_CUSTOMER_LINK_CREATE_SINGLE: "crm.customer_link.create.single"; CRM_CUSTOMER_LINK_CREATE_BULK: "crm.customer_link.create.bulk"; CRM_CUSTOMER_LINK_UPDATE_SINGLE: "crm.customer_link.update.single"; CRM_CUSTOMER_LINK_UPDATE_BULK: "crm.customer_link.update.bulk"; CRM_CUSTOMER_LINK_DELETE_SINGLE: "crm.customer_link.delete.single"; CRM_CUSTOMER_LINK_DELETE_BULK: "crm.customer_link.delete.bulk"; CRM_CUSTOMER_LINK_RESTORE_SINGLE: "crm.customer_link.restore.single"; CRM_CUSTOMER_LINK_RESTORE_BULK: "crm.customer_link.restore.bulk"; CRM_CUSTOMER_LINK_DUPLICATE_SINGLE: "crm.customer_link.duplicate.single"; CRM_CUSTOMER_LINK_DUPLICATE_BULK: "crm.customer_link.duplicate.bulk"; ORGANIZATION_READ_ALL: "organization.read.all"; ORGANIZATION_READ_SINGLE: "organization.read.single"; ORGANIZATION_READ_AUDIT: "organization.read.audit"; ORGANIZATION_EXPORT: "organization.export"; ORGANIZATION_CREATE_SINGLE: "organization.create.single"; ORGANIZATION_CREATE_BULK: "organization.create.bulk"; ORGANIZATION_UPDATE_SINGLE: "organization.update.single"; ORGANIZATION_UPDATE_BULK: "organization.update.bulk"; ORGANIZATION_DELETE_SINGLE: "organization.delete.single"; ORGANIZATION_DELETE_BULK: "organization.delete.bulk"; ORGANIZATION_RESTORE_SINGLE: "organization.restore.single"; ORGANIZATION_RESTORE_BULK: "organization.restore.bulk"; ORGANIZATION_DUPLICATE_SINGLE: "organization.duplicate.single"; ORGANIZATION_DUPLICATE_BULK: "organization.duplicate.bulk"; ROLE_MAPPING_READ_ALL: "role_mapping.read.all"; ROLE_MAPPING_READ_SINGLE: "role_mapping.read.single"; ROLE_MAPPING_READ_AUDIT: "role_mapping.read.audit"; ROLE_MAPPING_EXPORT: "role_mapping.export"; ROLE_MAPPING_CREATE_SINGLE: "role_mapping.create.single"; ROLE_MAPPING_CREATE_BULK: "role_mapping.create.bulk"; ROLE_MAPPING_UPDATE_SINGLE: "role_mapping.update.single"; ROLE_MAPPING_UPDATE_BULK: "role_mapping.update.bulk"; ROLE_MAPPING_DELETE_SINGLE: "role_mapping.delete.single"; ROLE_MAPPING_DELETE_BULK: "role_mapping.delete.bulk"; ROLE_MAPPING_RESTORE_SINGLE: "role_mapping.restore.single"; ROLE_MAPPING_RESTORE_BULK: "role_mapping.restore.bulk"; ROLE_MAPPING_DUPLICATE_SINGLE: "role_mapping.duplicate.single"; ROLE_MAPPING_DUPLICATE_BULK: "role_mapping.duplicate.bulk"; TRANSLATION_READ_ALL: "translation.read.all"; TRANSLATION_READ_SINGLE: "translation.read.single"; TRANSLATION_READ_AUDIT: "translation.read.audit"; TRANSLATION_EXPORT: "translation.export"; TRANSLATION_CREATE_SINGLE: "translation.create.single"; TRANSLATION_CREATE_BULK: "translation.create.bulk"; TRANSLATION_UPDATE_SINGLE: "translation.update.single"; TRANSLATION_UPDATE_BULK: "translation.update.bulk"; TRANSLATION_DELETE_SINGLE: "translation.delete.single"; TRANSLATION_DELETE_BULK: "translation.delete.bulk"; TRANSLATION_RESTORE_SINGLE: "translation.restore.single"; TRANSLATION_RESTORE_BULK: "translation.restore.bulk"; TRANSLATION_DUPLICATE_SINGLE: "translation.duplicate.single"; TRANSLATION_DUPLICATE_BULK: "translation.duplicate.bulk"; USER_PROFILE_READ_ALL: "user_profile.read.all"; USER_PROFILE_READ_SINGLE: "user_profile.read.single"; USER_PROFILE_READ_AUDIT: "user_profile.read.audit"; USER_PROFILE_EXPORT: "user_profile.export"; USER_PROFILE_CREATE_SINGLE: "user_profile.create.single"; USER_PROFILE_CREATE_BULK: "user_profile.create.bulk"; USER_PROFILE_UPDATE_SINGLE: "user_profile.update.single"; USER_PROFILE_UPDATE_BULK: "user_profile.update.bulk"; USER_PROFILE_DELETE_SINGLE: "user_profile.delete.single"; USER_PROFILE_DELETE_BULK: "user_profile.delete.bulk"; USER_PROFILE_RESTORE_SINGLE: "user_profile.restore.single"; USER_PROFILE_RESTORE_BULK: "user_profile.restore.bulk"; USER_PROFILE_DUPLICATE_SINGLE: "user_profile.duplicate.single"; USER_PROFILE_DUPLICATE_BULK: "user_profile.duplicate.bulk"; EMAILSENDER_PROVIDER_READ_ALL: "emailsender.provider.read.all"; EMAILSENDER_PROVIDER_READ_SINGLE: "emailsender.provider.read.single"; EMAILSENDER_PROVIDER_READ_AUDIT: "emailsender.provider.read.audit"; EMAILSENDER_PROVIDER_EXPORT: "emailsender.provider.export"; EMAILSENDER_PROVIDER_CREATE_SINGLE: "emailsender.provider.create.single"; EMAILSENDER_PROVIDER_CREATE_BULK: "emailsender.provider.create.bulk"; EMAILSENDER_PROVIDER_UPDATE_SINGLE: "emailsender.provider.update.single"; EMAILSENDER_PROVIDER_UPDATE_BULK: "emailsender.provider.update.bulk"; EMAILSENDER_PROVIDER_DELETE_SINGLE: "emailsender.provider.delete.single"; EMAILSENDER_PROVIDER_DELETE_BULK: "emailsender.provider.delete.bulk"; EMAILSENDER_PROVIDER_RESTORE_SINGLE: "emailsender.provider.restore.single"; EMAILSENDER_PROVIDER_RESTORE_BULK: "emailsender.provider.restore.bulk"; EMAILSENDER_PROVIDER_DUPLICATE_SINGLE: "emailsender.provider.duplicate.single"; EMAILSENDER_PROVIDER_DUPLICATE_BULK: "emailsender.provider.duplicate.bulk"; EMAILSENDER_EMAIL_TEMPLATE_READ_ALL: "emailsender.email_template.read.all"; EMAILSENDER_EMAIL_TEMPLATE_READ_SINGLE: "emailsender.email_template.read.single"; EMAILSENDER_EMAIL_TEMPLATE_READ_AUDIT: "emailsender.email_template.read.audit"; EMAILSENDER_EMAIL_TEMPLATE_EXPORT: "emailsender.email_template.export"; EMAILSENDER_EMAIL_TEMPLATE_CREATE_SINGLE: "emailsender.email_template.create.single"; EMAILSENDER_EMAIL_TEMPLATE_CREATE_BULK: "emailsender.email_template.create.bulk"; EMAILSENDER_EMAIL_TEMPLATE_UPDATE_SINGLE: "emailsender.email_template.update.single"; EMAILSENDER_EMAIL_TEMPLATE_UPDATE_BULK: "emailsender.email_template.update.bulk"; EMAILSENDER_EMAIL_TEMPLATE_DELETE_SINGLE: "emailsender.email_template.delete.single"; EMAILSENDER_EMAIL_TEMPLATE_DELETE_BULK: "emailsender.email_template.delete.bulk"; EMAILSENDER_EMAIL_TEMPLATE_RESTORE_SINGLE: "emailsender.email_template.restore.single"; EMAILSENDER_EMAIL_TEMPLATE_RESTORE_BULK: "emailsender.email_template.restore.bulk"; EMAILSENDER_EMAIL_TEMPLATE_DUPLICATE_SINGLE: "emailsender.email_template.duplicate.single"; EMAILSENDER_EMAIL_TEMPLATE_DUPLICATE_BULK: "emailsender.email_template.duplicate.bulk"; EMAILSENDER_SEND: "emailsender.send"; EMAILSENDER_LOG_CREATE_SINGLE: "emailsender.log.create.single"; STORAGE_UPLOAD: "storage.upload"; STORAGE_DOWNLOAD: "storage.download"; STORAGE_PUBLISH_ASSET: "storage.publish_asset"; STORAGE_WITHDRAW_ASSET: "storage.withdraw_asset"; STORAGE_SHARE: "storage.share"; STORAGE_RETRY_SCAN: "storage.retry_scan"; STORAGE_BYPASS_GOVERNANCE: "storage.bypass_governance"; STORAGE_PURGE_QUARANTINE: "storage.purge_quarantine"; STORAGE_NAMESPACE_READ_ALL: "storage.namespace.read.all"; STORAGE_NAMESPACE_READ_SINGLE: "storage.namespace.read.single"; STORAGE_NAMESPACE_READ_AUDIT: "storage.namespace.read.audit"; STORAGE_NAMESPACE_EXPORT: "storage.namespace.export"; STORAGE_NAMESPACE_CREATE_SINGLE: "storage.namespace.create.single"; STORAGE_NAMESPACE_CREATE_BULK: "storage.namespace.create.bulk"; STORAGE_NAMESPACE_UPDATE_SINGLE: "storage.namespace.update.single"; STORAGE_NAMESPACE_UPDATE_BULK: "storage.namespace.update.bulk"; STORAGE_NAMESPACE_DELETE_SINGLE: "storage.namespace.delete.single"; STORAGE_NAMESPACE_DELETE_BULK: "storage.namespace.delete.bulk"; STORAGE_NAMESPACE_RESTORE_SINGLE: "storage.namespace.restore.single"; STORAGE_NAMESPACE_RESTORE_BULK: "storage.namespace.restore.bulk"; STORAGE_NAMESPACE_DUPLICATE_SINGLE: "storage.namespace.duplicate.single"; STORAGE_NAMESPACE_DUPLICATE_BULK: "storage.namespace.duplicate.bulk"; STORAGE_OBJECT_READ_ALL: "storage.object.read.all"; STORAGE_OBJECT_READ_SINGLE: "storage.object.read.single"; STORAGE_OBJECT_READ_AUDIT: "storage.object.read.audit"; STORAGE_OBJECT_EXPORT: "storage.object.export"; STORAGE_OBJECT_CREATE_SINGLE: "storage.object.create.single"; STORAGE_OBJECT_CREATE_BULK: "storage.object.create.bulk"; STORAGE_OBJECT_UPDATE_SINGLE: "storage.object.update.single"; STORAGE_OBJECT_UPDATE_BULK: "storage.object.update.bulk"; STORAGE_OBJECT_DELETE_SINGLE: "storage.object.delete.single"; STORAGE_OBJECT_DELETE_BULK: "storage.object.delete.bulk"; STORAGE_OBJECT_RESTORE_SINGLE: "storage.object.restore.single"; STORAGE_OBJECT_RESTORE_BULK: "storage.object.restore.bulk"; STORAGE_OBJECT_DUPLICATE_SINGLE: "storage.object.duplicate.single"; STORAGE_OBJECT_DUPLICATE_BULK: "storage.object.duplicate.bulk"; STORAGE_OBJECT_VERSION_READ_ALL: "storage.object_version.read.all"; STORAGE_OBJECT_VERSION_READ_SINGLE: "storage.object_version.read.single"; STORAGE_OBJECT_VERSION_READ_AUDIT: "storage.object_version.read.audit"; STORAGE_OBJECT_VERSION_EXPORT: "storage.object_version.export"; STORAGE_OBJECT_VERSION_CREATE_SINGLE: "storage.object_version.create.single"; STORAGE_OBJECT_VERSION_CREATE_BULK: "storage.object_version.create.bulk"; STORAGE_OBJECT_VERSION_UPDATE_SINGLE: "storage.object_version.update.single"; STORAGE_OBJECT_VERSION_UPDATE_BULK: "storage.object_version.update.bulk"; STORAGE_OBJECT_VERSION_DELETE_SINGLE: "storage.object_version.delete.single"; STORAGE_OBJECT_VERSION_DELETE_BULK: "storage.object_version.delete.bulk"; STORAGE_OBJECT_VERSION_RESTORE_SINGLE: "storage.object_version.restore.single"; STORAGE_OBJECT_VERSION_RESTORE_BULK: "storage.object_version.restore.bulk"; STORAGE_OBJECT_VERSION_DUPLICATE_SINGLE: "storage.object_version.duplicate.single"; STORAGE_OBJECT_VERSION_DUPLICATE_BULK: "storage.object_version.duplicate.bulk"; STORAGE_OBJECT_GRANT_READ_ALL: "storage.object_grant.read.all"; STORAGE_OBJECT_GRANT_READ_SINGLE: "storage.object_grant.read.single"; STORAGE_OBJECT_GRANT_READ_AUDIT: "storage.object_grant.read.audit"; STORAGE_OBJECT_GRANT_EXPORT: "storage.object_grant.export"; STORAGE_OBJECT_GRANT_CREATE_SINGLE: "storage.object_grant.create.single"; STORAGE_OBJECT_GRANT_CREATE_BULK: "storage.object_grant.create.bulk"; STORAGE_OBJECT_GRANT_UPDATE_SINGLE: "storage.object_grant.update.single"; STORAGE_OBJECT_GRANT_UPDATE_BULK: "storage.object_grant.update.bulk"; STORAGE_OBJECT_GRANT_DELETE_SINGLE: "storage.object_grant.delete.single"; STORAGE_OBJECT_GRANT_DELETE_BULK: "storage.object_grant.delete.bulk"; STORAGE_OBJECT_GRANT_RESTORE_SINGLE: "storage.object_grant.restore.single"; STORAGE_OBJECT_GRANT_RESTORE_BULK: "storage.object_grant.restore.bulk"; STORAGE_OBJECT_GRANT_DUPLICATE_SINGLE: "storage.object_grant.duplicate.single"; STORAGE_OBJECT_GRANT_DUPLICATE_BULK: "storage.object_grant.duplicate.bulk"; STORAGE_ACCESS_TICKET_READ_ALL: "storage.access_ticket.read.all"; STORAGE_ACCESS_TICKET_READ_SINGLE: "storage.access_ticket.read.single"; STORAGE_ACCESS_TICKET_READ_AUDIT: "storage.access_ticket.read.audit"; STORAGE_ACCESS_TICKET_EXPORT: "storage.access_ticket.export"; STORAGE_ACCESS_TICKET_CREATE_SINGLE: "storage.access_ticket.create.single"; STORAGE_ACCESS_TICKET_CREATE_BULK: "storage.access_ticket.create.bulk"; STORAGE_ACCESS_TICKET_UPDATE_SINGLE: "storage.access_ticket.update.single"; STORAGE_ACCESS_TICKET_UPDATE_BULK: "storage.access_ticket.update.bulk"; STORAGE_ACCESS_TICKET_DELETE_SINGLE: "storage.access_ticket.delete.single"; STORAGE_ACCESS_TICKET_DELETE_BULK: "storage.access_ticket.delete.bulk"; STORAGE_ACCESS_TICKET_RESTORE_SINGLE: "storage.access_ticket.restore.single"; STORAGE_ACCESS_TICKET_RESTORE_BULK: "storage.access_ticket.restore.bulk"; STORAGE_ACCESS_TICKET_DUPLICATE_SINGLE: "storage.access_ticket.duplicate.single"; STORAGE_ACCESS_TICKET_DUPLICATE_BULK: "storage.access_ticket.duplicate.bulk"; STORAGE_SCAN_EVENT_READ_ALL: "storage.scan_event.read.all"; STORAGE_SCAN_EVENT_READ_SINGLE: "storage.scan_event.read.single"; STORAGE_SCAN_EVENT_READ_AUDIT: "storage.scan_event.read.audit"; STORAGE_SCAN_EVENT_EXPORT: "storage.scan_event.export"; STORAGE_SCAN_EVENT_CREATE_SINGLE: "storage.scan_event.create.single"; STORAGE_SCAN_EVENT_CREATE_BULK: "storage.scan_event.create.bulk"; STORAGE_SCAN_EVENT_UPDATE_SINGLE: "storage.scan_event.update.single"; STORAGE_SCAN_EVENT_UPDATE_BULK: "storage.scan_event.update.bulk"; STORAGE_SCAN_EVENT_DELETE_SINGLE: "storage.scan_event.delete.single"; STORAGE_SCAN_EVENT_DELETE_BULK: "storage.scan_event.delete.bulk"; STORAGE_SCAN_EVENT_RESTORE_SINGLE: "storage.scan_event.restore.single"; STORAGE_SCAN_EVENT_RESTORE_BULK: "storage.scan_event.restore.bulk"; STORAGE_SCAN_EVENT_DUPLICATE_SINGLE: "storage.scan_event.duplicate.single"; STORAGE_SCAN_EVENT_DUPLICATE_BULK: "storage.scan_event.duplicate.bulk"; STORAGE_QUARANTINE_CASE_READ_ALL: "storage.quarantine_case.read.all"; STORAGE_QUARANTINE_CASE_READ_SINGLE: "storage.quarantine_case.read.single"; STORAGE_QUARANTINE_CASE_READ_AUDIT: "storage.quarantine_case.read.audit"; STORAGE_QUARANTINE_CASE_EXPORT: "storage.quarantine_case.export"; STORAGE_QUARANTINE_CASE_CREATE_SINGLE: "storage.quarantine_case.create.single"; STORAGE_QUARANTINE_CASE_CREATE_BULK: "storage.quarantine_case.create.bulk"; STORAGE_QUARANTINE_CASE_UPDATE_SINGLE: "storage.quarantine_case.update.single"; STORAGE_QUARANTINE_CASE_UPDATE_BULK: "storage.quarantine_case.update.bulk"; STORAGE_QUARANTINE_CASE_DELETE_SINGLE: "storage.quarantine_case.delete.single"; STORAGE_QUARANTINE_CASE_DELETE_BULK: "storage.quarantine_case.delete.bulk"; STORAGE_QUARANTINE_CASE_RESTORE_SINGLE: "storage.quarantine_case.restore.single"; STORAGE_QUARANTINE_CASE_RESTORE_BULK: "storage.quarantine_case.restore.bulk"; STORAGE_QUARANTINE_CASE_DUPLICATE_SINGLE: "storage.quarantine_case.duplicate.single"; STORAGE_QUARANTINE_CASE_DUPLICATE_BULK: "storage.quarantine_case.duplicate.bulk"; STORAGE_PUBLIC_ASSET_READ_ALL: "storage.public_asset.read.all"; STORAGE_PUBLIC_ASSET_READ_SINGLE: "storage.public_asset.read.single"; STORAGE_PUBLIC_ASSET_READ_AUDIT: "storage.public_asset.read.audit"; STORAGE_PUBLIC_ASSET_EXPORT: "storage.public_asset.export"; STORAGE_PUBLIC_ASSET_CREATE_SINGLE: "storage.public_asset.create.single"; STORAGE_PUBLIC_ASSET_CREATE_BULK: "storage.public_asset.create.bulk"; STORAGE_PUBLIC_ASSET_UPDATE_SINGLE: "storage.public_asset.update.single"; STORAGE_PUBLIC_ASSET_UPDATE_BULK: "storage.public_asset.update.bulk"; STORAGE_PUBLIC_ASSET_DELETE_SINGLE: "storage.public_asset.delete.single"; STORAGE_PUBLIC_ASSET_DELETE_BULK: "storage.public_asset.delete.bulk"; STORAGE_PUBLIC_ASSET_RESTORE_SINGLE: "storage.public_asset.restore.single"; STORAGE_PUBLIC_ASSET_RESTORE_BULK: "storage.public_asset.restore.bulk"; STORAGE_PUBLIC_ASSET_DUPLICATE_SINGLE: "storage.public_asset.duplicate.single"; STORAGE_PUBLIC_ASSET_DUPLICATE_BULK: "storage.public_asset.duplicate.bulk"; STORAGE_NOTIFICATION_RULE_READ_ALL: "storage.notification_rule.read.all"; STORAGE_NOTIFICATION_RULE_READ_SINGLE: "storage.notification_rule.read.single"; STORAGE_NOTIFICATION_RULE_READ_AUDIT: "storage.notification_rule.read.audit"; STORAGE_NOTIFICATION_RULE_EXPORT: "storage.notification_rule.export"; STORAGE_NOTIFICATION_RULE_CREATE_SINGLE: "storage.notification_rule.create.single"; STORAGE_NOTIFICATION_RULE_CREATE_BULK: "storage.notification_rule.create.bulk"; STORAGE_NOTIFICATION_RULE_UPDATE_SINGLE: "storage.notification_rule.update.single"; STORAGE_NOTIFICATION_RULE_UPDATE_BULK: "storage.notification_rule.update.bulk"; STORAGE_NOTIFICATION_RULE_DELETE_SINGLE: "storage.notification_rule.delete.single"; STORAGE_NOTIFICATION_RULE_DELETE_BULK: "storage.notification_rule.delete.bulk"; STORAGE_NOTIFICATION_RULE_RESTORE_SINGLE: "storage.notification_rule.restore.single"; STORAGE_NOTIFICATION_RULE_RESTORE_BULK: "storage.notification_rule.restore.bulk"; STORAGE_NOTIFICATION_RULE_DUPLICATE_SINGLE: "storage.notification_rule.duplicate.single"; STORAGE_NOTIFICATION_RULE_DUPLICATE_BULK: "storage.notification_rule.duplicate.bulk"; STORAGE_S3_CREDENTIAL_READ_ALL: "storage.s3_credential.read.all"; STORAGE_S3_CREDENTIAL_READ_SINGLE: "storage.s3_credential.read.single"; STORAGE_S3_CREDENTIAL_READ_AUDIT: "storage.s3_credential.read.audit"; STORAGE_S3_CREDENTIAL_EXPORT: "storage.s3_credential.export"; STORAGE_S3_CREDENTIAL_CREATE_SINGLE: "storage.s3_credential.create.single"; STORAGE_S3_CREDENTIAL_CREATE_BULK: "storage.s3_credential.create.bulk"; STORAGE_S3_CREDENTIAL_UPDATE_SINGLE: "storage.s3_credential.update.single"; STORAGE_S3_CREDENTIAL_UPDATE_BULK: "storage.s3_credential.update.bulk"; STORAGE_S3_CREDENTIAL_DELETE_SINGLE: "storage.s3_credential.delete.single"; STORAGE_S3_CREDENTIAL_DELETE_BULK: "storage.s3_credential.delete.bulk"; STORAGE_S3_CREDENTIAL_RESTORE_SINGLE: "storage.s3_credential.restore.single"; STORAGE_S3_CREDENTIAL_RESTORE_BULK: "storage.s3_credential.restore.bulk"; STORAGE_S3_CREDENTIAL_DUPLICATE_SINGLE: "storage.s3_credential.duplicate.single"; STORAGE_S3_CREDENTIAL_DUPLICATE_BULK: "storage.s3_credential.duplicate.bulk"; STORAGE_MULTIPART_UPLOAD_READ_ALL: "storage.multipart_upload.read.all"; STORAGE_MULTIPART_UPLOAD_READ_SINGLE: "storage.multipart_upload.read.single"; STORAGE_MULTIPART_UPLOAD_READ_AUDIT: "storage.multipart_upload.read.audit"; STORAGE_MULTIPART_UPLOAD_EXPORT: "storage.multipart_upload.export"; STORAGE_MULTIPART_UPLOAD_CREATE_SINGLE: "storage.multipart_upload.create.single"; STORAGE_MULTIPART_UPLOAD_CREATE_BULK: "storage.multipart_upload.create.bulk"; STORAGE_MULTIPART_UPLOAD_UPDATE_SINGLE: "storage.multipart_upload.update.single"; STORAGE_MULTIPART_UPLOAD_UPDATE_BULK: "storage.multipart_upload.update.bulk"; STORAGE_MULTIPART_UPLOAD_DELETE_SINGLE: "storage.multipart_upload.delete.single"; STORAGE_MULTIPART_UPLOAD_DELETE_BULK: "storage.multipart_upload.delete.bulk"; STORAGE_MULTIPART_UPLOAD_RESTORE_SINGLE: "storage.multipart_upload.restore.single"; STORAGE_MULTIPART_UPLOAD_RESTORE_BULK: "storage.multipart_upload.restore.bulk"; STORAGE_MULTIPART_UPLOAD_DUPLICATE_SINGLE: "storage.multipart_upload.duplicate.single"; STORAGE_MULTIPART_UPLOAD_DUPLICATE_BULK: "storage.multipart_upload.duplicate.bulk" }`
+**Type:** `{ PUBLIC: "_public"; AUTHENTICATED_USER: "_authenticated_user"; AUTHENTICATED_ADMIN: "_authenticated_admin"; SYSTEM_PROCESS: "_system_process"; MODULES_READ_ALL: "modules.read.all"; MODULES_READ_SINGLE: "modules.read.single"; MODULES_UPDATE_SINGLE: "modules.update.single"; MODULES_DELETE_SINGLE: "modules.delete.single"; MODULES_CONFIG_READ_SINGLE: "modules.config.read.single"; MODULES_CONFIG_UPDATE_SINGLE: "modules.config.update.single"; AUTH_EVENT_READ_ALL: "auth_event.read.all"; AUTH_EVENT_READ_SINGLE: "auth_event.read.single"; AUTH_EVENT_READ_AUDIT: "auth_event.read.audit"; AUTH_EVENT_EXPORT: "auth_event.export"; AUTH_EVENT_CREATE_SINGLE: "auth_event.create.single"; AUTH_EVENT_CREATE_BULK: "auth_event.create.bulk"; AUTH_EVENT_UPDATE_SINGLE: "auth_event.update.single"; AUTH_EVENT_UPDATE_BULK: "auth_event.update.bulk"; AUTH_EVENT_DELETE_SINGLE: "auth_event.delete.single"; AUTH_EVENT_DELETE_BULK: "auth_event.delete.bulk"; AUTH_EVENT_RESTORE_SINGLE: "auth_event.restore.single"; AUTH_EVENT_RESTORE_BULK: "auth_event.restore.bulk"; AUTH_EVENT_DUPLICATE_SINGLE: "auth_event.duplicate.single"; AUTH_EVENT_DUPLICATE_BULK: "auth_event.duplicate.bulk"; CLIENT_REGISTRY_READ_ALL: "client_registry.read.all"; CLIENT_REGISTRY_READ_SINGLE: "client_registry.read.single"; CLIENT_REGISTRY_READ_AUDIT: "client_registry.read.audit"; CLIENT_REGISTRY_EXPORT: "client_registry.export"; CLIENT_REGISTRY_CREATE_SINGLE: "client_registry.create.single"; CLIENT_REGISTRY_CREATE_BULK: "client_registry.create.bulk"; CLIENT_REGISTRY_UPDATE_SINGLE: "client_registry.update.single"; CLIENT_REGISTRY_UPDATE_BULK: "client_registry.update.bulk"; CLIENT_REGISTRY_DELETE_SINGLE: "client_registry.delete.single"; CLIENT_REGISTRY_DELETE_BULK: "client_registry.delete.bulk"; CLIENT_REGISTRY_RESTORE_SINGLE: "client_registry.restore.single"; CLIENT_REGISTRY_RESTORE_BULK: "client_registry.restore.bulk"; CLIENT_REGISTRY_DUPLICATE_SINGLE: "client_registry.duplicate.single"; CLIENT_REGISTRY_DUPLICATE_BULK: "client_registry.duplicate.bulk"; CUSTOMER_READ_ALL: "customer.read.all"; CUSTOMER_READ_SINGLE: "customer.read.single"; CUSTOMER_READ_AUDIT: "customer.read.audit"; CUSTOMER_EXPORT: "customer.export"; CUSTOMER_CREATE_SINGLE: "customer.create.single"; CUSTOMER_CREATE_BULK: "customer.create.bulk"; CUSTOMER_UPDATE_SINGLE: "customer.update.single"; CUSTOMER_UPDATE_BULK: "customer.update.bulk"; CUSTOMER_DELETE_SINGLE: "customer.delete.single"; CUSTOMER_DELETE_BULK: "customer.delete.bulk"; CUSTOMER_RESTORE_SINGLE: "customer.restore.single"; CUSTOMER_RESTORE_BULK: "customer.restore.bulk"; CUSTOMER_DUPLICATE_SINGLE: "customer.duplicate.single"; CUSTOMER_DUPLICATE_BULK: "customer.duplicate.bulk"; CUSTOMER_ANONYMIZE_SINGLE: "customer.anonymize.single"; CUSTOMER_PURGE_SINGLE: "customer.purge.single"; CRM_CUSTOMER_TYPE_READ_ALL: "crm.customer_type.read.all"; CRM_CUSTOMER_TYPE_READ_SINGLE: "crm.customer_type.read.single"; CRM_CUSTOMER_TYPE_READ_AUDIT: "crm.customer_type.read.audit"; CRM_CUSTOMER_TYPE_EXPORT: "crm.customer_type.export"; CRM_CUSTOMER_TYPE_CREATE_SINGLE: "crm.customer_type.create.single"; CRM_CUSTOMER_TYPE_CREATE_BULK: "crm.customer_type.create.bulk"; CRM_CUSTOMER_TYPE_UPDATE_SINGLE: "crm.customer_type.update.single"; CRM_CUSTOMER_TYPE_UPDATE_BULK: "crm.customer_type.update.bulk"; CRM_CUSTOMER_TYPE_DELETE_SINGLE: "crm.customer_type.delete.single"; CRM_CUSTOMER_TYPE_DELETE_BULK: "crm.customer_type.delete.bulk"; CRM_CUSTOMER_TYPE_RESTORE_SINGLE: "crm.customer_type.restore.single"; CRM_CUSTOMER_TYPE_RESTORE_BULK: "crm.customer_type.restore.bulk"; CRM_CUSTOMER_TYPE_DUPLICATE_SINGLE: "crm.customer_type.duplicate.single"; CRM_CUSTOMER_TYPE_DUPLICATE_BULK: "crm.customer_type.duplicate.bulk"; CRM_COMPANY_DIMENSION_READ_ALL: "crm.company_dimension.read.all"; CRM_COMPANY_DIMENSION_READ_SINGLE: "crm.company_dimension.read.single"; CRM_COMPANY_DIMENSION_READ_AUDIT: "crm.company_dimension.read.audit"; CRM_COMPANY_DIMENSION_EXPORT: "crm.company_dimension.export"; CRM_COMPANY_DIMENSION_CREATE_SINGLE: "crm.company_dimension.create.single"; CRM_COMPANY_DIMENSION_CREATE_BULK: "crm.company_dimension.create.bulk"; CRM_COMPANY_DIMENSION_UPDATE_SINGLE: "crm.company_dimension.update.single"; CRM_COMPANY_DIMENSION_UPDATE_BULK: "crm.company_dimension.update.bulk"; CRM_COMPANY_DIMENSION_DELETE_SINGLE: "crm.company_dimension.delete.single"; CRM_COMPANY_DIMENSION_DELETE_BULK: "crm.company_dimension.delete.bulk"; CRM_COMPANY_DIMENSION_RESTORE_SINGLE: "crm.company_dimension.restore.single"; CRM_COMPANY_DIMENSION_RESTORE_BULK: "crm.company_dimension.restore.bulk"; CRM_COMPANY_DIMENSION_DUPLICATE_SINGLE: "crm.company_dimension.duplicate.single"; CRM_COMPANY_DIMENSION_DUPLICATE_BULK: "crm.company_dimension.duplicate.bulk"; CRM_LEGAL_FORM_READ_ALL: "crm.legal_form.read.all"; CRM_LEGAL_FORM_READ_SINGLE: "crm.legal_form.read.single"; CRM_LEGAL_FORM_READ_AUDIT: "crm.legal_form.read.audit"; CRM_LEGAL_FORM_EXPORT: "crm.legal_form.export"; CRM_LEGAL_FORM_CREATE_SINGLE: "crm.legal_form.create.single"; CRM_LEGAL_FORM_CREATE_BULK: "crm.legal_form.create.bulk"; CRM_LEGAL_FORM_UPDATE_SINGLE: "crm.legal_form.update.single"; CRM_LEGAL_FORM_UPDATE_BULK: "crm.legal_form.update.bulk"; CRM_LEGAL_FORM_DELETE_SINGLE: "crm.legal_form.delete.single"; CRM_LEGAL_FORM_DELETE_BULK: "crm.legal_form.delete.bulk"; CRM_LEGAL_FORM_RESTORE_SINGLE: "crm.legal_form.restore.single"; CRM_LEGAL_FORM_RESTORE_BULK: "crm.legal_form.restore.bulk"; CRM_LEGAL_FORM_DUPLICATE_SINGLE: "crm.legal_form.duplicate.single"; CRM_LEGAL_FORM_DUPLICATE_BULK: "crm.legal_form.duplicate.bulk"; CRM_LOCAL_ADDRESS_TYPE_READ_ALL: "crm.local_address_type.read.all"; CRM_LOCAL_ADDRESS_TYPE_READ_SINGLE: "crm.local_address_type.read.single"; CRM_LOCAL_ADDRESS_TYPE_READ_AUDIT: "crm.local_address_type.read.audit"; CRM_LOCAL_ADDRESS_TYPE_EXPORT: "crm.local_address_type.export"; CRM_LOCAL_ADDRESS_TYPE_CREATE_SINGLE: "crm.local_address_type.create.single"; CRM_LOCAL_ADDRESS_TYPE_CREATE_BULK: "crm.local_address_type.create.bulk"; CRM_LOCAL_ADDRESS_TYPE_UPDATE_SINGLE: "crm.local_address_type.update.single"; CRM_LOCAL_ADDRESS_TYPE_UPDATE_BULK: "crm.local_address_type.update.bulk"; CRM_LOCAL_ADDRESS_TYPE_DELETE_SINGLE: "crm.local_address_type.delete.single"; CRM_LOCAL_ADDRESS_TYPE_DELETE_BULK: "crm.local_address_type.delete.bulk"; CRM_LOCAL_ADDRESS_TYPE_RESTORE_SINGLE: "crm.local_address_type.restore.single"; CRM_LOCAL_ADDRESS_TYPE_RESTORE_BULK: "crm.local_address_type.restore.bulk"; CRM_LOCAL_ADDRESS_TYPE_DUPLICATE_SINGLE: "crm.local_address_type.duplicate.single"; CRM_LOCAL_ADDRESS_TYPE_DUPLICATE_BULK: "crm.local_address_type.duplicate.bulk"; CRM_QUALIFICATION_READ_ALL: "crm.qualification.read.all"; CRM_QUALIFICATION_READ_SINGLE: "crm.qualification.read.single"; CRM_QUALIFICATION_READ_AUDIT: "crm.qualification.read.audit"; CRM_QUALIFICATION_EXPORT: "crm.qualification.export"; CRM_QUALIFICATION_CREATE_SINGLE: "crm.qualification.create.single"; CRM_QUALIFICATION_CREATE_BULK: "crm.qualification.create.bulk"; CRM_QUALIFICATION_UPDATE_SINGLE: "crm.qualification.update.single"; CRM_QUALIFICATION_UPDATE_BULK: "crm.qualification.update.bulk"; CRM_QUALIFICATION_DELETE_SINGLE: "crm.qualification.delete.single"; CRM_QUALIFICATION_DELETE_BULK: "crm.qualification.delete.bulk"; CRM_QUALIFICATION_RESTORE_SINGLE: "crm.qualification.restore.single"; CRM_QUALIFICATION_RESTORE_BULK: "crm.qualification.restore.bulk"; CRM_QUALIFICATION_DUPLICATE_SINGLE: "crm.qualification.duplicate.single"; CRM_QUALIFICATION_DUPLICATE_BULK: "crm.qualification.duplicate.bulk"; CRM_MARKETING_QUALIFICATION_READ_ALL: "crm.marketing_qualification.read.all"; CRM_MARKETING_QUALIFICATION_READ_SINGLE: "crm.marketing_qualification.read.single"; CRM_MARKETING_QUALIFICATION_READ_AUDIT: "crm.marketing_qualification.read.audit"; CRM_MARKETING_QUALIFICATION_EXPORT: "crm.marketing_qualification.export"; CRM_MARKETING_QUALIFICATION_CREATE_SINGLE: "crm.marketing_qualification.create.single"; CRM_MARKETING_QUALIFICATION_CREATE_BULK: "crm.marketing_qualification.create.bulk"; CRM_MARKETING_QUALIFICATION_UPDATE_SINGLE: "crm.marketing_qualification.update.single"; CRM_MARKETING_QUALIFICATION_UPDATE_BULK: "crm.marketing_qualification.update.bulk"; CRM_MARKETING_QUALIFICATION_DELETE_SINGLE: "crm.marketing_qualification.delete.single"; CRM_MARKETING_QUALIFICATION_DELETE_BULK: "crm.marketing_qualification.delete.bulk"; CRM_MARKETING_QUALIFICATION_RESTORE_SINGLE: "crm.marketing_qualification.restore.single"; CRM_MARKETING_QUALIFICATION_RESTORE_BULK: "crm.marketing_qualification.restore.bulk"; CRM_MARKETING_QUALIFICATION_DUPLICATE_SINGLE: "crm.marketing_qualification.duplicate.single"; CRM_MARKETING_QUALIFICATION_DUPLICATE_BULK: "crm.marketing_qualification.duplicate.bulk"; CRM_CONTACT_TYPE_READ_ALL: "crm.contact_type.read.all"; CRM_CONTACT_TYPE_READ_SINGLE: "crm.contact_type.read.single"; CRM_CONTACT_TYPE_READ_AUDIT: "crm.contact_type.read.audit"; CRM_CONTACT_TYPE_EXPORT: "crm.contact_type.export"; CRM_CONTACT_TYPE_CREATE_SINGLE: "crm.contact_type.create.single"; CRM_CONTACT_TYPE_CREATE_BULK: "crm.contact_type.create.bulk"; CRM_CONTACT_TYPE_UPDATE_SINGLE: "crm.contact_type.update.single"; CRM_CONTACT_TYPE_UPDATE_BULK: "crm.contact_type.update.bulk"; CRM_CONTACT_TYPE_DELETE_SINGLE: "crm.contact_type.delete.single"; CRM_CONTACT_TYPE_DELETE_BULK: "crm.contact_type.delete.bulk"; CRM_CONTACT_TYPE_RESTORE_SINGLE: "crm.contact_type.restore.single"; CRM_CONTACT_TYPE_RESTORE_BULK: "crm.contact_type.restore.bulk"; CRM_CONTACT_TYPE_DUPLICATE_SINGLE: "crm.contact_type.duplicate.single"; CRM_CONTACT_TYPE_DUPLICATE_BULK: "crm.contact_type.duplicate.bulk"; CRM_ACCOUNT_KIND_READ_ALL: "crm.account_kind.read.all"; CRM_ACCOUNT_KIND_READ_SINGLE: "crm.account_kind.read.single"; CRM_ACCOUNT_KIND_READ_AUDIT: "crm.account_kind.read.audit"; CRM_ACCOUNT_KIND_EXPORT: "crm.account_kind.export"; CRM_ACCOUNT_KIND_CREATE_SINGLE: "crm.account_kind.create.single"; CRM_ACCOUNT_KIND_CREATE_BULK: "crm.account_kind.create.bulk"; CRM_ACCOUNT_KIND_UPDATE_SINGLE: "crm.account_kind.update.single"; CRM_ACCOUNT_KIND_UPDATE_BULK: "crm.account_kind.update.bulk"; CRM_ACCOUNT_KIND_DELETE_SINGLE: "crm.account_kind.delete.single"; CRM_ACCOUNT_KIND_DELETE_BULK: "crm.account_kind.delete.bulk"; CRM_ACCOUNT_KIND_RESTORE_SINGLE: "crm.account_kind.restore.single"; CRM_ACCOUNT_KIND_RESTORE_BULK: "crm.account_kind.restore.bulk"; CRM_ACCOUNT_KIND_DUPLICATE_SINGLE: "crm.account_kind.duplicate.single"; CRM_ACCOUNT_KIND_DUPLICATE_BULK: "crm.account_kind.duplicate.bulk"; CRM_CUSTOMER_LINK_TYPE_READ_ALL: "crm.customer_link_type.read.all"; CRM_CUSTOMER_LINK_TYPE_READ_SINGLE: "crm.customer_link_type.read.single"; CRM_CUSTOMER_LINK_TYPE_READ_AUDIT: "crm.customer_link_type.read.audit"; CRM_CUSTOMER_LINK_TYPE_EXPORT: "crm.customer_link_type.export"; CRM_CUSTOMER_LINK_TYPE_CREATE_SINGLE: "crm.customer_link_type.create.single"; CRM_CUSTOMER_LINK_TYPE_CREATE_BULK: "crm.customer_link_type.create.bulk"; CRM_CUSTOMER_LINK_TYPE_UPDATE_SINGLE: "crm.customer_link_type.update.single"; CRM_CUSTOMER_LINK_TYPE_UPDATE_BULK: "crm.customer_link_type.update.bulk"; CRM_CUSTOMER_LINK_TYPE_DELETE_SINGLE: "crm.customer_link_type.delete.single"; CRM_CUSTOMER_LINK_TYPE_DELETE_BULK: "crm.customer_link_type.delete.bulk"; CRM_CUSTOMER_LINK_TYPE_RESTORE_SINGLE: "crm.customer_link_type.restore.single"; CRM_CUSTOMER_LINK_TYPE_RESTORE_BULK: "crm.customer_link_type.restore.bulk"; CRM_CUSTOMER_LINK_TYPE_DUPLICATE_SINGLE: "crm.customer_link_type.duplicate.single"; CRM_CUSTOMER_LINK_TYPE_DUPLICATE_BULK: "crm.customer_link_type.duplicate.bulk"; CRM_CONSENT_TYPE_READ_ALL: "crm.consent_type.read.all"; CRM_CONSENT_TYPE_READ_SINGLE: "crm.consent_type.read.single"; CRM_CONSENT_TYPE_READ_AUDIT: "crm.consent_type.read.audit"; CRM_CONSENT_TYPE_EXPORT: "crm.consent_type.export"; CRM_CONSENT_TYPE_CREATE_SINGLE: "crm.consent_type.create.single"; CRM_CONSENT_TYPE_CREATE_BULK: "crm.consent_type.create.bulk"; CRM_CONSENT_TYPE_UPDATE_SINGLE: "crm.consent_type.update.single"; CRM_CONSENT_TYPE_UPDATE_BULK: "crm.consent_type.update.bulk"; CRM_CONSENT_TYPE_DELETE_SINGLE: "crm.consent_type.delete.single"; CRM_CONSENT_TYPE_DELETE_BULK: "crm.consent_type.delete.bulk"; CRM_CONSENT_TYPE_RESTORE_SINGLE: "crm.consent_type.restore.single"; CRM_CONSENT_TYPE_RESTORE_BULK: "crm.consent_type.restore.bulk"; CRM_CONSENT_TYPE_DUPLICATE_SINGLE: "crm.consent_type.duplicate.single"; CRM_CONSENT_TYPE_DUPLICATE_BULK: "crm.consent_type.duplicate.bulk"; CRM_LOCAL_ADDRESS_READ_ALL: "crm.local_address.read.all"; CRM_LOCAL_ADDRESS_READ_SINGLE: "crm.local_address.read.single"; CRM_LOCAL_ADDRESS_READ_AUDIT: "crm.local_address.read.audit"; CRM_LOCAL_ADDRESS_EXPORT: "crm.local_address.export"; CRM_LOCAL_ADDRESS_CREATE_SINGLE: "crm.local_address.create.single"; CRM_LOCAL_ADDRESS_CREATE_BULK: "crm.local_address.create.bulk"; CRM_LOCAL_ADDRESS_UPDATE_SINGLE: "crm.local_address.update.single"; CRM_LOCAL_ADDRESS_UPDATE_BULK: "crm.local_address.update.bulk"; CRM_LOCAL_ADDRESS_DELETE_SINGLE: "crm.local_address.delete.single"; CRM_LOCAL_ADDRESS_DELETE_BULK: "crm.local_address.delete.bulk"; CRM_LOCAL_ADDRESS_RESTORE_SINGLE: "crm.local_address.restore.single"; CRM_LOCAL_ADDRESS_RESTORE_BULK: "crm.local_address.restore.bulk"; CRM_LOCAL_ADDRESS_DUPLICATE_SINGLE: "crm.local_address.duplicate.single"; CRM_LOCAL_ADDRESS_DUPLICATE_BULK: "crm.local_address.duplicate.bulk"; CRM_CUSTOMER_ACCOUNT_READ_ALL: "crm.customer_account.read.all"; CRM_CUSTOMER_ACCOUNT_READ_SINGLE: "crm.customer_account.read.single"; CRM_CUSTOMER_ACCOUNT_READ_AUDIT: "crm.customer_account.read.audit"; CRM_CUSTOMER_ACCOUNT_EXPORT: "crm.customer_account.export"; CRM_CUSTOMER_ACCOUNT_CREATE_SINGLE: "crm.customer_account.create.single"; CRM_CUSTOMER_ACCOUNT_CREATE_BULK: "crm.customer_account.create.bulk"; CRM_CUSTOMER_ACCOUNT_UPDATE_SINGLE: "crm.customer_account.update.single"; CRM_CUSTOMER_ACCOUNT_UPDATE_BULK: "crm.customer_account.update.bulk"; CRM_CUSTOMER_ACCOUNT_DELETE_SINGLE: "crm.customer_account.delete.single"; CRM_CUSTOMER_ACCOUNT_DELETE_BULK: "crm.customer_account.delete.bulk"; CRM_CUSTOMER_ACCOUNT_RESTORE_SINGLE: "crm.customer_account.restore.single"; CRM_CUSTOMER_ACCOUNT_RESTORE_BULK: "crm.customer_account.restore.bulk"; CRM_CUSTOMER_ACCOUNT_DUPLICATE_SINGLE: "crm.customer_account.duplicate.single"; CRM_CUSTOMER_ACCOUNT_DUPLICATE_BULK: "crm.customer_account.duplicate.bulk"; CRM_CUSTOMER_CONTACT_READ_ALL: "crm.customer_contact.read.all"; CRM_CUSTOMER_CONTACT_READ_SINGLE: "crm.customer_contact.read.single"; CRM_CUSTOMER_CONTACT_READ_AUDIT: "crm.customer_contact.read.audit"; CRM_CUSTOMER_CONTACT_EXPORT: "crm.customer_contact.export"; CRM_CUSTOMER_CONTACT_CREATE_SINGLE: "crm.customer_contact.create.single"; CRM_CUSTOMER_CONTACT_CREATE_BULK: "crm.customer_contact.create.bulk"; CRM_CUSTOMER_CONTACT_UPDATE_SINGLE: "crm.customer_contact.update.single"; CRM_CUSTOMER_CONTACT_UPDATE_BULK: "crm.customer_contact.update.bulk"; CRM_CUSTOMER_CONTACT_DELETE_SINGLE: "crm.customer_contact.delete.single"; CRM_CUSTOMER_CONTACT_DELETE_BULK: "crm.customer_contact.delete.bulk"; CRM_CUSTOMER_CONTACT_RESTORE_SINGLE: "crm.customer_contact.restore.single"; CRM_CUSTOMER_CONTACT_RESTORE_BULK: "crm.customer_contact.restore.bulk"; CRM_CUSTOMER_CONTACT_DUPLICATE_SINGLE: "crm.customer_contact.duplicate.single"; CRM_CUSTOMER_CONTACT_DUPLICATE_BULK: "crm.customer_contact.duplicate.bulk"; CRM_CUSTOMER_CONSENT_READ_ALL: "crm.customer_consent.read.all"; CRM_CUSTOMER_CONSENT_READ_SINGLE: "crm.customer_consent.read.single"; CRM_CUSTOMER_CONSENT_READ_AUDIT: "crm.customer_consent.read.audit"; CRM_CUSTOMER_CONSENT_EXPORT: "crm.customer_consent.export"; CRM_CUSTOMER_CONSENT_CREATE_SINGLE: "crm.customer_consent.create.single"; CRM_CUSTOMER_CONSENT_CREATE_BULK: "crm.customer_consent.create.bulk"; CRM_CUSTOMER_CONSENT_UPDATE_SINGLE: "crm.customer_consent.update.single"; CRM_CUSTOMER_CONSENT_UPDATE_BULK: "crm.customer_consent.update.bulk"; CRM_CUSTOMER_CONSENT_DELETE_SINGLE: "crm.customer_consent.delete.single"; CRM_CUSTOMER_CONSENT_DELETE_BULK: "crm.customer_consent.delete.bulk"; CRM_CUSTOMER_CONSENT_RESTORE_SINGLE: "crm.customer_consent.restore.single"; CRM_CUSTOMER_CONSENT_RESTORE_BULK: "crm.customer_consent.restore.bulk"; CRM_CUSTOMER_CONSENT_DUPLICATE_SINGLE: "crm.customer_consent.duplicate.single"; CRM_CUSTOMER_CONSENT_DUPLICATE_BULK: "crm.customer_consent.duplicate.bulk"; CRM_CUSTOMER_LINK_READ_ALL: "crm.customer_link.read.all"; CRM_CUSTOMER_LINK_READ_SINGLE: "crm.customer_link.read.single"; CRM_CUSTOMER_LINK_READ_AUDIT: "crm.customer_link.read.audit"; CRM_CUSTOMER_LINK_EXPORT: "crm.customer_link.export"; CRM_CUSTOMER_LINK_CREATE_SINGLE: "crm.customer_link.create.single"; CRM_CUSTOMER_LINK_CREATE_BULK: "crm.customer_link.create.bulk"; CRM_CUSTOMER_LINK_UPDATE_SINGLE: "crm.customer_link.update.single"; CRM_CUSTOMER_LINK_UPDATE_BULK: "crm.customer_link.update.bulk"; CRM_CUSTOMER_LINK_DELETE_SINGLE: "crm.customer_link.delete.single"; CRM_CUSTOMER_LINK_DELETE_BULK: "crm.customer_link.delete.bulk"; CRM_CUSTOMER_LINK_RESTORE_SINGLE: "crm.customer_link.restore.single"; CRM_CUSTOMER_LINK_RESTORE_BULK: "crm.customer_link.restore.bulk"; CRM_CUSTOMER_LINK_DUPLICATE_SINGLE: "crm.customer_link.duplicate.single"; CRM_CUSTOMER_LINK_DUPLICATE_BULK: "crm.customer_link.duplicate.bulk"; ORGANIZATION_READ_ALL: "organization.read.all"; ORGANIZATION_READ_SINGLE: "organization.read.single"; ORGANIZATION_READ_AUDIT: "organization.read.audit"; ORGANIZATION_EXPORT: "organization.export"; ORGANIZATION_CREATE_SINGLE: "organization.create.single"; ORGANIZATION_CREATE_BULK: "organization.create.bulk"; ORGANIZATION_UPDATE_SINGLE: "organization.update.single"; ORGANIZATION_UPDATE_BULK: "organization.update.bulk"; ORGANIZATION_DELETE_SINGLE: "organization.delete.single"; ORGANIZATION_DELETE_BULK: "organization.delete.bulk"; ORGANIZATION_RESTORE_SINGLE: "organization.restore.single"; ORGANIZATION_RESTORE_BULK: "organization.restore.bulk"; ORGANIZATION_DUPLICATE_SINGLE: "organization.duplicate.single"; ORGANIZATION_DUPLICATE_BULK: "organization.duplicate.bulk"; ROLE_MAPPING_READ_ALL: "role_mapping.read.all"; ROLE_MAPPING_READ_SINGLE: "role_mapping.read.single"; ROLE_MAPPING_READ_AUDIT: "role_mapping.read.audit"; ROLE_MAPPING_EXPORT: "role_mapping.export"; ROLE_MAPPING_CREATE_SINGLE: "role_mapping.create.single"; ROLE_MAPPING_CREATE_BULK: "role_mapping.create.bulk"; ROLE_MAPPING_UPDATE_SINGLE: "role_mapping.update.single"; ROLE_MAPPING_UPDATE_BULK: "role_mapping.update.bulk"; ROLE_MAPPING_DELETE_SINGLE: "role_mapping.delete.single"; ROLE_MAPPING_DELETE_BULK: "role_mapping.delete.bulk"; ROLE_MAPPING_RESTORE_SINGLE: "role_mapping.restore.single"; ROLE_MAPPING_RESTORE_BULK: "role_mapping.restore.bulk"; ROLE_MAPPING_DUPLICATE_SINGLE: "role_mapping.duplicate.single"; ROLE_MAPPING_DUPLICATE_BULK: "role_mapping.duplicate.bulk"; TRANSLATION_READ_ALL: "translation.read.all"; TRANSLATION_READ_SINGLE: "translation.read.single"; TRANSLATION_READ_AUDIT: "translation.read.audit"; TRANSLATION_EXPORT: "translation.export"; TRANSLATION_CREATE_SINGLE: "translation.create.single"; TRANSLATION_CREATE_BULK: "translation.create.bulk"; TRANSLATION_UPDATE_SINGLE: "translation.update.single"; TRANSLATION_UPDATE_BULK: "translation.update.bulk"; TRANSLATION_DELETE_SINGLE: "translation.delete.single"; TRANSLATION_DELETE_BULK: "translation.delete.bulk"; TRANSLATION_RESTORE_SINGLE: "translation.restore.single"; TRANSLATION_RESTORE_BULK: "translation.restore.bulk"; TRANSLATION_DUPLICATE_SINGLE: "translation.duplicate.single"; TRANSLATION_DUPLICATE_BULK: "translation.duplicate.bulk"; USER_PROFILE_READ_ALL: "user_profile.read.all"; USER_PROFILE_READ_SINGLE: "user_profile.read.single"; USER_PROFILE_READ_AUDIT: "user_profile.read.audit"; USER_PROFILE_EXPORT: "user_profile.export"; USER_PROFILE_CREATE_SINGLE: "user_profile.create.single"; USER_PROFILE_CREATE_BULK: "user_profile.create.bulk"; USER_PROFILE_UPDATE_SINGLE: "user_profile.update.single"; USER_PROFILE_UPDATE_BULK: "user_profile.update.bulk"; USER_PROFILE_DELETE_SINGLE: "user_profile.delete.single"; USER_PROFILE_DELETE_BULK: "user_profile.delete.bulk"; USER_PROFILE_RESTORE_SINGLE: "user_profile.restore.single"; USER_PROFILE_RESTORE_BULK: "user_profile.restore.bulk"; USER_PROFILE_DUPLICATE_SINGLE: "user_profile.duplicate.single"; USER_PROFILE_DUPLICATE_BULK: "user_profile.duplicate.bulk"; GALAHAD_INITIALIZE: "galahad.initialize"; GALAHAD_ROTATE: "galahad.rotate"; HERALD_PROVIDER_READ_ALL: "herald.provider.read.all"; HERALD_PROVIDER_READ_SINGLE: "herald.provider.read.single"; HERALD_PROVIDER_READ_AUDIT: "herald.provider.read.audit"; HERALD_PROVIDER_EXPORT: "herald.provider.export"; HERALD_PROVIDER_CREATE_SINGLE: "herald.provider.create.single"; HERALD_PROVIDER_CREATE_BULK: "herald.provider.create.bulk"; HERALD_PROVIDER_UPDATE_SINGLE: "herald.provider.update.single"; HERALD_PROVIDER_UPDATE_BULK: "herald.provider.update.bulk"; HERALD_PROVIDER_DELETE_SINGLE: "herald.provider.delete.single"; HERALD_PROVIDER_DELETE_BULK: "herald.provider.delete.bulk"; HERALD_PROVIDER_RESTORE_SINGLE: "herald.provider.restore.single"; HERALD_PROVIDER_RESTORE_BULK: "herald.provider.restore.bulk"; HERALD_PROVIDER_DUPLICATE_SINGLE: "herald.provider.duplicate.single"; HERALD_PROVIDER_DUPLICATE_BULK: "herald.provider.duplicate.bulk"; HERALD_EMAIL_TEMPLATE_READ_ALL: "herald.email_template.read.all"; HERALD_EMAIL_TEMPLATE_READ_SINGLE: "herald.email_template.read.single"; HERALD_EMAIL_TEMPLATE_READ_AUDIT: "herald.email_template.read.audit"; HERALD_EMAIL_TEMPLATE_EXPORT: "herald.email_template.export"; HERALD_EMAIL_TEMPLATE_CREATE_SINGLE: "herald.email_template.create.single"; HERALD_EMAIL_TEMPLATE_CREATE_BULK: "herald.email_template.create.bulk"; HERALD_EMAIL_TEMPLATE_UPDATE_SINGLE: "herald.email_template.update.single"; HERALD_EMAIL_TEMPLATE_UPDATE_BULK: "herald.email_template.update.bulk"; HERALD_EMAIL_TEMPLATE_DELETE_SINGLE: "herald.email_template.delete.single"; HERALD_EMAIL_TEMPLATE_DELETE_BULK: "herald.email_template.delete.bulk"; HERALD_EMAIL_TEMPLATE_RESTORE_SINGLE: "herald.email_template.restore.single"; HERALD_EMAIL_TEMPLATE_RESTORE_BULK: "herald.email_template.restore.bulk"; HERALD_EMAIL_TEMPLATE_DUPLICATE_SINGLE: "herald.email_template.duplicate.single"; HERALD_EMAIL_TEMPLATE_DUPLICATE_BULK: "herald.email_template.duplicate.bulk"; HERALD_NOTIFICATION_RULE_READ_ALL: "herald.notification_rule.read.all"; HERALD_NOTIFICATION_RULE_READ_SINGLE: "herald.notification_rule.read.single"; HERALD_NOTIFICATION_RULE_READ_AUDIT: "herald.notification_rule.read.audit"; HERALD_NOTIFICATION_RULE_EXPORT: "herald.notification_rule.export"; HERALD_NOTIFICATION_RULE_CREATE_SINGLE: "herald.notification_rule.create.single"; HERALD_NOTIFICATION_RULE_CREATE_BULK: "herald.notification_rule.create.bulk"; HERALD_NOTIFICATION_RULE_UPDATE_SINGLE: "herald.notification_rule.update.single"; HERALD_NOTIFICATION_RULE_UPDATE_BULK: "herald.notification_rule.update.bulk"; HERALD_NOTIFICATION_RULE_DELETE_SINGLE: "herald.notification_rule.delete.single"; HERALD_NOTIFICATION_RULE_DELETE_BULK: "herald.notification_rule.delete.bulk"; HERALD_NOTIFICATION_RULE_RESTORE_SINGLE: "herald.notification_rule.restore.single"; HERALD_NOTIFICATION_RULE_RESTORE_BULK: "herald.notification_rule.restore.bulk"; HERALD_NOTIFICATION_RULE_DUPLICATE_SINGLE: "herald.notification_rule.duplicate.single"; HERALD_NOTIFICATION_RULE_DUPLICATE_BULK: "herald.notification_rule.duplicate.bulk"; HERALD_SEND_EMAIL: "herald.send.email"; HERALD_LOG_CREATE_SINGLE: "herald.log.create.single"; NIMUE_AI_CONVERSATION_READ_ALL: "nimue.ai_conversation.read.all"; NIMUE_AI_CONVERSATION_READ_SINGLE: "nimue.ai_conversation.read.single"; NIMUE_AI_CONVERSATION_READ_AUDIT: "nimue.ai_conversation.read.audit"; NIMUE_AI_CONVERSATION_READ_OWN: "nimue.ai_conversation.read.own"; NIMUE_AI_CONVERSATION_CREATE_SINGLE: "nimue.ai_conversation.create.single"; NIMUE_AI_CONVERSATION_UPDATE_SINGLE: "nimue.ai_conversation.update.single"; NIMUE_AI_CONVERSATION_UPDATE_OWN: "nimue.ai_conversation.update.own"; NIMUE_AI_CONVERSATION_DELETE_SINGLE: "nimue.ai_conversation.delete.single"; NIMUE_AI_CONVERSATION_DELETE_OWN: "nimue.ai_conversation.delete.own"; NIMUE_AI_MESSAGE_READ_ALL: "nimue.ai_message.read.all"; NIMUE_AI_MESSAGE_READ_SINGLE: "nimue.ai_message.read.single"; NIMUE_AI_MESSAGE_READ_OWN: "nimue.ai_message.read.own"; NIMUE_AI_MESSAGE_CREATE_SINGLE: "nimue.ai_message.create.single"; AVALON_UPLOAD: "avalon.upload"; AVALON_DOWNLOAD: "avalon.download"; AVALON_PUBLISH_ASSET: "avalon.publish_asset"; AVALON_WITHDRAW_ASSET: "avalon.withdraw_asset"; AVALON_SHARE: "avalon.share"; AVALON_RETRY_SCAN: "avalon.retry_scan"; AVALON_BYPASS_GOVERNANCE: "avalon.bypass_governance"; AVALON_PURGE_QUARANTINE: "avalon.purge_quarantine"; AVALON_NAMESPACE_READ_ALL: "avalon.namespace.read.all"; AVALON_NAMESPACE_READ_SINGLE: "avalon.namespace.read.single"; AVALON_NAMESPACE_READ_AUDIT: "avalon.namespace.read.audit"; AVALON_NAMESPACE_EXPORT: "avalon.namespace.export"; AVALON_NAMESPACE_CREATE_SINGLE: "avalon.namespace.create.single"; AVALON_NAMESPACE_CREATE_BULK: "avalon.namespace.create.bulk"; AVALON_NAMESPACE_UPDATE_SINGLE: "avalon.namespace.update.single"; AVALON_NAMESPACE_UPDATE_BULK: "avalon.namespace.update.bulk"; AVALON_NAMESPACE_DELETE_SINGLE: "avalon.namespace.delete.single"; AVALON_NAMESPACE_DELETE_BULK: "avalon.namespace.delete.bulk"; AVALON_NAMESPACE_RESTORE_SINGLE: "avalon.namespace.restore.single"; AVALON_NAMESPACE_RESTORE_BULK: "avalon.namespace.restore.bulk"; AVALON_NAMESPACE_DUPLICATE_SINGLE: "avalon.namespace.duplicate.single"; AVALON_NAMESPACE_DUPLICATE_BULK: "avalon.namespace.duplicate.bulk"; AVALON_OBJECT_READ_ALL: "avalon.object.read.all"; AVALON_OBJECT_READ_SINGLE: "avalon.object.read.single"; AVALON_OBJECT_READ_AUDIT: "avalon.object.read.audit"; AVALON_OBJECT_EXPORT: "avalon.object.export"; AVALON_OBJECT_CREATE_SINGLE: "avalon.object.create.single"; AVALON_OBJECT_CREATE_BULK: "avalon.object.create.bulk"; AVALON_OBJECT_UPDATE_SINGLE: "avalon.object.update.single"; AVALON_OBJECT_UPDATE_BULK: "avalon.object.update.bulk"; AVALON_OBJECT_DELETE_SINGLE: "avalon.object.delete.single"; AVALON_OBJECT_DELETE_BULK: "avalon.object.delete.bulk"; AVALON_OBJECT_RESTORE_SINGLE: "avalon.object.restore.single"; AVALON_OBJECT_RESTORE_BULK: "avalon.object.restore.bulk"; AVALON_OBJECT_DUPLICATE_SINGLE: "avalon.object.duplicate.single"; AVALON_OBJECT_DUPLICATE_BULK: "avalon.object.duplicate.bulk"; AVALON_OBJECT_VERSION_READ_ALL: "avalon.object_version.read.all"; AVALON_OBJECT_VERSION_READ_SINGLE: "avalon.object_version.read.single"; AVALON_OBJECT_VERSION_READ_AUDIT: "avalon.object_version.read.audit"; AVALON_OBJECT_VERSION_EXPORT: "avalon.object_version.export"; AVALON_OBJECT_VERSION_CREATE_SINGLE: "avalon.object_version.create.single"; AVALON_OBJECT_VERSION_CREATE_BULK: "avalon.object_version.create.bulk"; AVALON_OBJECT_VERSION_UPDATE_SINGLE: "avalon.object_version.update.single"; AVALON_OBJECT_VERSION_UPDATE_BULK: "avalon.object_version.update.bulk"; AVALON_OBJECT_VERSION_DELETE_SINGLE: "avalon.object_version.delete.single"; AVALON_OBJECT_VERSION_DELETE_BULK: "avalon.object_version.delete.bulk"; AVALON_OBJECT_VERSION_RESTORE_SINGLE: "avalon.object_version.restore.single"; AVALON_OBJECT_VERSION_RESTORE_BULK: "avalon.object_version.restore.bulk"; AVALON_OBJECT_VERSION_DUPLICATE_SINGLE: "avalon.object_version.duplicate.single"; AVALON_OBJECT_VERSION_DUPLICATE_BULK: "avalon.object_version.duplicate.bulk"; AVALON_OBJECT_GRANT_READ_ALL: "avalon.object_grant.read.all"; AVALON_OBJECT_GRANT_READ_SINGLE: "avalon.object_grant.read.single"; AVALON_OBJECT_GRANT_READ_AUDIT: "avalon.object_grant.read.audit"; AVALON_OBJECT_GRANT_EXPORT: "avalon.object_grant.export"; AVALON_OBJECT_GRANT_CREATE_SINGLE: "avalon.object_grant.create.single"; AVALON_OBJECT_GRANT_CREATE_BULK: "avalon.object_grant.create.bulk"; AVALON_OBJECT_GRANT_UPDATE_SINGLE: "avalon.object_grant.update.single"; AVALON_OBJECT_GRANT_UPDATE_BULK: "avalon.object_grant.update.bulk"; AVALON_OBJECT_GRANT_DELETE_SINGLE: "avalon.object_grant.delete.single"; AVALON_OBJECT_GRANT_DELETE_BULK: "avalon.object_grant.delete.bulk"; AVALON_OBJECT_GRANT_RESTORE_SINGLE: "avalon.object_grant.restore.single"; AVALON_OBJECT_GRANT_RESTORE_BULK: "avalon.object_grant.restore.bulk"; AVALON_OBJECT_GRANT_DUPLICATE_SINGLE: "avalon.object_grant.duplicate.single"; AVALON_OBJECT_GRANT_DUPLICATE_BULK: "avalon.object_grant.duplicate.bulk"; AVALON_ACCESS_TICKET_READ_ALL: "avalon.access_ticket.read.all"; AVALON_ACCESS_TICKET_READ_SINGLE: "avalon.access_ticket.read.single"; AVALON_ACCESS_TICKET_READ_AUDIT: "avalon.access_ticket.read.audit"; AVALON_ACCESS_TICKET_EXPORT: "avalon.access_ticket.export"; AVALON_ACCESS_TICKET_CREATE_SINGLE: "avalon.access_ticket.create.single"; AVALON_ACCESS_TICKET_CREATE_BULK: "avalon.access_ticket.create.bulk"; AVALON_ACCESS_TICKET_UPDATE_SINGLE: "avalon.access_ticket.update.single"; AVALON_ACCESS_TICKET_UPDATE_BULK: "avalon.access_ticket.update.bulk"; AVALON_ACCESS_TICKET_DELETE_SINGLE: "avalon.access_ticket.delete.single"; AVALON_ACCESS_TICKET_DELETE_BULK: "avalon.access_ticket.delete.bulk"; AVALON_ACCESS_TICKET_RESTORE_SINGLE: "avalon.access_ticket.restore.single"; AVALON_ACCESS_TICKET_RESTORE_BULK: "avalon.access_ticket.restore.bulk"; AVALON_ACCESS_TICKET_DUPLICATE_SINGLE: "avalon.access_ticket.duplicate.single"; AVALON_ACCESS_TICKET_DUPLICATE_BULK: "avalon.access_ticket.duplicate.bulk"; AVALON_SCAN_EVENT_READ_ALL: "avalon.scan_event.read.all"; AVALON_SCAN_EVENT_READ_SINGLE: "avalon.scan_event.read.single"; AVALON_SCAN_EVENT_READ_AUDIT: "avalon.scan_event.read.audit"; AVALON_SCAN_EVENT_EXPORT: "avalon.scan_event.export"; AVALON_SCAN_EVENT_CREATE_SINGLE: "avalon.scan_event.create.single"; AVALON_SCAN_EVENT_CREATE_BULK: "avalon.scan_event.create.bulk"; AVALON_SCAN_EVENT_UPDATE_SINGLE: "avalon.scan_event.update.single"; AVALON_SCAN_EVENT_UPDATE_BULK: "avalon.scan_event.update.bulk"; AVALON_SCAN_EVENT_DELETE_SINGLE: "avalon.scan_event.delete.single"; AVALON_SCAN_EVENT_DELETE_BULK: "avalon.scan_event.delete.bulk"; AVALON_SCAN_EVENT_RESTORE_SINGLE: "avalon.scan_event.restore.single"; AVALON_SCAN_EVENT_RESTORE_BULK: "avalon.scan_event.restore.bulk"; AVALON_SCAN_EVENT_DUPLICATE_SINGLE: "avalon.scan_event.duplicate.single"; AVALON_SCAN_EVENT_DUPLICATE_BULK: "avalon.scan_event.duplicate.bulk"; AVALON_QUARANTINE_CASE_READ_ALL: "avalon.quarantine_case.read.all"; AVALON_QUARANTINE_CASE_READ_SINGLE: "avalon.quarantine_case.read.single"; AVALON_QUARANTINE_CASE_READ_AUDIT: "avalon.quarantine_case.read.audit"; AVALON_QUARANTINE_CASE_EXPORT: "avalon.quarantine_case.export"; AVALON_QUARANTINE_CASE_CREATE_SINGLE: "avalon.quarantine_case.create.single"; AVALON_QUARANTINE_CASE_CREATE_BULK: "avalon.quarantine_case.create.bulk"; AVALON_QUARANTINE_CASE_UPDATE_SINGLE: "avalon.quarantine_case.update.single"; AVALON_QUARANTINE_CASE_UPDATE_BULK: "avalon.quarantine_case.update.bulk"; AVALON_QUARANTINE_CASE_DELETE_SINGLE: "avalon.quarantine_case.delete.single"; AVALON_QUARANTINE_CASE_DELETE_BULK: "avalon.quarantine_case.delete.bulk"; AVALON_QUARANTINE_CASE_RESTORE_SINGLE: "avalon.quarantine_case.restore.single"; AVALON_QUARANTINE_CASE_RESTORE_BULK: "avalon.quarantine_case.restore.bulk"; AVALON_QUARANTINE_CASE_DUPLICATE_SINGLE: "avalon.quarantine_case.duplicate.single"; AVALON_QUARANTINE_CASE_DUPLICATE_BULK: "avalon.quarantine_case.duplicate.bulk"; AVALON_PUBLIC_ASSET_READ_ALL: "avalon.public_asset.read.all"; AVALON_PUBLIC_ASSET_READ_SINGLE: "avalon.public_asset.read.single"; AVALON_PUBLIC_ASSET_READ_AUDIT: "avalon.public_asset.read.audit"; AVALON_PUBLIC_ASSET_EXPORT: "avalon.public_asset.export"; AVALON_PUBLIC_ASSET_CREATE_SINGLE: "avalon.public_asset.create.single"; AVALON_PUBLIC_ASSET_CREATE_BULK: "avalon.public_asset.create.bulk"; AVALON_PUBLIC_ASSET_UPDATE_SINGLE: "avalon.public_asset.update.single"; AVALON_PUBLIC_ASSET_UPDATE_BULK: "avalon.public_asset.update.bulk"; AVALON_PUBLIC_ASSET_DELETE_SINGLE: "avalon.public_asset.delete.single"; AVALON_PUBLIC_ASSET_DELETE_BULK: "avalon.public_asset.delete.bulk"; AVALON_PUBLIC_ASSET_RESTORE_SINGLE: "avalon.public_asset.restore.single"; AVALON_PUBLIC_ASSET_RESTORE_BULK: "avalon.public_asset.restore.bulk"; AVALON_PUBLIC_ASSET_DUPLICATE_SINGLE: "avalon.public_asset.duplicate.single"; AVALON_PUBLIC_ASSET_DUPLICATE_BULK: "avalon.public_asset.duplicate.bulk"; AVALON_NOTIFICATION_RULE_READ_ALL: "avalon.notification_rule.read.all"; AVALON_NOTIFICATION_RULE_READ_SINGLE: "avalon.notification_rule.read.single"; AVALON_NOTIFICATION_RULE_READ_AUDIT: "avalon.notification_rule.read.audit"; AVALON_NOTIFICATION_RULE_EXPORT: "avalon.notification_rule.export"; AVALON_NOTIFICATION_RULE_CREATE_SINGLE: "avalon.notification_rule.create.single"; AVALON_NOTIFICATION_RULE_CREATE_BULK: "avalon.notification_rule.create.bulk"; AVALON_NOTIFICATION_RULE_UPDATE_SINGLE: "avalon.notification_rule.update.single"; AVALON_NOTIFICATION_RULE_UPDATE_BULK: "avalon.notification_rule.update.bulk"; AVALON_NOTIFICATION_RULE_DELETE_SINGLE: "avalon.notification_rule.delete.single"; AVALON_NOTIFICATION_RULE_DELETE_BULK: "avalon.notification_rule.delete.bulk"; AVALON_NOTIFICATION_RULE_RESTORE_SINGLE: "avalon.notification_rule.restore.single"; AVALON_NOTIFICATION_RULE_RESTORE_BULK: "avalon.notification_rule.restore.bulk"; AVALON_NOTIFICATION_RULE_DUPLICATE_SINGLE: "avalon.notification_rule.duplicate.single"; AVALON_NOTIFICATION_RULE_DUPLICATE_BULK: "avalon.notification_rule.duplicate.bulk"; AVALON_S3_CREDENTIAL_READ_ALL: "avalon.s3_credential.read.all"; AVALON_S3_CREDENTIAL_READ_SINGLE: "avalon.s3_credential.read.single"; AVALON_S3_CREDENTIAL_READ_AUDIT: "avalon.s3_credential.read.audit"; AVALON_S3_CREDENTIAL_EXPORT: "avalon.s3_credential.export"; AVALON_S3_CREDENTIAL_CREATE_SINGLE: "avalon.s3_credential.create.single"; AVALON_S3_CREDENTIAL_CREATE_BULK: "avalon.s3_credential.create.bulk"; AVALON_S3_CREDENTIAL_UPDATE_SINGLE: "avalon.s3_credential.update.single"; AVALON_S3_CREDENTIAL_UPDATE_BULK: "avalon.s3_credential.update.bulk"; AVALON_S3_CREDENTIAL_DELETE_SINGLE: "avalon.s3_credential.delete.single"; AVALON_S3_CREDENTIAL_DELETE_BULK: "avalon.s3_credential.delete.bulk"; AVALON_S3_CREDENTIAL_RESTORE_SINGLE: "avalon.s3_credential.restore.single"; AVALON_S3_CREDENTIAL_RESTORE_BULK: "avalon.s3_credential.restore.bulk"; AVALON_S3_CREDENTIAL_DUPLICATE_SINGLE: "avalon.s3_credential.duplicate.single"; AVALON_S3_CREDENTIAL_DUPLICATE_BULK: "avalon.s3_credential.duplicate.bulk"; AVALON_MULTIPART_UPLOAD_READ_ALL: "avalon.multipart_upload.read.all"; AVALON_MULTIPART_UPLOAD_READ_SINGLE: "avalon.multipart_upload.read.single"; AVALON_MULTIPART_UPLOAD_READ_AUDIT: "avalon.multipart_upload.read.audit"; AVALON_MULTIPART_UPLOAD_EXPORT: "avalon.multipart_upload.export"; AVALON_MULTIPART_UPLOAD_CREATE_SINGLE: "avalon.multipart_upload.create.single"; AVALON_MULTIPART_UPLOAD_CREATE_BULK: "avalon.multipart_upload.create.bulk"; AVALON_MULTIPART_UPLOAD_UPDATE_SINGLE: "avalon.multipart_upload.update.single"; AVALON_MULTIPART_UPLOAD_UPDATE_BULK: "avalon.multipart_upload.update.bulk"; AVALON_MULTIPART_UPLOAD_DELETE_SINGLE: "avalon.multipart_upload.delete.single"; AVALON_MULTIPART_UPLOAD_DELETE_BULK: "avalon.multipart_upload.delete.bulk"; AVALON_MULTIPART_UPLOAD_RESTORE_SINGLE: "avalon.multipart_upload.restore.single"; AVALON_MULTIPART_UPLOAD_RESTORE_BULK: "avalon.multipart_upload.restore.bulk"; AVALON_MULTIPART_UPLOAD_DUPLICATE_SINGLE: "avalon.multipart_upload.duplicate.single"; AVALON_MULTIPART_UPLOAD_DUPLICATE_BULK: "avalon.multipart_upload.duplicate.bulk"; AVALON_VAULT_ENTRY_READ_ALL: "avalon.vault_entry.read.all"; AVALON_VAULT_ENTRY_READ_SINGLE: "avalon.vault_entry.read.single"; AVALON_VAULT_ENTRY_READ_AUDIT: "avalon.vault_entry.read.audit"; AVALON_VAULT_ENTRY_CREATE_SINGLE: "avalon.vault_entry.create.single"; AVALON_VAULT_ENTRY_UPDATE_SINGLE: "avalon.vault_entry.update.single"; AVALON_VAULT_ENTRY_DELETE_SINGLE: "avalon.vault_entry.delete.single" }`
 
 | Field | Value |
 |-------|-------|
 | PUBLIC | "_public" |
 | AUTHENTICATED_USER | "_authenticated_user" |
 | AUTHENTICATED_ADMIN | "_authenticated_admin" |
+| SYSTEM_PROCESS | "_system_process" |
 | MODULES_READ_ALL | "modules.read.all" |
 | MODULES_READ_SINGLE | "modules.read.single" |
 | MODULES_UPDATE_SINGLE | "modules.update.single" |
@@ -5946,6 +6298,8 @@ Three pseudo-permissions exist as sentinels handled directly by the middleware
 | CUSTOMER_RESTORE_BULK | "customer.restore.bulk" |
 | CUSTOMER_DUPLICATE_SINGLE | "customer.duplicate.single" |
 | CUSTOMER_DUPLICATE_BULK | "customer.duplicate.bulk" |
+| CUSTOMER_ANONYMIZE_SINGLE | "customer.anonymize.single" |
+| CUSTOMER_PURGE_SINGLE | "customer.purge.single" |
 | CRM_CUSTOMER_TYPE_READ_ALL | "crm.customer_type.read.all" |
 | CRM_CUSTOMER_TYPE_READ_SINGLE | "crm.customer_type.read.single" |
 | CRM_CUSTOMER_TYPE_READ_AUDIT | "crm.customer_type.read.audit" |
@@ -6212,198 +6566,233 @@ Three pseudo-permissions exist as sentinels handled directly by the middleware
 | USER_PROFILE_RESTORE_BULK | "user_profile.restore.bulk" |
 | USER_PROFILE_DUPLICATE_SINGLE | "user_profile.duplicate.single" |
 | USER_PROFILE_DUPLICATE_BULK | "user_profile.duplicate.bulk" |
-| EMAILSENDER_PROVIDER_READ_ALL | "emailsender.provider.read.all" |
-| EMAILSENDER_PROVIDER_READ_SINGLE | "emailsender.provider.read.single" |
-| EMAILSENDER_PROVIDER_READ_AUDIT | "emailsender.provider.read.audit" |
-| EMAILSENDER_PROVIDER_EXPORT | "emailsender.provider.export" |
-| EMAILSENDER_PROVIDER_CREATE_SINGLE | "emailsender.provider.create.single" |
-| EMAILSENDER_PROVIDER_CREATE_BULK | "emailsender.provider.create.bulk" |
-| EMAILSENDER_PROVIDER_UPDATE_SINGLE | "emailsender.provider.update.single" |
-| EMAILSENDER_PROVIDER_UPDATE_BULK | "emailsender.provider.update.bulk" |
-| EMAILSENDER_PROVIDER_DELETE_SINGLE | "emailsender.provider.delete.single" |
-| EMAILSENDER_PROVIDER_DELETE_BULK | "emailsender.provider.delete.bulk" |
-| EMAILSENDER_PROVIDER_RESTORE_SINGLE | "emailsender.provider.restore.single" |
-| EMAILSENDER_PROVIDER_RESTORE_BULK | "emailsender.provider.restore.bulk" |
-| EMAILSENDER_PROVIDER_DUPLICATE_SINGLE | "emailsender.provider.duplicate.single" |
-| EMAILSENDER_PROVIDER_DUPLICATE_BULK | "emailsender.provider.duplicate.bulk" |
-| EMAILSENDER_EMAIL_TEMPLATE_READ_ALL | "emailsender.email_template.read.all" |
-| EMAILSENDER_EMAIL_TEMPLATE_READ_SINGLE | "emailsender.email_template.read.single" |
-| EMAILSENDER_EMAIL_TEMPLATE_READ_AUDIT | "emailsender.email_template.read.audit" |
-| EMAILSENDER_EMAIL_TEMPLATE_EXPORT | "emailsender.email_template.export" |
-| EMAILSENDER_EMAIL_TEMPLATE_CREATE_SINGLE | "emailsender.email_template.create.single" |
-| EMAILSENDER_EMAIL_TEMPLATE_CREATE_BULK | "emailsender.email_template.create.bulk" |
-| EMAILSENDER_EMAIL_TEMPLATE_UPDATE_SINGLE | "emailsender.email_template.update.single" |
-| EMAILSENDER_EMAIL_TEMPLATE_UPDATE_BULK | "emailsender.email_template.update.bulk" |
-| EMAILSENDER_EMAIL_TEMPLATE_DELETE_SINGLE | "emailsender.email_template.delete.single" |
-| EMAILSENDER_EMAIL_TEMPLATE_DELETE_BULK | "emailsender.email_template.delete.bulk" |
-| EMAILSENDER_EMAIL_TEMPLATE_RESTORE_SINGLE | "emailsender.email_template.restore.single" |
-| EMAILSENDER_EMAIL_TEMPLATE_RESTORE_BULK | "emailsender.email_template.restore.bulk" |
-| EMAILSENDER_EMAIL_TEMPLATE_DUPLICATE_SINGLE | "emailsender.email_template.duplicate.single" |
-| EMAILSENDER_EMAIL_TEMPLATE_DUPLICATE_BULK | "emailsender.email_template.duplicate.bulk" |
-| EMAILSENDER_SEND | "emailsender.send" |
-| EMAILSENDER_LOG_CREATE_SINGLE | "emailsender.log.create.single" |
-| STORAGE_UPLOAD | "storage.upload" |
-| STORAGE_DOWNLOAD | "storage.download" |
-| STORAGE_PUBLISH_ASSET | "storage.publish_asset" |
-| STORAGE_WITHDRAW_ASSET | "storage.withdraw_asset" |
-| STORAGE_SHARE | "storage.share" |
-| STORAGE_RETRY_SCAN | "storage.retry_scan" |
-| STORAGE_BYPASS_GOVERNANCE | "storage.bypass_governance" |
-| STORAGE_PURGE_QUARANTINE | "storage.purge_quarantine" |
-| STORAGE_NAMESPACE_READ_ALL | "storage.namespace.read.all" |
-| STORAGE_NAMESPACE_READ_SINGLE | "storage.namespace.read.single" |
-| STORAGE_NAMESPACE_READ_AUDIT | "storage.namespace.read.audit" |
-| STORAGE_NAMESPACE_EXPORT | "storage.namespace.export" |
-| STORAGE_NAMESPACE_CREATE_SINGLE | "storage.namespace.create.single" |
-| STORAGE_NAMESPACE_CREATE_BULK | "storage.namespace.create.bulk" |
-| STORAGE_NAMESPACE_UPDATE_SINGLE | "storage.namespace.update.single" |
-| STORAGE_NAMESPACE_UPDATE_BULK | "storage.namespace.update.bulk" |
-| STORAGE_NAMESPACE_DELETE_SINGLE | "storage.namespace.delete.single" |
-| STORAGE_NAMESPACE_DELETE_BULK | "storage.namespace.delete.bulk" |
-| STORAGE_NAMESPACE_RESTORE_SINGLE | "storage.namespace.restore.single" |
-| STORAGE_NAMESPACE_RESTORE_BULK | "storage.namespace.restore.bulk" |
-| STORAGE_NAMESPACE_DUPLICATE_SINGLE | "storage.namespace.duplicate.single" |
-| STORAGE_NAMESPACE_DUPLICATE_BULK | "storage.namespace.duplicate.bulk" |
-| STORAGE_OBJECT_READ_ALL | "storage.object.read.all" |
-| STORAGE_OBJECT_READ_SINGLE | "storage.object.read.single" |
-| STORAGE_OBJECT_READ_AUDIT | "storage.object.read.audit" |
-| STORAGE_OBJECT_EXPORT | "storage.object.export" |
-| STORAGE_OBJECT_CREATE_SINGLE | "storage.object.create.single" |
-| STORAGE_OBJECT_CREATE_BULK | "storage.object.create.bulk" |
-| STORAGE_OBJECT_UPDATE_SINGLE | "storage.object.update.single" |
-| STORAGE_OBJECT_UPDATE_BULK | "storage.object.update.bulk" |
-| STORAGE_OBJECT_DELETE_SINGLE | "storage.object.delete.single" |
-| STORAGE_OBJECT_DELETE_BULK | "storage.object.delete.bulk" |
-| STORAGE_OBJECT_RESTORE_SINGLE | "storage.object.restore.single" |
-| STORAGE_OBJECT_RESTORE_BULK | "storage.object.restore.bulk" |
-| STORAGE_OBJECT_DUPLICATE_SINGLE | "storage.object.duplicate.single" |
-| STORAGE_OBJECT_DUPLICATE_BULK | "storage.object.duplicate.bulk" |
-| STORAGE_OBJECT_VERSION_READ_ALL | "storage.object_version.read.all" |
-| STORAGE_OBJECT_VERSION_READ_SINGLE | "storage.object_version.read.single" |
-| STORAGE_OBJECT_VERSION_READ_AUDIT | "storage.object_version.read.audit" |
-| STORAGE_OBJECT_VERSION_EXPORT | "storage.object_version.export" |
-| STORAGE_OBJECT_VERSION_CREATE_SINGLE | "storage.object_version.create.single" |
-| STORAGE_OBJECT_VERSION_CREATE_BULK | "storage.object_version.create.bulk" |
-| STORAGE_OBJECT_VERSION_UPDATE_SINGLE | "storage.object_version.update.single" |
-| STORAGE_OBJECT_VERSION_UPDATE_BULK | "storage.object_version.update.bulk" |
-| STORAGE_OBJECT_VERSION_DELETE_SINGLE | "storage.object_version.delete.single" |
-| STORAGE_OBJECT_VERSION_DELETE_BULK | "storage.object_version.delete.bulk" |
-| STORAGE_OBJECT_VERSION_RESTORE_SINGLE | "storage.object_version.restore.single" |
-| STORAGE_OBJECT_VERSION_RESTORE_BULK | "storage.object_version.restore.bulk" |
-| STORAGE_OBJECT_VERSION_DUPLICATE_SINGLE | "storage.object_version.duplicate.single" |
-| STORAGE_OBJECT_VERSION_DUPLICATE_BULK | "storage.object_version.duplicate.bulk" |
-| STORAGE_OBJECT_GRANT_READ_ALL | "storage.object_grant.read.all" |
-| STORAGE_OBJECT_GRANT_READ_SINGLE | "storage.object_grant.read.single" |
-| STORAGE_OBJECT_GRANT_READ_AUDIT | "storage.object_grant.read.audit" |
-| STORAGE_OBJECT_GRANT_EXPORT | "storage.object_grant.export" |
-| STORAGE_OBJECT_GRANT_CREATE_SINGLE | "storage.object_grant.create.single" |
-| STORAGE_OBJECT_GRANT_CREATE_BULK | "storage.object_grant.create.bulk" |
-| STORAGE_OBJECT_GRANT_UPDATE_SINGLE | "storage.object_grant.update.single" |
-| STORAGE_OBJECT_GRANT_UPDATE_BULK | "storage.object_grant.update.bulk" |
-| STORAGE_OBJECT_GRANT_DELETE_SINGLE | "storage.object_grant.delete.single" |
-| STORAGE_OBJECT_GRANT_DELETE_BULK | "storage.object_grant.delete.bulk" |
-| STORAGE_OBJECT_GRANT_RESTORE_SINGLE | "storage.object_grant.restore.single" |
-| STORAGE_OBJECT_GRANT_RESTORE_BULK | "storage.object_grant.restore.bulk" |
-| STORAGE_OBJECT_GRANT_DUPLICATE_SINGLE | "storage.object_grant.duplicate.single" |
-| STORAGE_OBJECT_GRANT_DUPLICATE_BULK | "storage.object_grant.duplicate.bulk" |
-| STORAGE_ACCESS_TICKET_READ_ALL | "storage.access_ticket.read.all" |
-| STORAGE_ACCESS_TICKET_READ_SINGLE | "storage.access_ticket.read.single" |
-| STORAGE_ACCESS_TICKET_READ_AUDIT | "storage.access_ticket.read.audit" |
-| STORAGE_ACCESS_TICKET_EXPORT | "storage.access_ticket.export" |
-| STORAGE_ACCESS_TICKET_CREATE_SINGLE | "storage.access_ticket.create.single" |
-| STORAGE_ACCESS_TICKET_CREATE_BULK | "storage.access_ticket.create.bulk" |
-| STORAGE_ACCESS_TICKET_UPDATE_SINGLE | "storage.access_ticket.update.single" |
-| STORAGE_ACCESS_TICKET_UPDATE_BULK | "storage.access_ticket.update.bulk" |
-| STORAGE_ACCESS_TICKET_DELETE_SINGLE | "storage.access_ticket.delete.single" |
-| STORAGE_ACCESS_TICKET_DELETE_BULK | "storage.access_ticket.delete.bulk" |
-| STORAGE_ACCESS_TICKET_RESTORE_SINGLE | "storage.access_ticket.restore.single" |
-| STORAGE_ACCESS_TICKET_RESTORE_BULK | "storage.access_ticket.restore.bulk" |
-| STORAGE_ACCESS_TICKET_DUPLICATE_SINGLE | "storage.access_ticket.duplicate.single" |
-| STORAGE_ACCESS_TICKET_DUPLICATE_BULK | "storage.access_ticket.duplicate.bulk" |
-| STORAGE_SCAN_EVENT_READ_ALL | "storage.scan_event.read.all" |
-| STORAGE_SCAN_EVENT_READ_SINGLE | "storage.scan_event.read.single" |
-| STORAGE_SCAN_EVENT_READ_AUDIT | "storage.scan_event.read.audit" |
-| STORAGE_SCAN_EVENT_EXPORT | "storage.scan_event.export" |
-| STORAGE_SCAN_EVENT_CREATE_SINGLE | "storage.scan_event.create.single" |
-| STORAGE_SCAN_EVENT_CREATE_BULK | "storage.scan_event.create.bulk" |
-| STORAGE_SCAN_EVENT_UPDATE_SINGLE | "storage.scan_event.update.single" |
-| STORAGE_SCAN_EVENT_UPDATE_BULK | "storage.scan_event.update.bulk" |
-| STORAGE_SCAN_EVENT_DELETE_SINGLE | "storage.scan_event.delete.single" |
-| STORAGE_SCAN_EVENT_DELETE_BULK | "storage.scan_event.delete.bulk" |
-| STORAGE_SCAN_EVENT_RESTORE_SINGLE | "storage.scan_event.restore.single" |
-| STORAGE_SCAN_EVENT_RESTORE_BULK | "storage.scan_event.restore.bulk" |
-| STORAGE_SCAN_EVENT_DUPLICATE_SINGLE | "storage.scan_event.duplicate.single" |
-| STORAGE_SCAN_EVENT_DUPLICATE_BULK | "storage.scan_event.duplicate.bulk" |
-| STORAGE_QUARANTINE_CASE_READ_ALL | "storage.quarantine_case.read.all" |
-| STORAGE_QUARANTINE_CASE_READ_SINGLE | "storage.quarantine_case.read.single" |
-| STORAGE_QUARANTINE_CASE_READ_AUDIT | "storage.quarantine_case.read.audit" |
-| STORAGE_QUARANTINE_CASE_EXPORT | "storage.quarantine_case.export" |
-| STORAGE_QUARANTINE_CASE_CREATE_SINGLE | "storage.quarantine_case.create.single" |
-| STORAGE_QUARANTINE_CASE_CREATE_BULK | "storage.quarantine_case.create.bulk" |
-| STORAGE_QUARANTINE_CASE_UPDATE_SINGLE | "storage.quarantine_case.update.single" |
-| STORAGE_QUARANTINE_CASE_UPDATE_BULK | "storage.quarantine_case.update.bulk" |
-| STORAGE_QUARANTINE_CASE_DELETE_SINGLE | "storage.quarantine_case.delete.single" |
-| STORAGE_QUARANTINE_CASE_DELETE_BULK | "storage.quarantine_case.delete.bulk" |
-| STORAGE_QUARANTINE_CASE_RESTORE_SINGLE | "storage.quarantine_case.restore.single" |
-| STORAGE_QUARANTINE_CASE_RESTORE_BULK | "storage.quarantine_case.restore.bulk" |
-| STORAGE_QUARANTINE_CASE_DUPLICATE_SINGLE | "storage.quarantine_case.duplicate.single" |
-| STORAGE_QUARANTINE_CASE_DUPLICATE_BULK | "storage.quarantine_case.duplicate.bulk" |
-| STORAGE_PUBLIC_ASSET_READ_ALL | "storage.public_asset.read.all" |
-| STORAGE_PUBLIC_ASSET_READ_SINGLE | "storage.public_asset.read.single" |
-| STORAGE_PUBLIC_ASSET_READ_AUDIT | "storage.public_asset.read.audit" |
-| STORAGE_PUBLIC_ASSET_EXPORT | "storage.public_asset.export" |
-| STORAGE_PUBLIC_ASSET_CREATE_SINGLE | "storage.public_asset.create.single" |
-| STORAGE_PUBLIC_ASSET_CREATE_BULK | "storage.public_asset.create.bulk" |
-| STORAGE_PUBLIC_ASSET_UPDATE_SINGLE | "storage.public_asset.update.single" |
-| STORAGE_PUBLIC_ASSET_UPDATE_BULK | "storage.public_asset.update.bulk" |
-| STORAGE_PUBLIC_ASSET_DELETE_SINGLE | "storage.public_asset.delete.single" |
-| STORAGE_PUBLIC_ASSET_DELETE_BULK | "storage.public_asset.delete.bulk" |
-| STORAGE_PUBLIC_ASSET_RESTORE_SINGLE | "storage.public_asset.restore.single" |
-| STORAGE_PUBLIC_ASSET_RESTORE_BULK | "storage.public_asset.restore.bulk" |
-| STORAGE_PUBLIC_ASSET_DUPLICATE_SINGLE | "storage.public_asset.duplicate.single" |
-| STORAGE_PUBLIC_ASSET_DUPLICATE_BULK | "storage.public_asset.duplicate.bulk" |
-| STORAGE_NOTIFICATION_RULE_READ_ALL | "storage.notification_rule.read.all" |
-| STORAGE_NOTIFICATION_RULE_READ_SINGLE | "storage.notification_rule.read.single" |
-| STORAGE_NOTIFICATION_RULE_READ_AUDIT | "storage.notification_rule.read.audit" |
-| STORAGE_NOTIFICATION_RULE_EXPORT | "storage.notification_rule.export" |
-| STORAGE_NOTIFICATION_RULE_CREATE_SINGLE | "storage.notification_rule.create.single" |
-| STORAGE_NOTIFICATION_RULE_CREATE_BULK | "storage.notification_rule.create.bulk" |
-| STORAGE_NOTIFICATION_RULE_UPDATE_SINGLE | "storage.notification_rule.update.single" |
-| STORAGE_NOTIFICATION_RULE_UPDATE_BULK | "storage.notification_rule.update.bulk" |
-| STORAGE_NOTIFICATION_RULE_DELETE_SINGLE | "storage.notification_rule.delete.single" |
-| STORAGE_NOTIFICATION_RULE_DELETE_BULK | "storage.notification_rule.delete.bulk" |
-| STORAGE_NOTIFICATION_RULE_RESTORE_SINGLE | "storage.notification_rule.restore.single" |
-| STORAGE_NOTIFICATION_RULE_RESTORE_BULK | "storage.notification_rule.restore.bulk" |
-| STORAGE_NOTIFICATION_RULE_DUPLICATE_SINGLE | "storage.notification_rule.duplicate.single" |
-| STORAGE_NOTIFICATION_RULE_DUPLICATE_BULK | "storage.notification_rule.duplicate.bulk" |
-| STORAGE_S3_CREDENTIAL_READ_ALL | "storage.s3_credential.read.all" |
-| STORAGE_S3_CREDENTIAL_READ_SINGLE | "storage.s3_credential.read.single" |
-| STORAGE_S3_CREDENTIAL_READ_AUDIT | "storage.s3_credential.read.audit" |
-| STORAGE_S3_CREDENTIAL_EXPORT | "storage.s3_credential.export" |
-| STORAGE_S3_CREDENTIAL_CREATE_SINGLE | "storage.s3_credential.create.single" |
-| STORAGE_S3_CREDENTIAL_CREATE_BULK | "storage.s3_credential.create.bulk" |
-| STORAGE_S3_CREDENTIAL_UPDATE_SINGLE | "storage.s3_credential.update.single" |
-| STORAGE_S3_CREDENTIAL_UPDATE_BULK | "storage.s3_credential.update.bulk" |
-| STORAGE_S3_CREDENTIAL_DELETE_SINGLE | "storage.s3_credential.delete.single" |
-| STORAGE_S3_CREDENTIAL_DELETE_BULK | "storage.s3_credential.delete.bulk" |
-| STORAGE_S3_CREDENTIAL_RESTORE_SINGLE | "storage.s3_credential.restore.single" |
-| STORAGE_S3_CREDENTIAL_RESTORE_BULK | "storage.s3_credential.restore.bulk" |
-| STORAGE_S3_CREDENTIAL_DUPLICATE_SINGLE | "storage.s3_credential.duplicate.single" |
-| STORAGE_S3_CREDENTIAL_DUPLICATE_BULK | "storage.s3_credential.duplicate.bulk" |
-| STORAGE_MULTIPART_UPLOAD_READ_ALL | "storage.multipart_upload.read.all" |
-| STORAGE_MULTIPART_UPLOAD_READ_SINGLE | "storage.multipart_upload.read.single" |
-| STORAGE_MULTIPART_UPLOAD_READ_AUDIT | "storage.multipart_upload.read.audit" |
-| STORAGE_MULTIPART_UPLOAD_EXPORT | "storage.multipart_upload.export" |
-| STORAGE_MULTIPART_UPLOAD_CREATE_SINGLE | "storage.multipart_upload.create.single" |
-| STORAGE_MULTIPART_UPLOAD_CREATE_BULK | "storage.multipart_upload.create.bulk" |
-| STORAGE_MULTIPART_UPLOAD_UPDATE_SINGLE | "storage.multipart_upload.update.single" |
-| STORAGE_MULTIPART_UPLOAD_UPDATE_BULK | "storage.multipart_upload.update.bulk" |
-| STORAGE_MULTIPART_UPLOAD_DELETE_SINGLE | "storage.multipart_upload.delete.single" |
-| STORAGE_MULTIPART_UPLOAD_DELETE_BULK | "storage.multipart_upload.delete.bulk" |
-| STORAGE_MULTIPART_UPLOAD_RESTORE_SINGLE | "storage.multipart_upload.restore.single" |
-| STORAGE_MULTIPART_UPLOAD_RESTORE_BULK | "storage.multipart_upload.restore.bulk" |
-| STORAGE_MULTIPART_UPLOAD_DUPLICATE_SINGLE | "storage.multipart_upload.duplicate.single" |
-| STORAGE_MULTIPART_UPLOAD_DUPLICATE_BULK | "storage.multipart_upload.duplicate.bulk" |
+| GALAHAD_INITIALIZE | "galahad.initialize" |
+| GALAHAD_ROTATE | "galahad.rotate" |
+| HERALD_PROVIDER_READ_ALL | "herald.provider.read.all" |
+| HERALD_PROVIDER_READ_SINGLE | "herald.provider.read.single" |
+| HERALD_PROVIDER_READ_AUDIT | "herald.provider.read.audit" |
+| HERALD_PROVIDER_EXPORT | "herald.provider.export" |
+| HERALD_PROVIDER_CREATE_SINGLE | "herald.provider.create.single" |
+| HERALD_PROVIDER_CREATE_BULK | "herald.provider.create.bulk" |
+| HERALD_PROVIDER_UPDATE_SINGLE | "herald.provider.update.single" |
+| HERALD_PROVIDER_UPDATE_BULK | "herald.provider.update.bulk" |
+| HERALD_PROVIDER_DELETE_SINGLE | "herald.provider.delete.single" |
+| HERALD_PROVIDER_DELETE_BULK | "herald.provider.delete.bulk" |
+| HERALD_PROVIDER_RESTORE_SINGLE | "herald.provider.restore.single" |
+| HERALD_PROVIDER_RESTORE_BULK | "herald.provider.restore.bulk" |
+| HERALD_PROVIDER_DUPLICATE_SINGLE | "herald.provider.duplicate.single" |
+| HERALD_PROVIDER_DUPLICATE_BULK | "herald.provider.duplicate.bulk" |
+| HERALD_EMAIL_TEMPLATE_READ_ALL | "herald.email_template.read.all" |
+| HERALD_EMAIL_TEMPLATE_READ_SINGLE | "herald.email_template.read.single" |
+| HERALD_EMAIL_TEMPLATE_READ_AUDIT | "herald.email_template.read.audit" |
+| HERALD_EMAIL_TEMPLATE_EXPORT | "herald.email_template.export" |
+| HERALD_EMAIL_TEMPLATE_CREATE_SINGLE | "herald.email_template.create.single" |
+| HERALD_EMAIL_TEMPLATE_CREATE_BULK | "herald.email_template.create.bulk" |
+| HERALD_EMAIL_TEMPLATE_UPDATE_SINGLE | "herald.email_template.update.single" |
+| HERALD_EMAIL_TEMPLATE_UPDATE_BULK | "herald.email_template.update.bulk" |
+| HERALD_EMAIL_TEMPLATE_DELETE_SINGLE | "herald.email_template.delete.single" |
+| HERALD_EMAIL_TEMPLATE_DELETE_BULK | "herald.email_template.delete.bulk" |
+| HERALD_EMAIL_TEMPLATE_RESTORE_SINGLE | "herald.email_template.restore.single" |
+| HERALD_EMAIL_TEMPLATE_RESTORE_BULK | "herald.email_template.restore.bulk" |
+| HERALD_EMAIL_TEMPLATE_DUPLICATE_SINGLE | "herald.email_template.duplicate.single" |
+| HERALD_EMAIL_TEMPLATE_DUPLICATE_BULK | "herald.email_template.duplicate.bulk" |
+| HERALD_NOTIFICATION_RULE_READ_ALL | "herald.notification_rule.read.all" |
+| HERALD_NOTIFICATION_RULE_READ_SINGLE | "herald.notification_rule.read.single" |
+| HERALD_NOTIFICATION_RULE_READ_AUDIT | "herald.notification_rule.read.audit" |
+| HERALD_NOTIFICATION_RULE_EXPORT | "herald.notification_rule.export" |
+| HERALD_NOTIFICATION_RULE_CREATE_SINGLE | "herald.notification_rule.create.single" |
+| HERALD_NOTIFICATION_RULE_CREATE_BULK | "herald.notification_rule.create.bulk" |
+| HERALD_NOTIFICATION_RULE_UPDATE_SINGLE | "herald.notification_rule.update.single" |
+| HERALD_NOTIFICATION_RULE_UPDATE_BULK | "herald.notification_rule.update.bulk" |
+| HERALD_NOTIFICATION_RULE_DELETE_SINGLE | "herald.notification_rule.delete.single" |
+| HERALD_NOTIFICATION_RULE_DELETE_BULK | "herald.notification_rule.delete.bulk" |
+| HERALD_NOTIFICATION_RULE_RESTORE_SINGLE | "herald.notification_rule.restore.single" |
+| HERALD_NOTIFICATION_RULE_RESTORE_BULK | "herald.notification_rule.restore.bulk" |
+| HERALD_NOTIFICATION_RULE_DUPLICATE_SINGLE | "herald.notification_rule.duplicate.single" |
+| HERALD_NOTIFICATION_RULE_DUPLICATE_BULK | "herald.notification_rule.duplicate.bulk" |
+| HERALD_SEND_EMAIL | "herald.send.email" |
+| HERALD_LOG_CREATE_SINGLE | "herald.log.create.single" |
+| NIMUE_AI_CONVERSATION_READ_ALL | "nimue.ai_conversation.read.all" |
+| NIMUE_AI_CONVERSATION_READ_SINGLE | "nimue.ai_conversation.read.single" |
+| NIMUE_AI_CONVERSATION_READ_AUDIT | "nimue.ai_conversation.read.audit" |
+| NIMUE_AI_CONVERSATION_READ_OWN | "nimue.ai_conversation.read.own" |
+| NIMUE_AI_CONVERSATION_CREATE_SINGLE | "nimue.ai_conversation.create.single" |
+| NIMUE_AI_CONVERSATION_UPDATE_SINGLE | "nimue.ai_conversation.update.single" |
+| NIMUE_AI_CONVERSATION_UPDATE_OWN | "nimue.ai_conversation.update.own" |
+| NIMUE_AI_CONVERSATION_DELETE_SINGLE | "nimue.ai_conversation.delete.single" |
+| NIMUE_AI_CONVERSATION_DELETE_OWN | "nimue.ai_conversation.delete.own" |
+| NIMUE_AI_MESSAGE_READ_ALL | "nimue.ai_message.read.all" |
+| NIMUE_AI_MESSAGE_READ_SINGLE | "nimue.ai_message.read.single" |
+| NIMUE_AI_MESSAGE_READ_OWN | "nimue.ai_message.read.own" |
+| NIMUE_AI_MESSAGE_CREATE_SINGLE | "nimue.ai_message.create.single" |
+| AVALON_UPLOAD | "avalon.upload" |
+| AVALON_DOWNLOAD | "avalon.download" |
+| AVALON_PUBLISH_ASSET | "avalon.publish_asset" |
+| AVALON_WITHDRAW_ASSET | "avalon.withdraw_asset" |
+| AVALON_SHARE | "avalon.share" |
+| AVALON_RETRY_SCAN | "avalon.retry_scan" |
+| AVALON_BYPASS_GOVERNANCE | "avalon.bypass_governance" |
+| AVALON_PURGE_QUARANTINE | "avalon.purge_quarantine" |
+| AVALON_NAMESPACE_READ_ALL | "avalon.namespace.read.all" |
+| AVALON_NAMESPACE_READ_SINGLE | "avalon.namespace.read.single" |
+| AVALON_NAMESPACE_READ_AUDIT | "avalon.namespace.read.audit" |
+| AVALON_NAMESPACE_EXPORT | "avalon.namespace.export" |
+| AVALON_NAMESPACE_CREATE_SINGLE | "avalon.namespace.create.single" |
+| AVALON_NAMESPACE_CREATE_BULK | "avalon.namespace.create.bulk" |
+| AVALON_NAMESPACE_UPDATE_SINGLE | "avalon.namespace.update.single" |
+| AVALON_NAMESPACE_UPDATE_BULK | "avalon.namespace.update.bulk" |
+| AVALON_NAMESPACE_DELETE_SINGLE | "avalon.namespace.delete.single" |
+| AVALON_NAMESPACE_DELETE_BULK | "avalon.namespace.delete.bulk" |
+| AVALON_NAMESPACE_RESTORE_SINGLE | "avalon.namespace.restore.single" |
+| AVALON_NAMESPACE_RESTORE_BULK | "avalon.namespace.restore.bulk" |
+| AVALON_NAMESPACE_DUPLICATE_SINGLE | "avalon.namespace.duplicate.single" |
+| AVALON_NAMESPACE_DUPLICATE_BULK | "avalon.namespace.duplicate.bulk" |
+| AVALON_OBJECT_READ_ALL | "avalon.object.read.all" |
+| AVALON_OBJECT_READ_SINGLE | "avalon.object.read.single" |
+| AVALON_OBJECT_READ_AUDIT | "avalon.object.read.audit" |
+| AVALON_OBJECT_EXPORT | "avalon.object.export" |
+| AVALON_OBJECT_CREATE_SINGLE | "avalon.object.create.single" |
+| AVALON_OBJECT_CREATE_BULK | "avalon.object.create.bulk" |
+| AVALON_OBJECT_UPDATE_SINGLE | "avalon.object.update.single" |
+| AVALON_OBJECT_UPDATE_BULK | "avalon.object.update.bulk" |
+| AVALON_OBJECT_DELETE_SINGLE | "avalon.object.delete.single" |
+| AVALON_OBJECT_DELETE_BULK | "avalon.object.delete.bulk" |
+| AVALON_OBJECT_RESTORE_SINGLE | "avalon.object.restore.single" |
+| AVALON_OBJECT_RESTORE_BULK | "avalon.object.restore.bulk" |
+| AVALON_OBJECT_DUPLICATE_SINGLE | "avalon.object.duplicate.single" |
+| AVALON_OBJECT_DUPLICATE_BULK | "avalon.object.duplicate.bulk" |
+| AVALON_OBJECT_VERSION_READ_ALL | "avalon.object_version.read.all" |
+| AVALON_OBJECT_VERSION_READ_SINGLE | "avalon.object_version.read.single" |
+| AVALON_OBJECT_VERSION_READ_AUDIT | "avalon.object_version.read.audit" |
+| AVALON_OBJECT_VERSION_EXPORT | "avalon.object_version.export" |
+| AVALON_OBJECT_VERSION_CREATE_SINGLE | "avalon.object_version.create.single" |
+| AVALON_OBJECT_VERSION_CREATE_BULK | "avalon.object_version.create.bulk" |
+| AVALON_OBJECT_VERSION_UPDATE_SINGLE | "avalon.object_version.update.single" |
+| AVALON_OBJECT_VERSION_UPDATE_BULK | "avalon.object_version.update.bulk" |
+| AVALON_OBJECT_VERSION_DELETE_SINGLE | "avalon.object_version.delete.single" |
+| AVALON_OBJECT_VERSION_DELETE_BULK | "avalon.object_version.delete.bulk" |
+| AVALON_OBJECT_VERSION_RESTORE_SINGLE | "avalon.object_version.restore.single" |
+| AVALON_OBJECT_VERSION_RESTORE_BULK | "avalon.object_version.restore.bulk" |
+| AVALON_OBJECT_VERSION_DUPLICATE_SINGLE | "avalon.object_version.duplicate.single" |
+| AVALON_OBJECT_VERSION_DUPLICATE_BULK | "avalon.object_version.duplicate.bulk" |
+| AVALON_OBJECT_GRANT_READ_ALL | "avalon.object_grant.read.all" |
+| AVALON_OBJECT_GRANT_READ_SINGLE | "avalon.object_grant.read.single" |
+| AVALON_OBJECT_GRANT_READ_AUDIT | "avalon.object_grant.read.audit" |
+| AVALON_OBJECT_GRANT_EXPORT | "avalon.object_grant.export" |
+| AVALON_OBJECT_GRANT_CREATE_SINGLE | "avalon.object_grant.create.single" |
+| AVALON_OBJECT_GRANT_CREATE_BULK | "avalon.object_grant.create.bulk" |
+| AVALON_OBJECT_GRANT_UPDATE_SINGLE | "avalon.object_grant.update.single" |
+| AVALON_OBJECT_GRANT_UPDATE_BULK | "avalon.object_grant.update.bulk" |
+| AVALON_OBJECT_GRANT_DELETE_SINGLE | "avalon.object_grant.delete.single" |
+| AVALON_OBJECT_GRANT_DELETE_BULK | "avalon.object_grant.delete.bulk" |
+| AVALON_OBJECT_GRANT_RESTORE_SINGLE | "avalon.object_grant.restore.single" |
+| AVALON_OBJECT_GRANT_RESTORE_BULK | "avalon.object_grant.restore.bulk" |
+| AVALON_OBJECT_GRANT_DUPLICATE_SINGLE | "avalon.object_grant.duplicate.single" |
+| AVALON_OBJECT_GRANT_DUPLICATE_BULK | "avalon.object_grant.duplicate.bulk" |
+| AVALON_ACCESS_TICKET_READ_ALL | "avalon.access_ticket.read.all" |
+| AVALON_ACCESS_TICKET_READ_SINGLE | "avalon.access_ticket.read.single" |
+| AVALON_ACCESS_TICKET_READ_AUDIT | "avalon.access_ticket.read.audit" |
+| AVALON_ACCESS_TICKET_EXPORT | "avalon.access_ticket.export" |
+| AVALON_ACCESS_TICKET_CREATE_SINGLE | "avalon.access_ticket.create.single" |
+| AVALON_ACCESS_TICKET_CREATE_BULK | "avalon.access_ticket.create.bulk" |
+| AVALON_ACCESS_TICKET_UPDATE_SINGLE | "avalon.access_ticket.update.single" |
+| AVALON_ACCESS_TICKET_UPDATE_BULK | "avalon.access_ticket.update.bulk" |
+| AVALON_ACCESS_TICKET_DELETE_SINGLE | "avalon.access_ticket.delete.single" |
+| AVALON_ACCESS_TICKET_DELETE_BULK | "avalon.access_ticket.delete.bulk" |
+| AVALON_ACCESS_TICKET_RESTORE_SINGLE | "avalon.access_ticket.restore.single" |
+| AVALON_ACCESS_TICKET_RESTORE_BULK | "avalon.access_ticket.restore.bulk" |
+| AVALON_ACCESS_TICKET_DUPLICATE_SINGLE | "avalon.access_ticket.duplicate.single" |
+| AVALON_ACCESS_TICKET_DUPLICATE_BULK | "avalon.access_ticket.duplicate.bulk" |
+| AVALON_SCAN_EVENT_READ_ALL | "avalon.scan_event.read.all" |
+| AVALON_SCAN_EVENT_READ_SINGLE | "avalon.scan_event.read.single" |
+| AVALON_SCAN_EVENT_READ_AUDIT | "avalon.scan_event.read.audit" |
+| AVALON_SCAN_EVENT_EXPORT | "avalon.scan_event.export" |
+| AVALON_SCAN_EVENT_CREATE_SINGLE | "avalon.scan_event.create.single" |
+| AVALON_SCAN_EVENT_CREATE_BULK | "avalon.scan_event.create.bulk" |
+| AVALON_SCAN_EVENT_UPDATE_SINGLE | "avalon.scan_event.update.single" |
+| AVALON_SCAN_EVENT_UPDATE_BULK | "avalon.scan_event.update.bulk" |
+| AVALON_SCAN_EVENT_DELETE_SINGLE | "avalon.scan_event.delete.single" |
+| AVALON_SCAN_EVENT_DELETE_BULK | "avalon.scan_event.delete.bulk" |
+| AVALON_SCAN_EVENT_RESTORE_SINGLE | "avalon.scan_event.restore.single" |
+| AVALON_SCAN_EVENT_RESTORE_BULK | "avalon.scan_event.restore.bulk" |
+| AVALON_SCAN_EVENT_DUPLICATE_SINGLE | "avalon.scan_event.duplicate.single" |
+| AVALON_SCAN_EVENT_DUPLICATE_BULK | "avalon.scan_event.duplicate.bulk" |
+| AVALON_QUARANTINE_CASE_READ_ALL | "avalon.quarantine_case.read.all" |
+| AVALON_QUARANTINE_CASE_READ_SINGLE | "avalon.quarantine_case.read.single" |
+| AVALON_QUARANTINE_CASE_READ_AUDIT | "avalon.quarantine_case.read.audit" |
+| AVALON_QUARANTINE_CASE_EXPORT | "avalon.quarantine_case.export" |
+| AVALON_QUARANTINE_CASE_CREATE_SINGLE | "avalon.quarantine_case.create.single" |
+| AVALON_QUARANTINE_CASE_CREATE_BULK | "avalon.quarantine_case.create.bulk" |
+| AVALON_QUARANTINE_CASE_UPDATE_SINGLE | "avalon.quarantine_case.update.single" |
+| AVALON_QUARANTINE_CASE_UPDATE_BULK | "avalon.quarantine_case.update.bulk" |
+| AVALON_QUARANTINE_CASE_DELETE_SINGLE | "avalon.quarantine_case.delete.single" |
+| AVALON_QUARANTINE_CASE_DELETE_BULK | "avalon.quarantine_case.delete.bulk" |
+| AVALON_QUARANTINE_CASE_RESTORE_SINGLE | "avalon.quarantine_case.restore.single" |
+| AVALON_QUARANTINE_CASE_RESTORE_BULK | "avalon.quarantine_case.restore.bulk" |
+| AVALON_QUARANTINE_CASE_DUPLICATE_SINGLE | "avalon.quarantine_case.duplicate.single" |
+| AVALON_QUARANTINE_CASE_DUPLICATE_BULK | "avalon.quarantine_case.duplicate.bulk" |
+| AVALON_PUBLIC_ASSET_READ_ALL | "avalon.public_asset.read.all" |
+| AVALON_PUBLIC_ASSET_READ_SINGLE | "avalon.public_asset.read.single" |
+| AVALON_PUBLIC_ASSET_READ_AUDIT | "avalon.public_asset.read.audit" |
+| AVALON_PUBLIC_ASSET_EXPORT | "avalon.public_asset.export" |
+| AVALON_PUBLIC_ASSET_CREATE_SINGLE | "avalon.public_asset.create.single" |
+| AVALON_PUBLIC_ASSET_CREATE_BULK | "avalon.public_asset.create.bulk" |
+| AVALON_PUBLIC_ASSET_UPDATE_SINGLE | "avalon.public_asset.update.single" |
+| AVALON_PUBLIC_ASSET_UPDATE_BULK | "avalon.public_asset.update.bulk" |
+| AVALON_PUBLIC_ASSET_DELETE_SINGLE | "avalon.public_asset.delete.single" |
+| AVALON_PUBLIC_ASSET_DELETE_BULK | "avalon.public_asset.delete.bulk" |
+| AVALON_PUBLIC_ASSET_RESTORE_SINGLE | "avalon.public_asset.restore.single" |
+| AVALON_PUBLIC_ASSET_RESTORE_BULK | "avalon.public_asset.restore.bulk" |
+| AVALON_PUBLIC_ASSET_DUPLICATE_SINGLE | "avalon.public_asset.duplicate.single" |
+| AVALON_PUBLIC_ASSET_DUPLICATE_BULK | "avalon.public_asset.duplicate.bulk" |
+| AVALON_NOTIFICATION_RULE_READ_ALL | "avalon.notification_rule.read.all" |
+| AVALON_NOTIFICATION_RULE_READ_SINGLE | "avalon.notification_rule.read.single" |
+| AVALON_NOTIFICATION_RULE_READ_AUDIT | "avalon.notification_rule.read.audit" |
+| AVALON_NOTIFICATION_RULE_EXPORT | "avalon.notification_rule.export" |
+| AVALON_NOTIFICATION_RULE_CREATE_SINGLE | "avalon.notification_rule.create.single" |
+| AVALON_NOTIFICATION_RULE_CREATE_BULK | "avalon.notification_rule.create.bulk" |
+| AVALON_NOTIFICATION_RULE_UPDATE_SINGLE | "avalon.notification_rule.update.single" |
+| AVALON_NOTIFICATION_RULE_UPDATE_BULK | "avalon.notification_rule.update.bulk" |
+| AVALON_NOTIFICATION_RULE_DELETE_SINGLE | "avalon.notification_rule.delete.single" |
+| AVALON_NOTIFICATION_RULE_DELETE_BULK | "avalon.notification_rule.delete.bulk" |
+| AVALON_NOTIFICATION_RULE_RESTORE_SINGLE | "avalon.notification_rule.restore.single" |
+| AVALON_NOTIFICATION_RULE_RESTORE_BULK | "avalon.notification_rule.restore.bulk" |
+| AVALON_NOTIFICATION_RULE_DUPLICATE_SINGLE | "avalon.notification_rule.duplicate.single" |
+| AVALON_NOTIFICATION_RULE_DUPLICATE_BULK | "avalon.notification_rule.duplicate.bulk" |
+| AVALON_S3_CREDENTIAL_READ_ALL | "avalon.s3_credential.read.all" |
+| AVALON_S3_CREDENTIAL_READ_SINGLE | "avalon.s3_credential.read.single" |
+| AVALON_S3_CREDENTIAL_READ_AUDIT | "avalon.s3_credential.read.audit" |
+| AVALON_S3_CREDENTIAL_EXPORT | "avalon.s3_credential.export" |
+| AVALON_S3_CREDENTIAL_CREATE_SINGLE | "avalon.s3_credential.create.single" |
+| AVALON_S3_CREDENTIAL_CREATE_BULK | "avalon.s3_credential.create.bulk" |
+| AVALON_S3_CREDENTIAL_UPDATE_SINGLE | "avalon.s3_credential.update.single" |
+| AVALON_S3_CREDENTIAL_UPDATE_BULK | "avalon.s3_credential.update.bulk" |
+| AVALON_S3_CREDENTIAL_DELETE_SINGLE | "avalon.s3_credential.delete.single" |
+| AVALON_S3_CREDENTIAL_DELETE_BULK | "avalon.s3_credential.delete.bulk" |
+| AVALON_S3_CREDENTIAL_RESTORE_SINGLE | "avalon.s3_credential.restore.single" |
+| AVALON_S3_CREDENTIAL_RESTORE_BULK | "avalon.s3_credential.restore.bulk" |
+| AVALON_S3_CREDENTIAL_DUPLICATE_SINGLE | "avalon.s3_credential.duplicate.single" |
+| AVALON_S3_CREDENTIAL_DUPLICATE_BULK | "avalon.s3_credential.duplicate.bulk" |
+| AVALON_MULTIPART_UPLOAD_READ_ALL | "avalon.multipart_upload.read.all" |
+| AVALON_MULTIPART_UPLOAD_READ_SINGLE | "avalon.multipart_upload.read.single" |
+| AVALON_MULTIPART_UPLOAD_READ_AUDIT | "avalon.multipart_upload.read.audit" |
+| AVALON_MULTIPART_UPLOAD_EXPORT | "avalon.multipart_upload.export" |
+| AVALON_MULTIPART_UPLOAD_CREATE_SINGLE | "avalon.multipart_upload.create.single" |
+| AVALON_MULTIPART_UPLOAD_CREATE_BULK | "avalon.multipart_upload.create.bulk" |
+| AVALON_MULTIPART_UPLOAD_UPDATE_SINGLE | "avalon.multipart_upload.update.single" |
+| AVALON_MULTIPART_UPLOAD_UPDATE_BULK | "avalon.multipart_upload.update.bulk" |
+| AVALON_MULTIPART_UPLOAD_DELETE_SINGLE | "avalon.multipart_upload.delete.single" |
+| AVALON_MULTIPART_UPLOAD_DELETE_BULK | "avalon.multipart_upload.delete.bulk" |
+| AVALON_MULTIPART_UPLOAD_RESTORE_SINGLE | "avalon.multipart_upload.restore.single" |
+| AVALON_MULTIPART_UPLOAD_RESTORE_BULK | "avalon.multipart_upload.restore.bulk" |
+| AVALON_MULTIPART_UPLOAD_DUPLICATE_SINGLE | "avalon.multipart_upload.duplicate.single" |
+| AVALON_MULTIPART_UPLOAD_DUPLICATE_BULK | "avalon.multipart_upload.duplicate.bulk" |
+| AVALON_VAULT_ENTRY_READ_ALL | "avalon.vault_entry.read.all" |
+| AVALON_VAULT_ENTRY_READ_SINGLE | "avalon.vault_entry.read.single" |
+| AVALON_VAULT_ENTRY_READ_AUDIT | "avalon.vault_entry.read.audit" |
+| AVALON_VAULT_ENTRY_CREATE_SINGLE | "avalon.vault_entry.create.single" |
+| AVALON_VAULT_ENTRY_UPDATE_SINGLE | "avalon.vault_entry.update.single" |
+| AVALON_VAULT_ENTRY_DELETE_SINGLE | "avalon.vault_entry.delete.single" |
 
 ### `recordCarrier`
 
@@ -6727,6 +7116,13 @@ UUID (any version) — matches zod/JSON-Schema `format:"uuid"`.
 
 **Type:** `RegExp`
 
+### `VAULT_ROTATED_SUBJECT`
+
+NATS subject carrying rotation hints — metadata only (scope/key/version),
+ never key material. Pinned in arch-vault-kms.md design section.
+
+**Type:** `"vault.rotated"`
+
 ### `VAULT_SUBJECTS`
 
 Governed hint subjects — metadata only, never material. DEDICATED to the
@@ -6793,8 +7189,8 @@ both. Shared internals still dedupe through the bundler's shared chunks.
 The access key of a leaf route — `create` and `[param]` segments are
 sub-states of the owning leaf, never leaves of their own.
 
-`/system/job/job-schedules/create` under ns `access.system.job` →
-`access.system.job.job-schedules`; `/crm/customers` under `access.crm`
+`/system/chancellor/job-schedules/create` under ns `access.system.chancellor` →
+`access.system.chancellor.job-schedules`; `/crm/customers` under `access.crm`
 → `access.crm.customers`.
 
 `relPath` = the route path with the module prefix already stripped
@@ -6810,7 +7206,7 @@ sub-states of the owning leaf, never leaves of their own.
 A module's access-axis namespace — `access.{app}.{module}` with the
 `part_of === code` collapse (same rule as the URL prefix). Declared
 `access` keys on the nav declaration MUST live under it: job can only
-gate `access.system.job.*`, never `access.system.settings.*`.
+gate `access.system.chancellor.*`, never `access.system.settings.*`.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -6821,7 +7217,7 @@ gate `access.system.job.*`, never `access.system.settings.*`.
 
 The access key of a module sheet — sheet keys are `<code>.<name>`;
 strip the code prefix and attach the name to the module namespace:
-`job.runDetail` under `access.system.job` → `access.system.job.runDetail`.
+`chancellor.runDetail` under `access.system.chancellor` → `access.system.chancellor.runDetail`.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -7011,6 +7407,12 @@ First non-`"null"` member of a (possibly union) `type` keyword.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | schema | `Record<string, unknown> \| undefined` |  |
+
+### `bootVaultSecrets(deps): Promise<VaultSecrets \| null>`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| deps | `VaultBootDeps` |  |
 
 ### `brandRouteHandler(h): RouteHandler`
 
@@ -7450,7 +7852,7 @@ Get the currency symbol for a currency code (e.g. "EUR" → "€"). Falls back t
 
 THE governed way to materialize a module's system jobs — awaited
 end-to-end: request/reply onto `jobs.ctl.triggers.materialize` on
-primebrick-job, which reconciles every declared job against its row
+primebrick-chancellor, which reconciles every declared job against its row
 (insert if absent, delta-update code-owned fields, skip deleted rows).
 Rejects on validation/namespace errors — the caller retries at the
 next registration; it never writes `job_triggers` directly.
@@ -7459,6 +7861,17 @@ next registration; it never writes `job_triggers` directly.
 |-----------|------|-------------|
 | jobs | `SystemJobDecl[]` |  |
 | opts | `{ timeoutMs: number; connection: NatsConnection }` |  |
+
+### `decodeMeshWindow(raw): Map<number, Buffer<ArrayBufferLike>>`
+
+Decode the rendezvous into the window map — reader side (every consumer
+ boot-sync AND the KMS boot adoption). Tolerant of the legacy single-
+ generation shape; strict on corruption (a corrupt rendezvous is a
+ fail-closed boot, never a guess).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| raw | `string` |  |
 
 ### `defaultCurrencyForLang(lang): string`
 
@@ -7740,6 +8153,16 @@ The source's effective format — a `*.uuid` semantic slot IS a uuid.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | input | `EmitServiceDocsInput` |  |
+
+### `encodeMeshWindow(entries): string`
+
+Encode the authoritative window — writer side (KMS). Every generation
+ in-window travels; the current pointer is derived, never a second
+ source of truth.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| entries | `ReadonlyMap<number, Buffer<ArrayBufferLike>>` |  |
 
 ### `enforceHttpRbac(user, requiredPermissions, mode): void`
 
@@ -8232,6 +8655,8 @@ Returns `undefined` for entities not marked with `@Cached()`.
 |-----------|------|-------------|
 | ctor | `(args: any[]) => any` |  |
 
+### `getInstanceId(): string`
+
 ### `getLogOptions(): Readonly<LoggerState>`
 
 ### `getMessageKeyProvider(): MessageKeyProvider \| null`
@@ -8296,6 +8721,12 @@ script).
 ### `getSharedConfig(): SharedConfig`
 
 ### `getTelemetryConfig(): TelemetryConfig`
+
+### `getVaultSecrets(): VaultSecrets`
+
+The boot-wired vault — throws when accessed before the factory slot ran.
+ A consumer asking for secrets before the loader exists is a wiring bug
+ and must be loud, never a silent null.
 
 ### `hashApiKey(key): string`
 
@@ -8407,7 +8838,7 @@ role_mappings write-path guard (rejection, not silent non-coverage):
   `access.<path>.*`  → LEGAL wildcard (any non-empty path; `*` only as
                        the trailing whole segment)
   `access.<leaf>`    → LEGAL exact — only when the key is a REAL leaf:
-                       bare namespaces (`access.system.job`) and typos
+                       bare namespaces (`access.system.chancellor`) and typos
                        are ILLEGAL, not dead grants. Requires `leafKeys`
                        (the inventory of derived leaf keys); absent =
                        structural check only.
@@ -8995,6 +9426,20 @@ census-wide lexicon of all service schemas for option labels).
 |-----------|------|-------------|
 | dicts | `Record<string, string>[]` |  |
 
+### `migrateAndEnforceDeclarations(vault, execute, ownSchema, serviceName, declarations): Promise<void>`
+
+Just-in-time migration + generation + fail-closed enforcement, extracted
+ from the boot wiring so the unit is testable without Redis/NATS singletons.
+ Exported for the persistent spec — not a consumer API.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| vault | `VaultSecrets` |  |
+| execute | `VaultSqlExecutor` |  |
+| ownSchema | `string` |  |
+| serviceName | `string` |  |
+| declarations | `typeOperator` |  |
+
 ### `migrateVisibleKeyPrefs(stored): VisibleKeyPrefs`
 
 Migrate a stored prefs blob of any version to the current schema.
@@ -9116,14 +9561,14 @@ roles path. Throws on empty payload or missing `sub` claim.
 |-----------|------|-------------|
 | col | `MetaColumn` |  |
 
-### `openEnvelope(envelope, keyResolver): OpenedEnvelope`
+### `openEnvelope(envelope, keyResolver): Promise<OpenedEnvelope>`
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | envelope | `MessageEnvelope` |  |
-| keyResolver | `(generation: number) => Buffer<ArrayBufferLike> \| null` |  |
+| keyResolver | `(generation: number) => Uint8Array<ArrayBufferLike> \| null` |  |
 
-### `openFieldValue(dek, value): string`
+### `openFieldValue(dek, value): Promise<string>`
 
 Open a sealed field value. Authentication failure ALWAYS throws
 FieldIntegrityViolationError — a tampered or foreign ciphertext is never
@@ -9131,7 +9576,7 @@ silently mis-decrypted.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| dek | `Buffer` |  |
+| dek | `Uint8Array` |  |
 | value | `string` |  |
 
 ### `operationIdFor(method, path): string`
@@ -9354,6 +9799,12 @@ payloads. Never throws, never exposes payload content.
 |-----------|------|-------------|
 | payload | `Uint8Array` |  |
 
+### `peekVaultSecrets(): VaultSecrets \| null`
+
+Presence probe for optional consumption paths (auth wiring resolves
+ before the vault slot in early boot — lazy consumers re-read after
+ `invalidateAuthConfig`). Never use this to skip required secrets.
+
 ### `pgDivScale(a, b): number`
 
 PostgreSQL-faithful result scale for `x / y` (mirrors `select_div_scale`):
@@ -9376,6 +9827,25 @@ The connection URL is printed with the password stripped.
 |-----------|------|-------------|
 | probe | `SqlVersionProbe` |  |
 | databaseUrl | `string` |  |
+
+### `pinSubjectFor(subject, instanceId): string`
+
+The instance-pinned shadow subject for a canonical subject. Pinned
+traffic is ephemeral core NATS by construction: stream captures are
+per-subject exact and no platform stream ever captures `pin.>`, so a
+pinned message can never persist into a durable it does not belong to.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| subject | `string` |  |
+| instanceId | `string` |  |
+
+### `potUnassignedNavLeaves(nodes, opts): ModuleNavNode[]`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| nodes | `typeOperator` |  |
+| opts | `PotUnassignedNavLeavesOpts` |  |
 
 ### `pow10(n): bigint`
 
@@ -9430,6 +9900,15 @@ itself: `publishPresence(NatsClient, entityType, entityUuid, delta)`.
 | entityUuid | `string` |  |
 | delta | `PresenceDelta` |  |
 
+### `readActiveRotation(execute): Promise<ActiveRotation \| null>`
+
+Pull the in-flight rotation, if any — singular by design (D9.3), so at
+ most one row can be active. Retired rotations are history, not state.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| execute | `QueryExecutor` |  |
+
 ### `readSecurityRateLimitConfig(): SecurityRateLimitConfig`
 
 ### `readServiceVersion(): string`
@@ -9437,6 +9916,21 @@ itself: `publishPresence(NatsClient, entityType, entityUuid, delta)`.
 Read service version from the deployed package.json — resolved by
 walking up from the entry file (`detectPackageIdentity`), so it is
 cwd-independent and always the same package as the service identity.
+
+### `rearmSystemJobs(keys, opts): Promise<RetractRearmResult[]>`
+
+Rearm (restore) system-keyed trigger rows — the reverse cascade. This is
+the explicit owner-driven inverse of a retract, never a code-driven
+resurrection: the materialize never-resurrect guard keeps blocking
+re-declarations, while this verb is exactly the restore path the guard
+itself prescribes. A missing row reports `not_found` — pair with a
+declareSystemJobs pass right after so first-enable and re-enable
+converge.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| keys | `string[]` |  |
+| opts | `{ timeoutMs: number; connection: NatsConnection }` |  |
 
 ### `reconcileOrder(dir): { added: string[]; dropped: string[] }`
 
@@ -9553,8 +10047,14 @@ the port on every interface. Explicit host keeps the bind honest:
   socket — IPv4 wildcard, never an implicit IPv6 one);
 - `127.0.0.1` otherwise (dev services never leave the loopback).
 
-There is no opt-in: no config row, no option field — an IPv6 or
-interface-specific bind is simply not a supported deployment shape.
+There is no opt-in beyond the deployment-shape env: no config row, no
+option field — an IPv6 or interface-specific bind is simply not a
+supported deployment shape. The single override is `BIND_HOST` — the
+polyglot-platform deployment-shape variable (python dev containers carry
+it by doctrine): a dev container needs the production socket shape
+(wildcard, or the published port is unreachable-by-construction) WITHOUT
+the production trust/cookie posture that NODE_ENV couples in. Host dev
+never sets it and keeps the loopback bind.
 
 ### `resolvePath(payload, path): unknown`
 
@@ -9666,6 +10166,20 @@ the OLD endpoint) before the delegate swap.
 | serviceName | `string` |  |
 | serviceVersion | `string` |  |
 
+### `retractSystemJobs(keys, opts): Promise<RetractRearmResult[]>`
+
+Retract (soft-delete) system-keyed trigger rows — the disarm half of a
+dynamic arming cascade (e.g. herald notification rules). Same namespace
+prefixing as declareSystemJobs: the caller can only lifecycle its own
+`<svc>.` keys. User disablement stays supreme because the ONLY actor who
+can retract a key is the owner service itself, driven by its own
+governed surface.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| keys | `string[]` |  |
+| opts | `{ timeoutMs: number; connection: NatsConnection }` |  |
+
 ### `reviveAddInterval(at, interval, tz): Date`
 
 Add a `'N unit'` interval to `at` on the WALL calendar of `tz`
@@ -9709,7 +10223,7 @@ This is the successor's `default_from` — the `at`-axis boundary.
 | every | `string` |  |
 | tz | `string` |  |
 
-### `rewrapEnvelope(envelope, keyResolver, newKey, newGeneration): string`
+### `rewrapEnvelope(envelope, keyResolver, newKey, newGeneration): Promise<string>`
 
 Cryptographic copy — the KMS ReEncrypt primitive (TOC-5b, D2-(ii)
 ratified 2026-12-09): decrypt the ciphertext and re-encrypt the EXACT
@@ -9723,8 +10237,8 @@ never rewrap — it publishes fresh messages instead.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | envelope | `MessageEnvelope` |  |
-| keyResolver | `(generation: number) => Buffer<ArrayBufferLike> \| null` |  |
-| newKey | `Buffer` |  |
+| keyResolver | `(generation: number) => Uint8Array<ArrayBufferLike> \| null` |  |
+| newKey | `Uint8Array` |  |
 | newGeneration | `number` |  |
 
 ### `rewriteLucideBarrelImports(code): LucideRewriteResult`
@@ -9863,6 +10377,18 @@ keeps croner.
 |-----------|------|-------------|
 | raw | `unknown` |  |
 
+### `schemaHasStaleRows(execute, schema, belowGeneration): Promise<boolean>`
+
+Does the given schema still hold live rows below the target generation?
+ The service-local completion probe — small-table reality makes the scan
+ irrelevant cost-wise (piece 10: il costo è irrilevante).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| execute | `QueryExecutor` |  |
+| schema | `string` |  |
+| belowGeneration | `number` |  |
+
 ### `schemaHonestyIssue(field, prop): string \| null`
 
 `property` honesty gate — the declared name implies a format the schema
@@ -9875,19 +10401,19 @@ satisfies the hint; a bare `type:"string"` is a lie.
 | field | `string` |  |
 | prop | `Record<string, unknown>` |  |
 
-### `sealEnvelope(key, generation, payload, headers): string`
+### `sealEnvelope(key, generation, payload, headers): Promise<string>`
 
 Seal payload + sensitive headers into the wire envelope string.
 `key` is the 32-byte generation key from the MessageKeyProvider.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| key | `Buffer` |  |
+| key | `Uint8Array` |  |
 | generation | `number` |  |
 | payload | `unknown` |  |
 | headers | `Record<string, string>` |  |
 
-### `sealFieldValue(dek, subject, plaintext): string`
+### `sealFieldValue(dek, subject, plaintext): Promise<string>`
 
 Seal a plaintext field value under the subject's DEK.
 `subject` must never contain `:` — the format grammar forbids it
@@ -9895,7 +10421,7 @@ Seal a plaintext field value under the subject's DEK.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| dek | `Buffer` |  |
+| dek | `Uint8Array` |  |
 | subject | `string` |  |
 | plaintext | `string` |  |
 
@@ -10086,6 +10612,12 @@ Store the cache port and Redis info (called once after Redis connects).
 |-----------|------|-------------|
 | config | `SharedConfig` |  |
 
+### `setVaultSecrets(vault): void`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| vault | `VaultSecrets` |  |
+
 ### `sheetsFromNav(nav): DocSheet[]`
 
 `nav.sheets` → documentable sheet surfaces.
@@ -10112,6 +10644,10 @@ material this THROWS — an unsigned internal request must never reach the wire.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | d | `DecimalInput` |  |
+
+### `snapshotCallables(): typeOperator`
+
+Live snapshot read by createMicroservice after `onReady` subscriptions run.
 
 ### `sortNavNodes(nodes, labelOf): ModuleNavNode[]`
 
@@ -10202,6 +10738,17 @@ Example:
   &#125;); |
 | verify | `NatsRouteVerify` |  |
 
+### `sweepCryptoKeys(ports): Promise<SweepOutcome>`
+
+Execute one sweep pass over the owned schema. Never throws for row-level
+ physics — per-row failures are counted evidence, the pass completes and
+ the truth is reported; infrastructure failures (executor throws) DO
+ propagate — a dead database is not a partial sweep, it is no sweep.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| ports | `SweepPorts` |  |
+
 ### `syncMeshFromInfra(store, ports): Promise<MeshSyncOutcome>`
 
 Boot/hint sync — pull the mesh rendezvous into the RAM store and pin the
@@ -10216,10 +10763,13 @@ Boot/hint sync — pull the mesh rendezvous into the RAM store and pin the
 
 Synthetic `is_system` AuthUser for service-initiated outbound calls —
 the governed path for operations with no acting user (welcome emails on
-self-registration, scheduled jobs, lifecycle work). Same shape the
-is_system API-key path produces in verify-api-key.ts: RBAC bypasses via
-`isSystem`, so the call must ALWAYS travel the governed fabric — the
-sealed envelope (NATS) / provenance signature (HTTP) IS the proof, and a user-less service cannot forge it.
+self-registration, scheduled jobs, lifecycle work). A system process is
+NOT a user: it carries NO permissions at all, and RBAC lets it pass ONLY
+where the route explicitly declares `Permission.SYSTEM_PROCESS` — every
+legitimate machine flow is visible in the route's declaration, never
+implicit in a bypass. The call must ALWAYS travel the governed fabric —
+the sealed envelope (NATS) / provenance signature (HTTP) IS the proof,
+and a user-less service cannot forge it.
 
 `initiator` records WHO triggered the send (the real session actor when
 one exists, else the service code) — it is audit metadata, not identity.
@@ -10434,6 +10984,20 @@ every used token requires its field; unused slots must NOT be supplied
 | pattern | `SequencePattern` |  |
 | partitions | `Partial<Record<SequenceSezToken, string>> \| undefined` |  |
 
+### `vaultSubject(scope, key): string`
+
+The DEK custody subject for a vault secret — one DEK per secret, the
+ unit of crypto-shredding and rotation. DASH-separated, never colons:
+ the envelope grammar embeds the subject in the ciphertext itself
+ (`enc:v1:<subject>:<payload>` — field-crypto.ts), so colons are format-
+ forbidden. Dash is unambiguous because scope/key are snake-only
+ identifiers (`[a-z0-9_]`) — the separator can never appear inside them.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| scope | `string` |  |
+| key | `string` |  |
+
 ### `verifyAccessToken(token, oidc): Promise<JwtClaims>`
 
 Verify a Bearer access token against the configured IDP.
@@ -10585,6 +11149,16 @@ with a settable `eventPort`.
 |-----------|------|-------------|
 | dal | `{ eventPort: EntityEventPort; ramIndexEventHandler: (event: { entity: string; uuid: string; action: string; version: bigint }) => Promise<void> }` |  |
 | serviceCode | `string` |  |
+
+### `wireRotationSweep(ports): Promise<void>`
+
+Wire both triggers. Returns nothing — the wiring is fire-and-forget
+ lifecycle machinery, and every failure mode inside is loud-but-never-
+ fatal (the next trigger or the next boot converges).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| ports | `RotationSweepWiringPorts` |  |
 
 ### `withCache(repo, port, logger): R`
 

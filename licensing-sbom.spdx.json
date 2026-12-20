@@ -1002,9 +1002,9 @@
       "copyrightText": "Copyright (c) Microsoft Corporation."
     },
     {
-      "SPDXID": "SPDXRef-Package--types-node-24.13.3",
+      "SPDXID": "SPDXRef-Package--types-node-24.19.4",
       "name": "@types/node",
-      "versionInfo": "24.13.3",
+      "versionInfo": "24.19.4",
       "downloadLocation": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node",
       "licenseConcluded": "MIT",
       "licenseDeclared": "MIT",
@@ -1342,6 +1342,15 @@
       "licenseConcluded": "MIT",
       "licenseDeclared": "MIT",
       "copyrightText": "Copyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-csv-stringify-6.6.0",
+      "name": "csv-stringify",
+      "versionInfo": "6.6.0",
+      "downloadLocation": "https://csv.js.org/stringify",
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION"
     },
     {
       "SPDXID": "SPDXRef-Package-data-uri-to-buffer-4.0.1",
@@ -2487,9 +2496,9 @@
       "copyrightText": "Copyright 2012-2024 (c) Mihai Bazon <mihai.bazon@gmail.com>"
     },
     {
-      "SPDXID": "SPDXRef-Package-undici-types-7.18.2",
+      "SPDXID": "SPDXRef-Package-undici-types-7.24.6",
       "name": "undici-types",
-      "versionInfo": "7.18.2",
+      "versionInfo": "7.24.6",
       "downloadLocation": "https://undici.nodejs.org",
       "licenseConcluded": "MIT",
       "licenseDeclared": "MIT",
