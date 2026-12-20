@@ -85,19 +85,27 @@ export class MessageKeyProvider {
       });
   }
 
-  /** Re-read the material row and re-derive the live generation window. */
+  /** Re-read the material row and re-derive the live generation window.
+   *  The swap is atomic BY CONSTRUCTION: derivations are async (Web Crypto),
+   *  so a clear-then-refill would open a window where every consumer lookup
+   *  fails — one unknown-generation junk message would blank valid service
+   *  (the W5 race, arch-polyglot §13.85). Keys are derived into a fresh map
+   *  and swapped in one synchronous assignment at the end: the old window
+   *  keeps serving for the whole refresh. A null/failed read changes nothing
+   *  — transient vault outages never wipe keys whose retention window is
+   *  days wide by design. */
   async refresh(): Promise<void> {
     const material = await this.reader();
-    this.keys.clear();
-    this.currentGeneration = null;
     if (!material) return;
+    const next = new Map<number, Uint8Array>();
     await Promise.all(
       Object.entries(material.generations ?? {}).map(async ([gen, partB]) => {
         const g = Number(gen);
-        if (Number.isFinite(g) && partB) this.keys.set(g, await deriveMessageKey(this.partA, partB, g));
+        if (Number.isFinite(g) && partB) next.set(g, await deriveMessageKey(this.partA, partB, g));
       }),
     );
-    if (this.keys.has(material.generation)) this.currentGeneration = material.generation;
+    this.keys = next;
+    this.currentGeneration = next.has(material.generation) ? material.generation : null;
   }
 
   ready(): boolean {
