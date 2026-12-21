@@ -10,10 +10,10 @@ import { MessageKeyProvider, setMessageKeyProvider, deriveMessageKey, MESSAGE_KE
 // Web Crypto completes on the threadpool — real event-loop turns, which
 // fake timers freeze. A captured real setImmediate keeps the loop turning
 // while the test advances the fake clock.
-// The registrar reaches the STATIC NatsClient for the gateway_online
-// broadcast subscription — bypassing the injected instance. Overwriting the
-// module export is the only interception point; the export delegates to the
-// test's current mock so per-test reply batches keep working.
+// The static module export is intercepted so per-test reply batches keep
+// working regardless of which reach-path the registrar uses (pre-R.50 this
+// intercepted the beacon subscription; the mechanism is extinct, the
+// interception stays as harness hygiene).
 let activeNatsMock: {
   subscribe: (...args: never[]) => unknown;
   getConnection: (...args: never[]) => unknown;

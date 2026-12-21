@@ -7,7 +7,7 @@
  *     `jobs.ctl.triggers.materialize`) — code-owned contract declared in
  *     code, schedule seeded then user-governed
  *   a failed materialize is non-fatal — the 30s interval tick and the
- *     `service.gateway_online` broadcast keep retrying until it lands
+ *     process interval keeps retrying until it lands (R.50: beacon extinct)
  *   the callable is bound through `makeNatsRoutes` on the service's own
  *     subject with a payload contract — an undeclared callable is
  *     unscheduleable (JH's trigger target check would refuse it)
@@ -113,18 +113,6 @@ describe("partition-maintenance-job — governed materialize", () => {
 
     // Now materialized — further ticks are no-ops.
     await tick();
-    expect(h.declareJobs).toHaveBeenCalledTimes(2);
-  });
-
-  it("a failed materialize also retries on the service.gateway_online broadcast", async () => {
-    h.declareJobs.mockRejectedValueOnce(new Error("timeout"));
-    await mountPartitionMaintenanceJob({ needed: true, run: h.run, i18nNs: () => h.i18nNs });
-    await waitFor(() => expect(h.declareJobs).toHaveBeenCalledTimes(1));
-
-    const onGateway = h.subscribeShielded.mock.calls.find(
-      (c) => c[0] === "service.gateway_online",
-    )![1] as () => Promise<void>;
-    await onGateway();
     expect(h.declareJobs).toHaveBeenCalledTimes(2);
   });
 });

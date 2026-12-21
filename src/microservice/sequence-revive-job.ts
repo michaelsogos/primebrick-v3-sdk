@@ -36,10 +36,8 @@
  */
 
 import { makeNatsRoutes, serviceLaneVerify } from "../nats/nats-routes.js";
-import { NatsClient } from "../nats/nats-client.js";
 import { declareSystemJobs } from "../nats/system-jobs.js";
 import { setProcessInterval } from "../lifecycle/process-registry.js";
-import { SERVICE_SUBJECTS } from "../service/service-lifecycle-subjects.js";
 import { currentServiceCode } from "../service/service-identity.js";
 import { ValidationError } from "../http/rpc-router.js";
 import { logger } from "../lifecycle/logger.js";
@@ -158,12 +156,11 @@ export async function mountSequenceReviveJob(
     }
   };
 
-  // Materialize now; if primebrick-chancellor is unreachable the interval + the
-  // gateway_online broadcast (ecosystem restart — services re-register)
-  // keep retrying.
+  // Materialize now; if primebrick-chancellor is unreachable the interval
+  // keeps retrying — convergence is rendezvous-by-repetition (R.50: the
+  // gateway_online beacon is extinct, the 30s cadence is the mechanism).
   void tryDeclare("boot");
   setProcessInterval(`${svc}-sequence-revive-materialize-retry`, ARM_RETRY_MS, () => {
     void tryDeclare("interval");
   });
-  await NatsClient.subscribe(SERVICE_SUBJECTS.GATEWAY_ONLINE, () => tryDeclare("gateway_online"));
 }
