@@ -58,11 +58,6 @@ export type AuthUser = {
    *  for tenant scoping without cross-schema reads. Null for org-less users
    *  and system keys. */
   org_uuid?: string | null;
-  /** Resolved team membership — the internal team UUIDs the user belongs to.
-   *  Same doctrine as `org_uuid`: resolved by the BE at proxy time (cached),
-   *  serialized downstream so services resolve team-granted access without
-   *  cross-schema reads. Absent/empty for team-less users and system keys. */
-  team_uuids?: string[];
   /** IDP username (from `name`, `username`, or `preferred_username` claim). */
   idp_username: string | null;
   /** User's preferred locale (BCP-47, e.g. `it-IT`) — resolved from the
@@ -99,8 +94,6 @@ export interface GatewayConfig {
     idp_org?: string;
     /** Header name carrying the resolved internal organization UUID (tenant key). */
     org_uuid?: string;
-    /** Header name carrying the resolved team membership UUIDs (comma-joined). */
-    team_uuids?: string;
     idp_username?: string;
     /** Header name for the full resolved AuthUser (GATEWAY-RESOLVED mode) */
     permissions?: string;

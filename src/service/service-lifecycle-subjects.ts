@@ -29,7 +29,29 @@ export const SERVICE_SUBJECTS = {
    * new-generation registrars IGNORE it (mixed-fleet strangler window).
    */
   GATEWAY_ONLINE: "service.gateway_online",
+  /**
+   * Docs-pack hash announcement (R.52) — the channel for pack-serving
+   * services that NEVER publish service.register (the backend itself: it
+   * IS the registry). Bricks never use it — their hash travels free
+   * inside their registration frames; this subject exists solely so the
+   * backend can announce on the same pull-on-change contract instead of
+   * being polled on a timer.
+   */
+  DOCS_PACK_ANNOUNCE: "service.docs_pack_announce",
 } as const;
+
+/**
+ * Hash announcement for non-registering pack servers (R.52) — same
+ * pull-on-change semantics as the `docs_pack_hash` field of
+ * ServiceRegisterPayload: the AI pulls only when the hash is new or
+ * changed. Published on the 30s repetition cadence — rendezvous by
+ * repetition covers restarts of either side with zero steady-state cost
+ * beyond the tiny frame itself.
+ */
+export interface ServiceDocsPackAnnouncePayload {
+  code: string;
+  docs_pack_hash: string;
+}
 
 export interface ServiceHealthCheck {
   ok: boolean;
@@ -150,6 +172,18 @@ export interface ServiceRegisterPayload extends ServiceHeartbeatPayload {
    * not match its package name must be declared in the artifact.
    */
   code_source?: "derived" | "override";
+  /**
+   * Docs-pack content hash (R.52) — the pull-on-change key. The brick
+   * computes it once per process from `dist/docs-pack/` (content-only:
+   * per-file sha256 entries + the openapi artifact, canonically sorted —
+   * `generated_at` never participates, so a rebuild without doc edits
+   * yields the identical hash) and repeats it in every registration frame
+   * at zero marginal cost. The AI pulls the pack ONLY when the announced
+   * hash is new or changed — steady state is zero pulls, identical
+   * instances cost one pull total, and absent packs declare nothing so
+   * they are never even queried.
+   */
+  docs_pack_hash?: string;
 }
 
 export interface ServiceUnregisterPayload {
