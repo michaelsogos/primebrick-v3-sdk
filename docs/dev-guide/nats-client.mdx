@@ -280,6 +280,50 @@ is never deleted and recreated — that would replay the entire stream
 history to a re-reading consumer. Convergence failure is logged, never
 boot-fatal.
 
+## Stream retention — durability is bounded, never eternal
+
+Every stream in the mesh carries a bounded staleness horizon (`max_age`).
+Durable means **contingency inside the bound**: a consumer that restarts
+within the horizon catches up on everything it missed; a consumer gone
+longer than the horizon has lost those messages by design. Nothing in the
+mesh lives forever — that is a security contract, not hygiene: envelope
+encryption keys rotate hourly and generations are physically destroyed
+after 7 days, so a message that outlived its key generation would be
+permanent undecryptable garbage. Bounded retention is what makes the key
+destruction honest.
+
+The ratified envelope (2026-11-26):
+
+| knob | value | meaning |
+|---|---|---|
+| floor | 1h (`MESH_RETENTION_FLOOR_SECS`) | below this a consumer restart could never catch up — pointless |
+| cap | 7d (`MESH_RETENTION_CAP_SECS`) | the key-history window — ciphertext and the generations that sealed it expire together |
+| work-stream default | 72h (`WORK_STREAM_DEFAULT_MAX_AGE_SECS`) | what a service gets when it declares nothing |
+
+Enforcement is construction, not verification:
+
+- **Service work streams** — the per-service `<SERVICECODE>` workqueue
+  stream created by `makeNatsRoutes` for `durable` routes is born bounded
+  at the 72h default. The object form `durable: { max_age_secs }` declares
+  the per-stream override **once**; values outside the envelope throw at
+  boot (`assertWithinMeshRetentionEnvelope`), and two conflicting overrides
+  on routes sharing one stream are a boot-time contract violation — never
+  a silent clamp.
+- **Stream convergence** — `ensureStream` reconciles a declared
+  `maxAgeSecs` onto an existing stream exactly like subjects: the owner's
+  next boot converges the live config. Undeclared means no opinion — direct
+  callers opting out never touch the live config (the factory always
+  declares, so platform streams are always governed).
+- **The JOBS stream** carries the 7d cap: schedule declarations that expire
+  are re-armed by chancellor's periodic reconcile (`reconcile_interval_ms`,
+  default 5 minutes) and payload sources are republished by the 12h reseal
+  cycle — expiry of state-carrying messages is absorbed by machinery that
+  already exists, never by operator intervention.
+
+Per-message TTL (`Nats-TTL`) remains the exception tool for messages with
+individual shorter lifetimes — never the mechanism for the platform-wide
+contract.
+
 ## Next steps
 
 - [Authentication](authentication) — verifyNatsMessage and auth headers

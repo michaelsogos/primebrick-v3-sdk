@@ -22,7 +22,12 @@
 import { createInbox, headers as natsHeaders, type Msg, type NatsConnection, type Subscription } from "@nats-io/transport-node";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { decodeInboundMessage, encodeOutboundMessage, messageWithInboundView } from "./message-codec.js";
-import { NatsClient, publishJobResultMessage } from "./nats-client.js";
+import {
+  NatsClient,
+  publishJobResultMessage,
+  assertWithinMeshRetentionEnvelope,
+  WORK_STREAM_DEFAULT_MAX_AGE_SECS,
+} from "./nats-client.js";
 import { internalIdentityHeaders } from "../http/internal-client.js";
 import { extJsonParse, extJsonStringify } from "../json/ext-json.js";
 import { verifyNatsMessage } from "../auth/verify-nats.js";
@@ -154,8 +159,16 @@ export interface NatsRoute<TReq = unknown> {
    * middleware — the declaration is identical, only the transport changes.
    * THE default for state-carrying work items (durability doctrine);
    * absence is legitimate only for the governed ephemeral exceptions.
+   *
+   * Retention honesty contract (ratified 2026-11-26, WP-C): the work stream
+   * is born bounded — `WORK_STREAM_DEFAULT_MAX_AGE_SECS` (72h) when the plain
+   * `true` form is used. The object form declares a per-stream override ONCE
+   * (`max_age_secs`); values outside the ratified envelope
+   * [floor 1h, cap 7d] are rejected at boot — retention is construction,
+   * never a tunable a service can forget. Durable = contingency inside the
+   * bound, never eternity: consumers must restart within the horizon.
    */
-  durable?: boolean;
+  durable?: boolean | { max_age_secs?: number };
   /**
    * The ONE service call. An object the handler returns is carried onto
    * the `jobs.result.*` outcome message as `report` (same convention as
@@ -272,8 +285,36 @@ async function verifyAndAuthorize(
  * construction (one route per subject), satisfying the workqueue
  * single-consumer-group constraint.
  */
+/**
+ * Per-stream retention declarations inside this process — the override is
+ * declared ONCE per stream (ratified): two different `max_age_secs` values
+ * on routes sharing the service stream are a contract violation, loud at
+ * boot. Routes that don't express a preference (`true`) yield to the one
+ * declared override; silence everywhere means the 72h default.
+ */
+const streamRetentionDeclarations = new Map<string, number>();
+
+function resolveStreamMaxAgeSecs<TReq>(streamName: string, route: NatsRoute<TReq>): number {
+  const declared =
+    typeof route.durable === "object" && route.durable !== null ? route.durable.max_age_secs : undefined;
+  if (declared !== undefined) {
+    assertWithinMeshRetentionEnvelope(declared, `route ${route.subject}`);
+    const previous = streamRetentionDeclarations.get(streamName);
+    if (previous !== undefined && previous !== declared) {
+      throw new Error(
+        `stream ${streamName}: conflicting max_age_secs declarations (${previous}s vs ${declared}s) — ` +
+          `the per-stream override is declared ONCE; routes sharing a stream must agree`,
+      );
+    }
+    streamRetentionDeclarations.set(streamName, declared);
+    return declared;
+  }
+  return streamRetentionDeclarations.get(streamName) ?? WORK_STREAM_DEFAULT_MAX_AGE_SECS;
+}
+
 async function subscribeDurableRoute<TReq>(route: NatsRoute<TReq>, deps: NatsRouterDeps): Promise<void> {
   const streamName = deps.serviceCode.toUpperCase().replace(/[^A-Z0-9]/g, "_");
+  const maxAgeSecs = resolveStreamMaxAgeSecs(streamName, route);
   // Union-merge with any existing capture set — a service registering
   // durable routes in multiple makeNatsRoutes batches must not shrink
   // the stream's subjects to the latest batch.
@@ -286,7 +327,7 @@ async function subscribeDurableRoute<TReq>(route: NatsRoute<TReq>, deps: NatsRou
   } catch {
     // Stream absent — first durable route creates it with this subject.
   }
-  await NatsClient.ensureStream(streamName, subjects, { retention: "workqueue", syncSubjects: true });
+  await NatsClient.ensureStream(streamName, subjects, { retention: "workqueue", syncSubjects: true, maxAgeSecs });
 
   const durableName = `${deps.serviceCode}-${route.subject.replace(/[^a-zA-Z0-9]/g, "_")}`;
   await NatsClient.jetstreamSubscribe<TReq>({
@@ -391,7 +432,7 @@ export async function makeNatsRoutes<TReq = unknown>(
       for await (const msg of pinShadow) await processCore(msg);
     })();
 
-    if (route.durable === true) {
+    if (route.durable) {
       // Durable handles self-register in the lifecycle registry (hot-reload
       // dedupe inside jetstreamSubscribe) — no core Subscription to return.
       await subscribeDurableRoute(route, deps);
