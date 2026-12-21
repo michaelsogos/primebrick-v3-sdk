@@ -30,6 +30,26 @@ export const WORK_STREAM_DEFAULT_MAX_AGE_SECS = 72 * 3600; // 72h default for se
 
 /** Validate a declared staleness horizon against the ratified envelope —
  *  loud at boot (enforcement by construction), never a silent clamp. */
+/**
+ * The durable publish contract could not be honored: no stream captured the
+ * subject, so the message was NOT durably stored — the delivery guarantee the
+ * primitive exists to provide is absent by construction. Surfaces in exactly
+ * one class regardless of how the transport expresses it (the client throws
+ * `JetStreamNotEnabled` when nothing listens at all; with core interest on
+ * the subject the server answers a malformed ack carrying no stream
+ * sequence — both observed live, WP-D prova). Consumers classify permanent
+ * vs transient publish failures on this name — never on client internals.
+ */
+export class UncapturedSubjectError extends Error {
+  constructor(
+    public readonly subject: string,
+    detail: string,
+  ) {
+    super(`no JetStream stream captures "${subject}" — the publish cannot be durably stored (${detail})`);
+    this.name = "UncapturedSubjectError";
+  }
+}
+
 export function assertWithinMeshRetentionEnvelope(maxAgeSecs: number, owner: string): void {
   if (!Number.isFinite(maxAgeSecs) || maxAgeSecs < MESH_RETENTION_FLOOR_SECS || maxAgeSecs > MESH_RETENTION_CAP_SECS) {
     throw new Error(
@@ -518,7 +538,25 @@ export class NatsClient {
     }
     injectIdentity(natsHeaders);
     injectInto(natsHeaders);
-    const ack = await js.publish(subject, outbound.payload, { headers: natsHeaders });
+    let ack;
+    try {
+      ack = await js.publish(subject, outbound.payload, { headers: natsHeaders });
+    } catch (err) {
+      // The client's own uncaptured signal — reclassify into the sdk-owned
+      // error so consumers never depend on transport internals.
+      if ((err as Error | undefined)?.constructor?.name === "JetStreamNotEnabled") {
+        throw new UncapturedSubjectError(subject, "transport refused the publish");
+      }
+      throw err;
+    }
+    // Malformed ack — no stream sequence means the message was NOT stored in
+    // any stream even though the server answered (observed live when core
+    // interest exists on the subject, WP-D prova): the durable contract is
+    // absent, exactly as impossible as the thrown variant. Never let it
+    // degrade into a downstream crash (BigInt(undefined)) misread as transient.
+    if (typeof ack?.seq !== "number" && typeof ack?.seq !== "bigint") {
+      throw new UncapturedSubjectError(subject, "the ack carries no stream sequence");
+    }
     return BigInt(ack.seq);
   }
 
