@@ -25,7 +25,7 @@ import { makeRpcRouter, type RouteHandler } from "../rpc-router.js";
 import { initAuthConfig, loadAuthConfig } from "../../auth/auth-config-cache.js";
 import { AuthMode, type AuthConfig } from "../../auth/types.js";
 import type { AuthPorts } from "../../auth/verify.js";
-import { extJsonStringify } from "../../json/ext-json.js";
+import { extJsonStringify, extJsonParse } from "../../json/ext-json.js";
 
 let oidcServer: Server;
 let edgeServer: Server;
@@ -125,7 +125,7 @@ describe("edge-auth — factory auth:user with authPorts wired (STANDALONE edge)
       body: "{}",
     });
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.text().then((t) => extJsonParse<any>(t));
     expect(body.actor).toBe(USER_UUID);
   });
 
@@ -137,7 +137,7 @@ describe("edge-auth — factory auth:user with authPorts wired (STANDALONE edge)
       body: "{}",
     });
     expect(res.status).toBe(401);
-    const body = await res.json();
+    const body = await res.text().then((t) => extJsonParse<any>(t));
     expect(body.internal_code).toBe("AUTH_TOKEN_MISSING");
   });
 
@@ -164,7 +164,7 @@ describe("edge-auth — factory auth:user with authPorts wired (STANDALONE edge)
       body: "{}",
     });
     expect(res.status).toBe(401);
-    const body = await res.json();
+    const body = await res.text().then((t) => extJsonParse<any>(t));
     expect(body.internal_code).toBe("AUTH_TOKEN_INVALID");
   });
 });
@@ -185,7 +185,7 @@ describe("edge-auth — microservice shape unchanged (no authPorts wired)", () =
       body: "{}",
     });
     expect(res.status).toBe(401);
-    const body = await res.json();
+    const body = await res.text().then((t) => extJsonParse<any>(t));
     expect(body.internal_code).toBe("AUTH_USER_CONTEXT_MISSING");
   });
 });
