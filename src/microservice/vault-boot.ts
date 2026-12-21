@@ -34,7 +34,7 @@ import { VaultSecrets, type VaultSqlExecutor } from "../vault/vault-secrets.js";
 import { setVaultSecrets } from "../vault/vault-holder.js";
 import { RedisMeshRootStore } from "../kms/redis-mesh-root-store.js";
 import { MeshDekCustody } from "../kms/dek-custody.js";
-import { syncMeshFromInfra, anchorExistsPg } from "../kms/mesh-client-sync.js";
+import { syncMeshFromInfra, anchorExistsPg, maxAnchorGenerationPg } from "../kms/mesh-client-sync.js";
 import { getRedisClient } from "../cache/redis-client.js";
 import { invalidateAuthConfig, loadAuthConfig } from "../auth/auth-config-cache.js";
 import type { SqlPoolPort } from "../secrets/secret-vault.js";
@@ -155,6 +155,8 @@ export async function bootVaultSecrets(deps: VaultBootDeps): Promise<VaultSecret
   await syncMeshFromInfra(meshStore, {
     redisGet: async (key) => redis.get(key),
     anchorExists: () => anchorExistsPg(execute),
+    redisSetNx: async (key, value) => (await redis.set(key, value, { NX: true })) !== null,
+    maxAnchorGeneration: () => maxAnchorGenerationPg(execute),
   });
   const custody = new MeshDekCustody(meshStore);
   const vault = new VaultSecrets({
