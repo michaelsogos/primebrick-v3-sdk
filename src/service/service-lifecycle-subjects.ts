@@ -21,10 +21,12 @@ export const SERVICE_SUBJECTS = {
   UNREGISTER: "service.unregister",
   STALE: "service.stale",
   /**
-   * Published BY the BE once its lifecycle subscriber is up (startup).
-   * Registered services re-send `service.register` — a gateway restart is
-   * the moment that sanitizes service continuity (endpoints, capabilities,
-   * OpenAPI rediscovery). Fire-and-forget: not a poll, the BE never asks.
+   * EXTINCT mechanism (R.50, user-ratified 2026-12-21): nothing in the
+   * platform publishes or consumes this subject anymore — convergence
+   * after a gateway restart is rendezvous-by-repetition alone (the 30s
+   * periodic re-registration, R.48). The constant stays as bus vocabulary
+   * so conformance fixtures can publish the legacy frame and measure that
+   * new-generation registrars IGNORE it (mixed-fleet strangler window).
    */
   GATEWAY_ONLINE: "service.gateway_online",
 } as const;
@@ -177,10 +179,9 @@ export interface ServiceStalePayload {
 }
 
 /**
- * Payload for `service.gateway_online` — published by the BE when its
- * lifecycle subscriber is ready. Registered services respond by re-sending
- * `service.register` so the restarted gateway re-ingests identity,
- * endpoints and capabilities (and re-discovers OpenAPI).
+ * Payload shape of the extinct `service.gateway_online` beacon (R.50) —
+ * kept for the conformance fixture publishing legacy frames; nothing in
+ * the platform emits or consumes it.
  */
 export interface ServiceGatewayOnlinePayload {
   /** ISO 8601 timestamp of the gateway boot. */

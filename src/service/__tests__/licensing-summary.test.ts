@@ -14,10 +14,10 @@ import { readLicensingSummary, summarizeLicensingManifest } from "../licensing-s
 import { SERVICE_SUBJECTS } from "../service-lifecycle-subjects.js";
 import { ServiceRegistrar } from "../service-registrar.js";
 
-// The registrar reaches the STATIC NatsClient for the gateway_online
-// broadcast subscription — bypassing the injected instance. Overwriting the
-// module export is the only interception point; the export delegates to the
-// test's current mock.
+// The static module export is intercepted so per-test reply batches keep
+// working regardless of which reach-path the registrar uses (pre-R.50 this
+// intercepted the beacon subscription; the mechanism is extinct, the
+// interception stays as harness hygiene).
 let activeNatsMock: {
   subscribe: (...args: never[]) => unknown;
   getConnection: (...args: never[]) => unknown;
