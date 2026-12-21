@@ -16,6 +16,28 @@ import {
 } from "./message-codec.js";
 import { natsCarrier, extractNatsContext } from "../telemetry/otel.js";
 import { internalIdentityHeaders } from "../http/internal-client.js";
+
+/**
+ * The ratified mesh retention envelope (2026-11-26, WP-C): every mesh
+ * stream carries a bounded staleness horizon inside [floor, cap] — durable
+ * means contingency inside the bound, never eternity. The cap doubles as
+ * the encryption key-history window: a message can never outlive the
+ * generations that sealed it, so trimmed keys never strand live ciphertext.
+ */
+export const MESH_RETENTION_FLOOR_SECS = 3600; // 1h floor — below this a consumer restart can never catch up
+export const MESH_RETENTION_CAP_SECS = 7 * 24 * 3600; // 7d cap — autowired to the key-history window, never a second knob
+export const WORK_STREAM_DEFAULT_MAX_AGE_SECS = 72 * 3600; // 72h default for service work streams
+
+/** Validate a declared staleness horizon against the ratified envelope —
+ *  loud at boot (enforcement by construction), never a silent clamp. */
+export function assertWithinMeshRetentionEnvelope(maxAgeSecs: number, owner: string): void {
+  if (!Number.isFinite(maxAgeSecs) || maxAgeSecs < MESH_RETENTION_FLOOR_SECS || maxAgeSecs > MESH_RETENTION_CAP_SECS) {
+    throw new Error(
+      `${owner}: declared max_age ${maxAgeSecs}s is outside the ratified mesh retention envelope ` +
+        `[${MESH_RETENTION_FLOOR_SECS}s floor, ${MESH_RETENTION_CAP_SECS}s cap] — retention is a platform contract, not a service tunable`,
+    );
+  }
+}
 import { msgHeader } from "./msg-headers.js";
 import {
   JOB_RUN_ID_HEADER,
@@ -438,7 +460,8 @@ export class NatsClient {
       if (apiErrCode(error) !== 10058) throw error;
     }
     const wantsSchedules = opts?.allowMsgSchedules === true;
-    if (!wantsSchedules && !opts?.syncSubjects) return;
+    const wantsMaxAge = opts?.maxAgeSecs !== undefined;
+    if (!wantsSchedules && !opts?.syncSubjects && !wantsMaxAge) return;
     const info = await jsm.streams.info(name);
     const cfg = info.config as unknown as Record<string, unknown>;
     let changed = false;
@@ -453,6 +476,18 @@ export class NatsClient {
     ) {
       cfg.subjects = subjects;
       changed = true;
+    }
+    // Declared staleness horizon reconciles exactly like subjects — the
+    // declaration is the truth: an existing stream born unbounded (or
+    // re-declared with a new bound) converges at the owner's next boot.
+    // `max_age` nanoseconds on the wire; undefined declarations never
+    // touch the live config (direct callers opting out of the contract).
+    if (wantsMaxAge) {
+      const wantedNanos = (opts?.maxAgeSecs as number) * 1e9;
+      if (Number(cfg.max_age ?? 0) !== wantedNanos) {
+        cfg.max_age = wantedNanos;
+        changed = true;
+      }
     }
     if (changed) {
       await jsm.streams.update(name, cfg as unknown as typeof info.config);

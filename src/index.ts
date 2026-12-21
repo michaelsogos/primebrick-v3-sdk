@@ -111,6 +111,7 @@ export {
   type GenerateDocsContext,
   type GeneratedDoc,
 } from "./docs-pack/build-docs-pack.js";
+export { computeDocsPackHash } from "./docs-pack/pack-hash.js";
 export { docsPackRouteHandler, DOCS_PACK_ROUTE } from "./docs-pack/serve-docs-pack.js";
 export { fetchDocsPack } from "./docs-pack/docs-pack-client.js";
 export {
@@ -196,6 +197,7 @@ export {
   type ServiceHeartbeatPayload,
   type ServiceRegisterPayload,
   type ServiceUnregisterPayload,
+  type ServiceDocsPackAnnouncePayload,
   type ServiceStalePayload,
   type ServiceHealthCheck,
   type LicensingSummary,
@@ -207,7 +209,15 @@ export { GracefulShutdown, type CleanupFn } from "./lifecycle/graceful-shutdown.
 export { setProcessInterval } from "./lifecycle/process-registry.js";
 
 // NATS
-export { NatsClient, msgHeader, buildMsgHeaders } from "./nats/nats-client.js";
+export {
+  NatsClient,
+  msgHeader,
+  buildMsgHeaders,
+  MESH_RETENTION_FLOOR_SECS,
+  MESH_RETENTION_CAP_SECS,
+  WORK_STREAM_DEFAULT_MAX_AGE_SECS,
+  assertWithinMeshRetentionEnvelope,
+} from "./nats/nats-client.js";
 export {
   MessageKeyProvider,
   setMessageKeyProvider,
