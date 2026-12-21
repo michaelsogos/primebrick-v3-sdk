@@ -6,6 +6,7 @@ import { joinPath } from "../path/path-utils.js";
 declare const require: (id: string) => unknown;
 import { NatsClient } from "../nats/nats-client.js";
 import { DOCS_PACK_CAPABILITY } from "../docs-pack/manifest.js";
+import { computeDocsPackHash } from "../docs-pack/pack-hash.js";
 import { callNats } from "../nats/nats-routes.js";
 import { detectPackageIdentity } from "./service-identity.js";
 import { logger } from "../lifecycle/logger.js";
@@ -120,6 +121,12 @@ export class ServiceRegistrar {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private readonly pkgName: string;
   private capabilities?: string[];
+  // Docs-pack content hash (R.52): computed lazily on first payload build
+  // and memoized for the process lifetime — the pack is a build artifact,
+  // immutable while the process runs, so re-reading it per frame would be
+  // pure waste. `undefined` (absent pack) is memoized too: a pack never
+  // materializes mid-process.
+  private docsPackHashPromise: Promise<string | undefined> | null = null;
 
   constructor(
     private readonly nats: typeof NatsClient,
@@ -191,8 +198,18 @@ export class ServiceRegistrar {
     }
   }
 
+  private getDocsPackHash(): Promise<string | undefined> {
+    if (!this.docsPackHashPromise) {
+      this.docsPackHashPromise = this.config.docsPackDir
+        ? computeDocsPackHash(this.config.docsPackDir)
+        : Promise.resolve(undefined);
+    }
+    return this.docsPackHashPromise;
+  }
+
   private async buildRegisterPayload(): Promise<ServiceRegisterPayload> {
     const { http_healthy, checks } = await this.runHealthChecks();
+    const docsPackHash = await this.getDocsPackHash();
     return {
       code: this.config.serviceCode,
       base_url: this.config.baseUrl,
@@ -217,6 +234,7 @@ export class ServiceRegistrar {
       schemas: this.config.schemas ?? [],
       code_source: this.config.codeSource,
       ...(this.config.licensing ? { licensing: this.config.licensing } : {}),
+      ...(docsPackHash ? { docs_pack_hash: docsPackHash } : {}),
     };
   }
 
