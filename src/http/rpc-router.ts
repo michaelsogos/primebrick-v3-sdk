@@ -24,7 +24,7 @@ import { verifyApiKey } from "../auth/verify-api-key.js";
 import { HttpHeaderProvider } from "../auth/header-provider.js";
 import { getAuthConfig } from "../auth/auth-config-cache.js";
 import { enforceHttpRbac } from "../auth/rbac-enforce.js";
-import { AuthError } from "../auth/verify.js";
+import { AuthError, type AuthPorts } from "../auth/verify.js";
 import { RbacDeniedError } from "../auth/rbac-enforce.js";
 import { runWithSession, type Session } from "../auth/session-context.js";
 import type { ActionColor, ActionVariant } from "@primebrick/core";
@@ -298,6 +298,17 @@ export interface RpcRouterDeps {
    * after router construction, e.g. `authDependencySetters`).
    */
   apiKeyPort?: ApiKeyPort | (() => ApiKeyPort | null | undefined);
+  /**
+   * Required only when the service itself IS the authenticating edge (the
+   * BE — STANDALONE deployment shape). When wired, `auth: "user"` routes
+   * verify the caller directly: bearer header or `access_token` cookie,
+   * JWT through OIDC discovery, user resolution through these ports.
+   * Microservices NEVER wire this — they stay gateway-resolved by design,
+   * deserializing the edge-provenanced AuthUser headers. Either the ports
+   * or a lazy getter resolved at request time (ports are typically wired
+   * after router construction, e.g. in the BE boot tasks).
+   */
+  authPorts?: AuthPorts | (() => AuthPorts | null | undefined);
   /**
    * Override for the traffic-rate-limit port — defaults to the Redis-backed
    * governed implementation. Either the port or a lazy getter resolved at
@@ -578,6 +589,8 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
 
   const resolveApiKeyPort = (): ApiKeyPort | null | undefined =>
     typeof deps.apiKeyPort === "function" ? deps.apiKeyPort() : deps.apiKeyPort;
+  const resolveAuthPorts = (): AuthPorts | null | undefined =>
+    typeof deps.authPorts === "function" ? deps.authPorts() : deps.authPorts;
   const defaultTrafficPort = makeRedisTrafficPort();
   const resolveTrafficPort = (): TrafficPort => {
     const injected = typeof deps.trafficPort === "function" ? deps.trafficPort() : deps.trafficPort;
@@ -705,7 +718,12 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
       // ── Mandatory middleware chain ──
       let user: AuthUser | undefined;
       if (auth === "user") {
-        user = await verifyHttpRequest(req, getAuthConfig());
+        // Edge-aware verification: when the deployment wired authPorts the
+        // service IS the authenticating edge (BE, STANDALONE shape) and the
+        // caller's own credential — bearer or access_token cookie — is
+        // verified directly. Without ports the service is internal and the
+        // gateway-resolved header deserialization applies unchanged.
+        user = await verifyHttpRequest(req, getAuthConfig(), resolveAuthPorts() ?? undefined);
       } else if (auth === "public" && typeof req.headers["x-user-id"] === "string") {
         // Optional-auth on capability routes (bytepath tickets): anonymous is
         // legal, but when the edge DID authenticate a caller the signed,
