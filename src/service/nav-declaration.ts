@@ -172,13 +172,30 @@ function validateFormPage(form: unknown, path: string): string | null {
 }
 
 /**
+ * Lane-instance grammar — a service code lane-suffixed under its own root
+ * module (`avalon_drivex` with part_of `avalon`) IS the root module
+ * incarnated inside a lane runtime: within the lane world it is the only
+ * avalon, so it inherits the module surface wholesale — FE route prefix,
+ * access namespace, i18n/sheet key namespaces. The lane suffix qualifies
+ * the INSTANCE (registry row, `/svc/` addressing), never the module
+ * surface. System-rooted services keep the nested derivation: the root
+ * anchor cannot express the module code there, so the lane grammar for
+ * system modules is deliberately unexpressed until a lane needs it.
+ */
+export function effectiveModuleCode(code: string, partOf: string): string {
+  if (partOf !== "system" && partOf !== code && code.startsWith(`${partOf}_`)) return partOf;
+  return code;
+}
+
+/**
  * A module's access-axis namespace — `access.{app}.{module}` with the
  * `part_of === code` collapse (same rule as the URL prefix). Declared
  * `access` keys on the nav declaration MUST live under it: job can only
  * gate `access.system.chancellor.*`, never `access.system.settings.*`.
  */
 export function accessNamespace(code: string, partOf: string): string {
-  return partOf === code ? `access.${code}` : `access.${partOf}.${code}`;
+  const mc = effectiveModuleCode(code, partOf);
+  return partOf === mc ? `access.${mc}` : `access.${partOf}.${mc}`;
 }
 
 function validateModuleAccess(
@@ -396,13 +413,15 @@ export function validateNavDeclaration(
     return "endpoints.nav must be an object {route_prefixes, nav, routes?}";
   }
   const d = decl as Record<string, unknown>;
-  // part_of grammar — a service declaration can only be self-rooted or
-  // rooted under the system root; every other root membership is fused,
-  // never declared.
-  if (partOf !== code && partOf !== "system") {
+  // part_of grammar — a service declaration can only be self-rooted,
+  // rooted under the system root, or a lane instance of its own root
+  // module (code lane-suffixed under partOf — effectiveModuleCode); every
+  // other root membership is fused, never declared.
+  const mc = effectiveModuleCode(code, partOf);
+  if (partOf !== code && partOf !== "system" && mc !== partOf) {
     return `endpoints.nav: part_of '${partOf}' must be the module code ('${code}') or 'system' — no other root grammar exists for service declarations`;
   }
-  const modulePrefix = partOf === code ? `/${code}` : `/${partOf}/${code}`;
+  const modulePrefix = partOf === mc ? `/${mc}` : `/${partOf}/${mc}`;
   if (!Array.isArray(d["route_prefixes"]) || d["route_prefixes"].length === 0) {
     return "endpoints.nav.route_prefixes must be a non-empty array of FE path prefixes";
   }
@@ -435,7 +454,7 @@ export function validateNavDeclaration(
     return "endpoints.nav.nav must be an array of {id,label_key,href} links";
   }
   for (let i = 0; i < (d["nav"] as unknown[]).length; i++) {
-    const err = validateNavLink(code, strictlyUnderAny, (d["nav"] as unknown[])[i], `[${i}]`);
+    const err = validateNavLink(mc, strictlyUnderAny, (d["nav"] as unknown[])[i], `[${i}]`);
     if (err) return err;
   }
   const declaredRoutes = new Map<string, string>();
@@ -478,8 +497,8 @@ export function validateNavDeclaration(
         return `${sp}: missing key`;
       }
       const key = sd["key"] as string;
-      if (!key.startsWith(`${code}.`) || !/^[a-z][a-z0-9_]*\.[A-Za-z][A-Za-z0-9_$]*$/.test(key)) {
-        return `${sp}: key '${key}' must be '<module>.<name>' — the '${code}.' namespace prefix is mandatory so services can never collide`;
+      if (!key.startsWith(`${mc}.`) || !/^[a-z][a-z0-9_]*\.[A-Za-z][A-Za-z0-9_$]*$/.test(key)) {
+        return `${sp}: key '${key}' must be '<module>.<name>' — the '${mc}.' namespace prefix is mandatory so services can never collide`;
       }
       if (seen.has(key)) return `${sp}: duplicate sheet key '${key}'`;
       seen.add(key);
@@ -494,8 +513,8 @@ export function validateNavDeclaration(
       }
       if (sd["label_key"] !== undefined) {
         const ns = keyNamespaceOf(sd["label_key"] as string);
-        if (ns === null || !allowedKeyNamespaces(code).has(ns)) {
-          return `${sp} ('${key}'): label_key '${sd["label_key"]}' is outside the module namespace '${code}.*' and CORE namespaces`;
+        if (ns === null || !allowedKeyNamespaces(mc).has(ns)) {
+          return `${sp} ('${key}'): label_key '${sd["label_key"]}' is outside the module namespace '${mc}.*' and CORE namespaces`;
         }
       }
       if (sd["default_options"] !== undefined) {

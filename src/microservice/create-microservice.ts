@@ -135,6 +135,7 @@ import {
   type SequenceReviveJob,
 } from "./sequence-revive-job.js";
 import { readLicensingSummary } from "../service/licensing-summary.js";
+import { effectiveModuleCode } from "../service/nav-declaration.js";
 
 // ─── Options ───────────────────────────────────────────────────────────────
 
@@ -691,9 +692,16 @@ export async function createMicroservice(
       .map((c) => c.entity)
       .filter((e): e is string => e !== undefined),
   );
+  // Nav derivation consumes the EFFECTIVE module code, never the
+  // lane-suffixed instance code: the suffix qualifies the instance
+  // (registration, heartbeat, event subjects), while nav leaves, label
+  // keys and self-rootedness are the module surface — a lane instance
+  // inherits its root module's surface wholesale (nav-declaration's
+  // effectiveModuleCode is the same algebra the enrollment gate applies).
+  const navModuleCode = effectiveModuleCode(serviceCode, options.partOf);
   const mergedNav = mergeBuiltinNav(
     deriveEntityNav(brandedNav?.entityDecls ?? [], options.nav, {
-      module_code: serviceCode,
+      module_code: navModuleCode,
       suppress_entities: builtinOwned,
     }),
     schemas,
@@ -710,9 +718,9 @@ export async function createMicroservice(
       ? {
           ...mergedNav,
           nav: potUnassignedNavLeaves(mergedNav.nav, {
-            module_code: serviceCode,
+            module_code: navModuleCode,
             default_operational_group: mergedNav.default_operational_group,
-            self_rooted: mergedNav.route_prefixes[0] === `/${serviceCode}`,
+            self_rooted: mergedNav.route_prefixes[0] === `/${navModuleCode}`,
           }),
         }
       : mergedNav;
@@ -1146,9 +1154,21 @@ export async function createMicroservice(
     // callable is registered in the same payload-schema sweep. Gated by
     // metadata (`needed`): a service with no maintained surface gets no
     // callable and no trigger.
-    if (options.partitionMaintenance?.needed) {
+    // Lane-instancing doctrine: a lane instance never mounts background
+    // jobs. The lane shares the database and the NATS bus with the machine
+    // world — the module's operational machinery (maintenance, revives,
+    // sweeps) must run exactly once in that shared world, owned by the
+    // machine instance; a lane duplicate would double-fire triggers and
+    // steal work non-deterministically. Lane instances exist for
+    // HTTP/browser regression — the day a lane must test job behavior, the
+    // doctrine grows lane-scoped subjects first.
+    const laneInstanced = !!process.env.PRIMEBRICK_LANE;
+    if (laneInstanced) {
+      logger.info("lane instance — background jobs stay unmounted (the machine instance owns the shared world's operational machinery)", { tags: ["jobs"] });
+    }
+    if (!laneInstanced && options.partitionMaintenance?.needed) {
       await mountPartitionMaintenanceJob(options.partitionMaintenance);
-    } else if (options.partitionMaintenance) {
+    } else if (!laneInstanced && options.partitionMaintenance) {
       logger.info(
         "partition_maintenance: no maintained surface in entity registry — job not declared",
         { tags: ["jobs"] },
@@ -1157,9 +1177,9 @@ export async function createMicroservice(
     // Shared sequence-revive job — same mount contract: the callable is
     // registered in the same payload-schema census; `needed` gates on
     // sequence-surface ownership.
-    if (options.sequenceRevive?.needed) {
+    if (!laneInstanced && options.sequenceRevive?.needed) {
       await mountSequenceReviveJob(options.sequenceRevive);
-    } else if (options.sequenceRevive) {
+    } else if (!laneInstanced && options.sequenceRevive) {
       logger.info(
         "sequence_revive: no sequence surface in entity registry — job not declared",
         { tags: ["jobs"] },
