@@ -24,6 +24,7 @@ const DEFAULT_HEADER_NAMES = {
   idp_code: "x-user-idp-code",
   idp_org: "x-user-idp-org",
   org_uuid: "x-user-org-uuid",
+  team_uuids: "x-user-team-uuids",
   idp_username: "x-user-idp-username",
   permissions: "x-user-permissions",
   is_admin: "x-user-is-admin",
@@ -49,6 +50,7 @@ export function serializeAuthUserToHeaders(
     idp_code: h.idp_code ?? DEFAULT_HEADER_NAMES.idp_code,
     idp_org: h.idp_org ?? DEFAULT_HEADER_NAMES.idp_org,
     org_uuid: h.org_uuid ?? DEFAULT_HEADER_NAMES.org_uuid,
+    team_uuids: h.team_uuids ?? DEFAULT_HEADER_NAMES.team_uuids,
     idp_username: h.idp_username ?? DEFAULT_HEADER_NAMES.idp_username,
     permissions: h.permissions ?? DEFAULT_HEADER_NAMES.permissions,
     is_admin: h.is_admin ?? DEFAULT_HEADER_NAMES.is_admin,
@@ -65,6 +67,7 @@ export function serializeAuthUserToHeaders(
   headers[names.idp_code] = user.idp_code;
   if (user.idp_org) headers[names.idp_org] = user.idp_org;
   if (user.org_uuid) headers[names.org_uuid] = user.org_uuid;
+  if (user.team_uuids && user.team_uuids.length > 0) headers[names.team_uuids] = user.team_uuids.join(",");
   if (user.idp_username) headers[names.idp_username] = user.idp_username;
   headers[names.permissions] = Array.from(user.permissions).join(",");
   headers[names.is_admin] = String(user.isAdmin);
@@ -96,6 +99,7 @@ export function deserializeAuthUserFromHeaders(
     idp_code: h.idp_code ?? DEFAULT_HEADER_NAMES.idp_code,
     idp_org: h.idp_org ?? DEFAULT_HEADER_NAMES.idp_org,
     org_uuid: h.org_uuid ?? DEFAULT_HEADER_NAMES.org_uuid,
+    team_uuids: h.team_uuids ?? DEFAULT_HEADER_NAMES.team_uuids,
     idp_username: h.idp_username ?? DEFAULT_HEADER_NAMES.idp_username,
     permissions: h.permissions ?? DEFAULT_HEADER_NAMES.permissions,
     is_admin: h.is_admin ?? DEFAULT_HEADER_NAMES.is_admin,
@@ -111,6 +115,8 @@ export function deserializeAuthUserFromHeaders(
   const idpCode = headers.getHeader(names.idp_code) ?? "";
   const idpOrg = headers.getHeader(names.idp_org) ?? null;
   const orgUuid = headers.getHeader(names.org_uuid) ?? null;
+  const teamUuidsStr = headers.getHeader(names.team_uuids) ?? "";
+  const team_uuids = teamUuidsStr ? teamUuidsStr.split(",").filter(Boolean) : [];
   const idpUsername = headers.getHeader(names.idp_username) ?? null;
   const permsStr = headers.getHeader(names.permissions) ?? "";
   const permissions = new Set(permsStr ? permsStr.split(",").filter(Boolean) : []);
@@ -130,6 +136,7 @@ export function deserializeAuthUserFromHeaders(
     isSystem,
     idp_org: idpOrg,
     org_uuid: orgUuid,
+    team_uuids,
     idp_username: idpUsername,
   };
 }
