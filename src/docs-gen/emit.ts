@@ -20,11 +20,17 @@
  *
  * `--check` mode diffs a fresh emit against the committed `generated/`
  * without writing it — the release-close freshness gate.
+ *
+ * The route handler's spec is also committed as `docs/openapi.json`
+ * (and drift-checked in `--check` mode): the public docs site steals
+ * that artifact into its API catalog, so the catalog spec is the same
+ * object the service serves at `/api/v1/openapi.json`, released with
+ * the service — never re-extracted by a parallel convention.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
-import { join, relative, sep } from "node:path";
-import type { ModuleNavDeclaration } from "@primebrick/core";
+import { dirExists, fileExists, listFilesRecursive, makeTempDir, mtimeMs, readDir, readTextFile, removeTree, writeTextFile } from "../fs-bun/fs-bun.js";
+import { joinPath, relativePath } from "../path/path-utils.js";
+import { flattenNavLeaves, type ModuleNavDeclaration } from "@primebrick/core";
 import { buildDocsPack } from "../docs-pack/build-docs-pack.js";
 import type { EntityRouteDecl } from "../http/service-routes.js";
 import {
@@ -55,7 +61,7 @@ export interface EmitServiceDocsInput {
   nav?: ModuleNavDeclaration;
   /** `routeHandler.entityDecls` (makeServiceRoutes brand). */
   entity_decls?: EntityRouteDecl[];
-  /** `routeHandler.spec` (makeServiceRoutes brand) → openapi.json. */
+  /** `routeHandler.spec` (makeServiceRoutes brand) → pack openapi.json + committed docs/openapi.json. */
   spec?: Record<string, unknown>;
   /** Own DB schemas (dbEnv.schemas — translations read own-first). */
   own_schemas: string[];
@@ -89,54 +95,49 @@ export interface EmitServiceDocsResult {
   drift: string[];
 }
 
-function newestMtime(dirs: string[]): number {
+async function newestMtime(dirs: string[]): Promise<number> {
   let max = 0;
-  const walk = (dir: string): void => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, e.name);
-      if (e.isDirectory()) walk(full);
-      else if (e.isFile()) {
-        try {
-          max = Math.max(max, statSync(full).mtimeMs);
-        } catch { /* transient */ }
-      }
+  for (const dir of dirs) {
+    if (!(await dirExists(dir))) continue;
+    for (const rel of await listFilesRecursive(dir)) {
+      try {
+        const m = await mtimeMs(joinPath(dir, rel));
+        if (m !== null) max = Math.max(max, m);
+      } catch { /* transient */ }
     }
-  };
-  for (const dir of dirs) if (existsSync(dir)) walk(dir);
+  }
   return max;
 }
 
 /** Boot-time staleness: emit iff the pack is missing or generation inputs
  *  (sources, fe sources, authored docs) changed after it. Without any
  *  sources (deployed image) the built pack stands — never re-emit. */
-export function docsPackStale(service_root: string, pack_dir: string): boolean {
-  const manifest = join(pack_dir, "manifest.json");
-  if (!existsSync(manifest)) return true;
-  if (!existsSync(join(service_root, "src"))) return false;
-  const newest = newestMtime([
-    join(service_root, "src"),
-    join(service_root, "fe", "src"),
-    join(service_root, "docs", "user-guide"),
+export async function docsPackStale(service_root: string, pack_dir: string): Promise<boolean> {
+  const manifest = joinPath(pack_dir, "manifest.json");
+  if (!(await fileExists(manifest))) return true;
+  if (!(await dirExists(joinPath(service_root, "src")))) return false;
+  const newest = await newestMtime([
+    joinPath(service_root, "src"),
+    joinPath(service_root, "fe", "src"),
+    joinPath(service_root, "docs", "user-guide"),
   ]);
-  return newest > statSync(manifest).mtimeMs;
+  return newest > ((await mtimeMs(manifest)) ?? 0);
 }
 
 /** Every `fe/src/*.ts` is a potential dispatch entry — the vite `lib.entry`
  *  map duplicates the same information, the files themselves are the
  *  source. parseRemoteDispatch returns empty maps on non-dispatch files. */
-function discoverFeDispatch(fe_src: string): { file: string; pages?: boolean; sheets?: boolean }[] {
-  return readdirSync(fe_src)
-    .filter((f) => f.endsWith(".ts"))
-    .map((file) => ({ file, pages: true, sheets: true }));
+async function discoverFeDispatch(fe_src: string): Promise<{ file: string; pages?: boolean; sheets?: boolean }[]> {
+  return (await readDir(fe_src))
+    .filter((e) => !e.isDirectory && e.name.endsWith(".ts"))
+    .map((e) => ({ file: e.name, pages: true, sheets: true }));
 }
 
-function listMdx(dir: string, base = dir): Record<string, string> {
-  if (!existsSync(dir)) return {};
+async function listMdx(dir: string): Promise<Record<string, string>> {
+  if (!(await dirExists(dir))) return {};
   const out: Record<string, string> = {};
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, e.name);
-    if (e.isDirectory()) Object.assign(out, listMdx(full, base));
-    else if (e.name.endsWith(".mdx")) out[relative(base, full).split(sep).join("/")] = readFileSync(full, "utf-8");
+  for (const rel of await listFilesRecursive(dir)) {
+    if (rel.endsWith(".mdx")) out[rel] = await readTextFile(joinPath(dir, rel));
   }
   return out;
 }
@@ -154,20 +155,20 @@ export async function emitServiceDocs(input: EmitServiceDocsInput): Promise<Emit
     check,
     report = true,
   } = input;
-  const userGuideDir = join(service_root, "docs", "user-guide");
-  const generatedDir = join(userGuideDir, "generated");
-  const packDir = input.pack_dir ?? join(service_root, "dist", "docs-pack");
-  const feSrc = join(service_root, "fe", "src");
-  const hasFe = existsSync(feSrc);
-  const hasSrc = existsSync(join(service_root, "src"));
+  const userGuideDir = joinPath(service_root, "docs", "user-guide");
+  const generatedDir = joinPath(userGuideDir, "generated");
+  const packDir = input.pack_dir ?? joinPath(service_root, "dist", "docs-pack");
+  const feSrc = joinPath(service_root, "fe", "src");
+  const hasFe = await dirExists(feSrc);
+  const hasSrc = await dirExists(joinPath(service_root, "src"));
   const wantPages = emit_pages ?? (nav !== undefined && hasSrc);
 
   const result: EmitServiceDocsResult = { pages_emitted: 0, pages_skipped: [], pack_files: 0, drift: [] };
 
   // check mode emits into a temp copy inside dist/ (gitignored, and inside
   // the assertWithinRoot boundary) — the committed tree is never written
-  const workRoot = check ? mkdtempSync(join(service_root, "dist", "docs-check-")) : service_root;
-  const emitDir = check ? join(workRoot, "generated") : generatedDir;
+  const workRoot = check ? await makeTempDir(joinPath(service_root, "dist"), "docs-check-") : service_root;
+  const emitDir = check ? joinPath(workRoot, "generated") : generatedDir;
 
   if (wantPages && nav) {
     assertWithinRoot(service_root, emitDir, feSrc);
@@ -187,8 +188,8 @@ export async function emitServiceDocs(input: EmitServiceDocsInput): Promise<Emit
     const routes = collectDocRoutes(nav);
     const sheets = sheetsFromNav(nav);
     if (hasFe) {
-      applyRemoteFacts(
-        { mode: "remote", src_dir: feSrc, dispatch: discoverFeDispatch(feSrc), assertWithinRoot },
+      await applyRemoteFacts(
+        { mode: "remote", src_dir: feSrc, dispatch: await discoverFeDispatch(feSrc), assertWithinRoot },
         routes,
         sheets,
         // the service's own typescript resolves a different package version
@@ -201,8 +202,7 @@ export async function emitServiceDocs(input: EmitServiceDocsInput): Promise<Emit
     const { meta_by_entity, caps_by_entity } = normalizeEntityContext(
       (entity_decls ?? []) as EvaluatedEntityDecl[],
     );
-    if (check) mkdirSync(emitDir, { recursive: true });
-    const rep = generatePageDocs({
+    const rep = await generatePageDocs({
       service_code,
       routes,
       sheets,
@@ -213,16 +213,17 @@ export async function emitServiceDocs(input: EmitServiceDocsInput): Promise<Emit
       foreign_entities: foreignEntitiesFromRegistry(db.registry, service_code),
       idp_name: db.idp_name,
       access_namespace: nav.access,
+      nav_leaves: flattenNavLeaves(nav.nav ?? []).map((l) => ({ href: l.href, label_key: l.label_key })),
       out_dir: emitDir,
     });
     result.pages_emitted = rep.emitted.length;
     result.pages_skipped = rep.skipped;
-    if (report && !check) printDocsReport(rep, emitDir);
+    if (report && !check) await printDocsReport(rep, emitDir);
   }
 
   if (check) {
-    const fresh = listMdx(emitDir);
-    const committed = listMdx(generatedDir);
+    const fresh = await listMdx(emitDir);
+    const committed = await listMdx(generatedDir);
     for (const name of new Set([...Object.keys(fresh), ...Object.keys(committed)])) {
       if (fresh[name] === undefined) result.drift.push(`${name}: committed file has no fresh emit`);
       else if (committed[name] === undefined) result.drift.push(`${name}: not committed`);
@@ -231,7 +232,19 @@ export async function emitServiceDocs(input: EmitServiceDocsInput): Promise<Emit
       else if (fresh[name].replace(/\r\n/g, "\n") !== committed[name].replace(/\r\n/g, "\n"))
         result.drift.push(`${name}: content differs`);
     }
-    rmSync(workRoot, { recursive: true, force: true });
+    if (spec) {
+      const artifactPath = joinPath(service_root, "docs", "openapi.json");
+      const freshSpec = `${JSON.stringify(spec, null, 2)}\n`;
+      if (!(await fileExists(artifactPath))) {
+        result.drift.push("docs/openapi.json: not committed");
+      } else {
+        const committedSpec = await readTextFile(artifactPath);
+        if (committedSpec.replace(/\r\n/g, "\n") !== freshSpec) {
+          result.drift.push("docs/openapi.json: content differs");
+        }
+      }
+    }
+    await removeTree(workRoot);
     if (report) {
       console.log(
         result.drift.length
@@ -244,11 +257,17 @@ export async function emitServiceDocs(input: EmitServiceDocsInput): Promise<Emit
 
   const manifest = await buildDocsPack({
     repo: service_code,
-    ...(existsSync(userGuideDir) ? { docsDir: userGuideDir } : {}),
+    ...((await dirExists(userGuideDir)) ? { docsDir: userGuideDir } : {}),
     outDir: packDir,
     ...(spec ? { openapi: spec } : {}),
   });
   result.pack_files = manifest.files.length;
-  if (report) console.log(`docs pack: ${manifest.files.length} file(s)${spec ? " + openapi" : ""} → ${relative(service_root, packDir)}`);
+  if (spec) {
+    await writeTextFile(
+      joinPath(service_root, "docs", "openapi.json"),
+      `${JSON.stringify(spec, null, 2)}\n`,
+    );
+  }
+  if (report) console.log(`docs pack: ${manifest.files.length} file(s)${spec ? " + openapi" : ""} → ${relativePath(service_root, packDir)}`);
   return result;
 }

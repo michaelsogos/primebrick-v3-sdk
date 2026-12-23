@@ -760,3 +760,38 @@ describe("check-standards — ext-json codec boundary", () => {
     expect(r.out).toContain("[e2e-wait-budget]");
   }, T);
 });
+
+describe("raw-divider", () => {
+  it("flags a raw <hr> element in svelte files", () => {
+    const r = runLint({ "components/x.svelte": '<div class="a">\n<hr class="my-2" />\n</div>\n' }, { rules: { "raw-divider": {} } });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("[raw-divider]");
+  }, T);
+
+  it("flags divider-shaped flat divs — h-px + bg-border", () => {
+    const r = runLint({ "components/x.svelte": '<div class="h-px bg-border"></div>\n' }, { rules: { "raw-divider": {} } });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("[raw-divider]");
+  }, T);
+
+  it("flags w-px + bg-border order-independently (bg first)", () => {
+    const r = runLint({ "components/x.svelte": '<div class="bg-border relative flex w-px items-center"></div>\n' }, { rules: { "raw-divider": {} } });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("[raw-divider]");
+  }, T);
+
+  it("does NOT flag the canonical Divider component", () => {
+    const r = runLint({ "components/x.svelte": '<script>import { Divider } from "@primebrick/ui";</script>\n<Divider orientation="horizontal" tone="muted" class="mx-2" />\n' }, { rules: { "raw-divider": {} } });
+    expect(r.out).not.toContain("[raw-divider]");
+  }, T);
+
+  it("does NOT flag thin elements without a flat border-family background", () => {
+    const r = runLint({ "components/x.svelte": '<div class="h-px bg-gradient-to-r from-sky-400 to-indigo-400"></div>\n' }, { rules: { "raw-divider": {} } });
+    expect(r.out).not.toContain("[raw-divider]");
+  }, T);
+
+  it("standards-exempt with reason suppresses legitimate non-divider thin lines", () => {
+    const r = runLint({ "components/x.svelte": '<!-- standards-exempt: raw-divider — interactive drag handle, not a divider -->\n<div class="bg-border flex w-px"></div>\n' }, { rules: { "raw-divider": {} } });
+    expect(r.out).not.toContain("[raw-divider]");
+  }, T);
+});

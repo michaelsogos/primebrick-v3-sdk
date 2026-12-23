@@ -18,7 +18,7 @@ export { normalizeIdpToken, coerceRoles, buildAuthUser, type NormalizedIdpUser, 
 export { verifyAccessToken, resetOidcRuntimeForTest } from "./oidc-verifier.js";
 
 // Permissions
-export { Permission, isPermissionSentinel, listNonSentinelPermissions, matchesWildcard, isPermissionGranted, expandPermissions, type Permission as PermissionType } from "./permissions.js";
+export { Permission, isPermissionSentinel, listNonSentinelPermissions, matchesWildcard, isPermissionGranted, isFieldsecurityPermission, expandPermissions, type Permission as PermissionType } from "./permissions.js";
 
 // Access axis (app/module/page visibility — separate vocabulary, same pipeline)
 export { isAccessGranted, isAccessKey, accessLeafKey, accessSheetKey, isAccessGrantLegal } from "./access.js";

@@ -1,6 +1,6 @@
 {
   "name": "@primebrick/sdk",
-  "version": "3.5.8",
+  "version": "3.5.9",
   "private": false,
   "type": "module",
   "engines": {
@@ -32,17 +32,23 @@
     }
   },
   "files": [
-    "dist/"
+    "dist/",
+    "NOTICE",
+    "THIRD-PARTY-NOTICES.md",
+    "licensing-manifest.json",
+    "licensing-sbom.spdx.json",
+    "licenses/"
   ],
   "scripts": {
     "build": "tsc",
     "prepare": "tsc",
-    "test": "pnpm check:standards && vitest run",
-    "test:watch": "vitest",
+    "test": "pnpm check:standards && (bun tools/bun-test-runner.mjs --workers 8 --out node_modules/.cache/test-report.json; bun tools/check-test-ratchet.mjs node_modules/.cache/test-report.json)",
+    "test:watch": "bun test --watch",
     "extract-docs": "node scripts/extract-api-docs.mjs && node scripts/render-api-reference.mjs",
     "check:standards": "node tools/check-standards.ts src && node tools/check-i18n-docs.mjs",
-    "prebuild": "node scripts/version-sync.mjs && pnpm check:standards && pnpm extract-docs",
-    "version:auto": "node scripts/version-sync.mjs"
+    "prebuild": "node scripts/version-sync.mjs && pnpm check:standards && pnpm extract-docs && pnpm generate:licenses",
+    "version:auto": "node scripts/version-sync.mjs",
+    "generate:licenses": "bun ../primebrick-v3-sdk/tools/licensing/cli.ts --lockfile ../primebrick-workspace/pnpm-lock.yaml --importer ../primebrick-v3-sdk --artifact npm-sdk --node-modules ../primebrick-workspace/node_modules --out . && node -e \"require('node:fs').copyFileSync('THIRD-PARTY-NOTICES.md','NOTICE')\""
   },
   "publishConfig": {
     "access": "public",
@@ -63,13 +69,16 @@
     "@opentelemetry/sdk-trace-base": "2.12.0",
     "@opentelemetry/semantic-conventions": "1.43.0",
     "@primebrick/core": "workspace:*",
+    "@primebrick/dal-pg": "workspace:*",
     "countries-list": "3.4.1",
+    "csv-stringify": "6.6.0",
     "exceljs": "4.4.0",
     "handlebars": "4.7.10",
     "jose": "6.2.12",
     "json-bigint": "1.0.0",
     "libphonenumber-js": "1.13.15",
     "pluralize": "8.0.0",
+    "rate-limiter-flexible": "11.5.0",
     "redis": "6.3.0",
     "reflect-metadata": "0.2.2"
   },
@@ -77,7 +86,10 @@
     "@types/express": "5.0.6",
     "@types/json-bigint": "1.0.4",
     "@types/node": "24.13.3",
+    "@types/pg": "8.23.1",
     "@types/pluralize": "0.0.33",
+    "bun-types": "1.4.5",
+    "pg": "8.23.1",
     "typedoc": "0.28.20",
     "typescript": "6.0.3",
     "vite": "8.3.4",

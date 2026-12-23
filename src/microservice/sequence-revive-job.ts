@@ -4,9 +4,9 @@
  * so every module owns reviving rows potentially due at any time.
  *
  * The job is declared in code (the code owns the interchange contract)
- * and materialized onto `job.job_triggers` via `declareSystemJobs` →
- * `jobs.ctl.triggers.materialize` on primebrick-job. The trigger row is
- * the declaration of record: primebrick-job's triggers engine arms the
+ * and materialized onto `chancellor.job_triggers` via `declareSystemJobs` →
+ * `jobs.ctl.triggers.materialize` on primebrick-chancellor. The trigger row is
+ * the declaration of record: primebrick-chancellor's triggers engine arms the
  * JetStream schedule, the due-forwarder republishes onto the
  * `<svc>.sequence_revive` callable mounted here, and the owning
  * service executes the DAL `sequenceRevive` primitive inside its own
@@ -23,7 +23,7 @@
  *   - user owns   → `schedule_spec`, `name`, enable/disable — the row's
  *                   user-visible schedule is THE schedule
  *
- * Materialize goes through the governed control route (primebrick-job
+ * Materialize goes through the governed control route (primebrick-chancellor
  * down = the call rejects): retried every 30s and on
  * `service.gateway_online`. The reconcile is idempotent — re-declaring
  * the same contract is a pure read; a disabled (soft-deleted) trigger
@@ -31,15 +31,13 @@
  *
  * A late job never halts: `sequenceRevive` chains successors one real
  * period at a time until the current generation owns `now`, and the
- * missed-fire evidence stays in `job.job_schedules`/`job.job_runs` for
+ * missed-fire evidence stays in `chancellor.job_schedules`/`chancellor.job_runs` for
  * the future log-interceptor plan.
  */
 
 import { makeNatsRoutes, serviceLaneVerify } from "../nats/nats-routes.js";
-import { NatsClient } from "../nats/nats-client.js";
 import { declareSystemJobs } from "../nats/system-jobs.js";
 import { setProcessInterval } from "../lifecycle/process-registry.js";
-import { SERVICE_SUBJECTS } from "../service/service-lifecycle-subjects.js";
 import { currentServiceCode } from "../service/service-identity.js";
 import { ValidationError } from "../http/rpc-router.js";
 import { logger } from "../lifecycle/logger.js";
@@ -96,8 +94,10 @@ export async function mountSequenceReviveJob(
   const i18nNs = job.i18nNs();
 
   // The callable route — the actual executor, inside this process. A
-  // work item (queue `<svc>`): exactly one replica runs each fire. A
-  // system-lane dispatch carries NO user context (run_as:"system"
+  // durable work item: exactly one replica runs each fire, and the fire
+  // survives the service being down (same durability doctrine as
+  // partition_maintenance — a system job must never be silently losable).
+  // A system-lane dispatch carries NO user context (run_as:"system"
   // arms headers-free), so `verify: serviceLaneVerify` replaces the default
   // verifyNatsMessage L2 chain: the sealed-envelope provenance is the gate,
   // exactly as `dueLaneVerify("system")` defines the lane.
@@ -105,7 +105,7 @@ export async function mountSequenceReviveJob(
     [
       {
         subject,
-        queue: svc,
+        durable: true,
         permissions: [],
         verify: serviceLaneVerify,
         payload_schema: { schema: PAYLOAD_JSON_SCHEMA, parse: parsePayload },
@@ -127,7 +127,7 @@ export async function mountSequenceReviveJob(
   /** One materialize attempt — idempotent (an unchanged contract is a
    *  pure read). A failure is never fatal: the callable route above is
    *  ready regardless, and the retry loop re-attempts until
-   *  primebrick-job answers. */
+   *  primebrick-chancellor answers. */
   const tryDeclare = async (reason: string): Promise<void> => {
     if (armed) return;
     try {
@@ -156,12 +156,11 @@ export async function mountSequenceReviveJob(
     }
   };
 
-  // Materialize now; if primebrick-job is unreachable the interval + the
-  // gateway_online broadcast (ecosystem restart — services re-register)
-  // keep retrying.
+  // Materialize now; if primebrick-chancellor is unreachable the interval
+  // keeps retrying — convergence is rendezvous-by-repetition (R.50: the
+  // gateway_online beacon is extinct, the 30s cadence is the mechanism).
   void tryDeclare("boot");
   setProcessInterval(`${svc}-sequence-revive-materialize-retry`, ARM_RETRY_MS, () => {
     void tryDeclare("interval");
   });
-  await NatsClient.subscribe(SERVICE_SUBJECTS.GATEWAY_ONLINE, () => tryDeclare("gateway_online"));
 }

@@ -35,6 +35,14 @@ export interface CachePort {
    */
   set<T>(key: string, value: T, ttl?: number): Promise<void>;
 
+  /**
+   * Atomically write a bounded lease/gate only when the key is absent.
+   * Returns true when this caller acquired the key, false when another writer
+   * already owns it. `ttl` is mandatory and must be positive: business gates
+   * are leases, never permanent keys.
+   */
+  setIfAbsent<T>(key: string, value: T, ttl: number): Promise<boolean>;
+
   /** Delete a single key. No-op if the key does not exist. */
   del(key: string): Promise<void>;
 

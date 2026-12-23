@@ -21,10 +21,17 @@
  */
 
 import { context, trace } from "@opentelemetry/api";
-import { inspect } from "node:util";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { extJsonParse } from "../json/ext-json.js";
+import { joinPath } from "../path/path-utils.js";
+
+// Meta rendering uses the deterministic formatter (logger-fix wave, Finding
+// 5): the runtime's inspect was measured intrinsically incapable of the
+// ratified byte contract (double quotes, redundant resets, dimmed punctuation,
+// trailing commas) — a polyglot byte-exact contract is a DESIGNED format, so
+// it lives in inspect-format.ts. The package.json identity read uses the ESM
+// require() of JSON — sync, the boot-time contract of detectService is
+// unchanged.
+declare const require: (id: string) => unknown;
+import { formatMetaObject } from "./inspect-format.js";
 import { setCoreLogTransport } from "@primebrick/core";
 
 export type LogLevel = "debug" | "info" | "done" | "warn" | "error";
@@ -54,9 +61,7 @@ interface LoggerState {
 // still override `service` for non-package contexts.
 function detectService(): { service: string; version?: string } {
   try {
-    const pkg = extJsonParse<{ name?: string; version?: string }>(
-      readFileSync(join(process.cwd(), "package.json"), "utf8"),
-    );
+    const pkg = require(joinPath(process.cwd(), "package.json")) as { name?: string; version?: string };
     return { service: pkg.name ?? "app", version: pkg.version };
   } catch {
     return { service: "app" };
@@ -77,7 +82,6 @@ const state: LoggerState = {
   ...detectService(),
 };
 
-declare const Bun: { write: (dest: unknown, data: string) => Promise<unknown>; stdout: unknown; stderr: unknown } | undefined;
 
 const isBun = typeof (globalThis as Record<string, unknown>).Bun !== "undefined";
 
@@ -224,18 +228,11 @@ function safeSerialize(value: unknown): unknown {
   return value;
 }
 
-// Meta objects render via util.inspect (console.dir's formatter): native
-// ANSI colors, always-multiline (compact: false), and built-in truncation
-// caps (maxArrayLength / maxStringLength) so a stray huge object can't
-// flood the buffered writer.
-const INSPECT_OPTS = {
-  colors: COLOR_ENABLED,
-  depth: null,
-  compact: false as const,
-  breakLength: 100,
-  maxArrayLength: 50,
-  maxStringLength: 2000,
-};
+// Meta objects render via the deterministic formatter: the contract shape is
+// always-multiline, single-quoted strings, commas only between entries, and
+// the same protective truncation caps the util.inspect era carried
+// (maxArrayLength 50 / maxStringLength 2000, inside the formatter) so a stray
+// huge object can't flood the buffered writer.
 
 /** Internal line formatter — exported for tests; use `logger.*` in app code. */
 export function formatLine(level: LogLevel, msg: string, meta?: LogMeta): string {
@@ -272,7 +269,7 @@ export function formatLine(level: LogLevel, msg: string, meta?: LogMeta): string
     const stack = typeof clean.stack === "string" ? clean.stack : null;
     const body = stack === null ? clean : Object.fromEntries(Object.entries(clean).filter(([k]) => k !== "stack"));
     if (Object.keys(body).length > 0) {
-      metaPart += `\n${inspect(body, INSPECT_OPTS)
+      metaPart += `\n${formatMetaObject(body, COLOR_ENABLED)
         .split("\n")
         .map((l) => `  ${l}`)
         .join("\n")}`;

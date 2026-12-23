@@ -24,6 +24,7 @@ describe("internalFetch signing", () => {
   let captured: { method?: string; url?: string; headers: Record<string, string | string[] | undefined>; body: string } = { headers: {} };
 
   beforeEach(async () => {
+    setCurrentServiceCode("testsvc");
     setMessageKeyProvider(await readyProvider());
     resetHttpSigningForTest();
     configureInternalClient(() => ({ "user-agent": "primebrick-test/1.0 (test)" }));

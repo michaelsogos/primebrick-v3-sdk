@@ -72,7 +72,7 @@ const entityDecl = () => ({
   service: stubService(),
   meta: {
     entity: "job_schedule",
-    entities_ns: "job.jobs",
+    entities_ns: "chancellor.jobs",
     uid: "subject",
     table: {},
   },
@@ -126,7 +126,7 @@ describe("entity_op → served meta CTA synthesis", () => {
     };
     const stop = table.row_custom_actions.find((c) => c.action_name === "stop");
     expect(stop).toMatchObject({
-      translation_key: "job.jobs.actions.stop",
+      translation_key: "chancellor.jobs.actions.stop",
       icon: "square",
       row_key: "schedule_subject",
       required_permission: ["p"],
@@ -145,7 +145,7 @@ describe("entity_op → served meta CTA synthesis", () => {
     const table = meta.table as { bulk_custom_actions: Record<string, unknown>[] };
     const disarm = table.bulk_custom_actions.find((c) => c.action_name === "disarm_all");
     expect(disarm).toMatchObject({
-      translation_key: "job.jobs.actions.disarm_all",
+      translation_key: "chancellor.jobs.actions.disarm_all",
       required_permission: ["AUTHENTICATED_ADMIN"],
       requires_selection: false,
     });
@@ -164,7 +164,7 @@ describe("entity_op → served meta CTA synthesis", () => {
     const table = meta.table as { row_custom_actions: Record<string, unknown>[] };
     const ping = table.row_custom_actions.find((c) => c.action_name === "ping");
     expect(ping).toMatchObject({
-      translation_key: "job.jobs.actions.ping",
+      translation_key: "chancellor.jobs.actions.ping",
       row_key: "subject", // meta.uid — not the default "uuid"
       required_permission: ["p"],
     });
@@ -216,18 +216,18 @@ describe("entity_op → served meta CTA synthesis", () => {
     };
     decl.meta.actions_overrides = {
       "delete.bulk": {
-        label_key: "job.entities.job_trigger.actions.disable",
+        label_key: "chancellor.entities.job_trigger.actions.disable",
         icon: "exec-stop",
         color: "destructive",
-        confirm_key: "job.entities.job_trigger.actions.disable_entities_confirm",
-        busy_key: "job.entities.job_trigger.actions.disabling",
+        confirm_key: "chancellor.entities.job_trigger.actions.disable_entities_confirm",
+        busy_key: "chancellor.entities.job_trigger.actions.disabling",
       },
       "restore.single": {
-        label_key: "job.entities.job_trigger.actions.enable",
+        label_key: "chancellor.entities.job_trigger.actions.enable",
         icon: "exec-start",
         color: "success",
-        confirm_key: "job.entities.job_trigger.actions.enable_confirm",
-        busy_key: "job.entities.job_trigger.actions.enabling",
+        confirm_key: "chancellor.entities.job_trigger.actions.enable_confirm",
+        busy_key: "chancellor.entities.job_trigger.actions.enabling",
       },
     };
     const h = makeServiceRoutes({
@@ -239,12 +239,12 @@ describe("entity_op → served meta CTA synthesis", () => {
     const meta = await servedMeta(h, "job_schedule");
     const actions = meta.actions as { op: string; confirm_key?: string; busy_key?: string }[];
     expect(actions.find((a) => a.op === "delete.bulk")).toMatchObject({
-      confirm_key: "job.entities.job_trigger.actions.disable_entities_confirm",
-      busy_key: "job.entities.job_trigger.actions.disabling",
+      confirm_key: "chancellor.entities.job_trigger.actions.disable_entities_confirm",
+      busy_key: "chancellor.entities.job_trigger.actions.disabling",
     });
     expect(actions.find((a) => a.op === "restore.single")).toMatchObject({
-      confirm_key: "job.entities.job_trigger.actions.enable_confirm",
-      busy_key: "job.entities.job_trigger.actions.enabling",
+      confirm_key: "chancellor.entities.job_trigger.actions.enable_confirm",
+      busy_key: "chancellor.entities.job_trigger.actions.enabling",
     });
   });
 
@@ -262,8 +262,8 @@ describe("entity_op → served meta CTA synthesis", () => {
           cta: {
             icon: "exec-stop",
             color: "destructive",
-            confirm_key: "job.entities.job_schedule.actions.disable_confirm",
-            busy_key: "job.entities.job_schedule.actions.disabling",
+            confirm_key: "chancellor.entities.job_schedule.actions.disable_confirm",
+            busy_key: "chancellor.entities.job_schedule.actions.disabling",
           },
         },
         permissions: ["p"],
@@ -279,8 +279,8 @@ describe("entity_op → served meta CTA synthesis", () => {
     const meta = await servedMeta(h, "job_schedule");
     const actions = meta.actions as { op: string; confirm_key?: string; busy_key?: string; endpoint?: { path: string } }[];
     expect(actions.find((a) => a.op === "delete.single")).toMatchObject({
-      confirm_key: "job.entities.job_schedule.actions.disable_confirm",
-      busy_key: "job.entities.job_schedule.actions.disabling",
+      confirm_key: "chancellor.entities.job_schedule.actions.disable_confirm",
+      busy_key: "chancellor.entities.job_schedule.actions.disabling",
       endpoint: { path: "/api/v1/actions/disable-schedule" },
     });
   });
@@ -296,8 +296,8 @@ describe("entity_op → served meta CTA synthesis", () => {
           op: "schedule_set",
           cta: {
             icon: "sequence-numeric-right",
-            confirm_key: "job.entities.job_schedule.actions.set_confirm",
-            busy_key: "job.entities.job_schedule.actions.setting",
+            confirm_key: "chancellor.entities.job_schedule.actions.set_confirm",
+            busy_key: "chancellor.entities.job_schedule.actions.setting",
           },
         },
         permissions: ["p"],
@@ -321,8 +321,59 @@ describe("entity_op → served meta CTA synthesis", () => {
     // only lands in `table.row_custom_actions` would dispatch unconfirmed.
     expect(actions.find((a) => a.op === "schedule_set")).toMatchObject({
       icon: "sequence-numeric-right",
-      confirm_key: "job.entities.job_schedule.actions.set_confirm",
-      busy_key: "job.entities.job_schedule.actions.setting",
+      confirm_key: "chancellor.entities.job_schedule.actions.set_confirm",
+      busy_key: "chancellor.entities.job_schedule.actions.setting",
+    });
+  });
+
+  it("entity_op.result_sheet reaches meta.actions — on the custom op and on the crud_action-claimed standard entry", async () => {
+    const decl = entityDecl();
+    const rpc: RpcRoute[] = [
+      {
+        method: "POST",
+        path: "/api/v1/actions/issue-schedule-secret",
+        entity_op: {
+          entity: "job_schedule",
+          op: "issue",
+          crud_action: "create.single",
+          result_sheet: "chancellor.schedule_secret",
+        },
+        permissions: ["p"],
+        handler: async () => ({}),
+      },
+      {
+        method: "POST",
+        path: "/api/v1/actions/rotate-schedule-secret",
+        entity_op: {
+          entity: "job_schedule",
+          op: "rotate",
+          result_sheet: "chancellor.schedule_secret",
+        },
+        permissions: ["p"],
+        handler: async () => ({}),
+      },
+    ];
+    const h = makeServiceRoutes({
+      schemas: ["test"],
+      info: { title: "T", version: "0.0.0" },
+      entities: [decl],
+      rpc: [rpc],
+    });
+    const meta = await servedMeta(h, "job_schedule");
+    const actions = meta.actions as {
+      op: string;
+      result_sheet?: string;
+      endpoint?: { path: string };
+    }[];
+    // The display-once channel rides the ACTION — the claimed standard
+    // entry (form create flow) and the custom row op alike, so every
+    // surface consumes the same contract with zero per-page wiring.
+    expect(actions.find((a) => a.op === "create.single")).toMatchObject({
+      result_sheet: "chancellor.schedule_secret",
+      endpoint: { path: "/api/v1/actions/issue-schedule-secret" },
+    });
+    expect(actions.find((a) => a.op === "rotate")).toMatchObject({
+      result_sheet: "chancellor.schedule_secret",
     });
   });
 

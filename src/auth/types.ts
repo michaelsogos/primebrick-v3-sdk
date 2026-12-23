@@ -53,6 +53,16 @@ export type AuthUser = {
   isSystem: boolean;
   /** IDP organization (from `owner` or `organization` claim). */
   idp_org: string | null;
+  /** Resolved internal organization UUID — the platform tenant key. The BE
+   *  resolves it from `idp_org` at auth time; downstream services consume it
+   *  for tenant scoping without cross-schema reads. Null for org-less users
+   *  and system keys. */
+  org_uuid?: string | null;
+  /** Resolved team membership — the internal team UUIDs the user belongs to.
+   *  Same doctrine as `org_uuid`: resolved by the BE at proxy time (cached),
+   *  serialized downstream so services resolve team-granted access without
+   *  cross-schema reads. Absent/empty for team-less users and system keys. */
+  team_uuids?: string[];
   /** IDP username (from `name`, `username`, or `preferred_username` claim). */
   idp_username: string | null;
   /** User's preferred locale (BCP-47, e.g. `it-IT`) — resolved from the
@@ -87,6 +97,10 @@ export interface GatewayConfig {
     roles?: string;
     idp_code?: string;
     idp_org?: string;
+    /** Header name carrying the resolved internal organization UUID (tenant key). */
+    org_uuid?: string;
+    /** Header name carrying the resolved team membership UUIDs (comma-joined). */
+    team_uuids?: string;
     idp_username?: string;
     /** Header name for the full resolved AuthUser (GATEWAY-RESOLVED mode) */
     permissions?: string;
@@ -135,4 +149,6 @@ export interface AuthConfig {
    * it. Read from the `auth_configurations` table by the BE's `initCache()` at startup.
    */
   redis_url?: string;
+  /** Organization/platform notification-language fallback, when configured. */
+  default_language_iso?: string;
 }

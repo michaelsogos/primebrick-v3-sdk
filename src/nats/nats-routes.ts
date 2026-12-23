@@ -22,10 +22,16 @@
 import { createInbox, headers as natsHeaders, type Msg, type NatsConnection, type Subscription } from "@nats-io/transport-node";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { decodeInboundMessage, encodeOutboundMessage, messageWithInboundView } from "./message-codec.js";
-import { NatsClient, publishJobResultMessage } from "./nats-client.js";
+import {
+  NatsClient,
+  publishJobResultMessage,
+  assertWithinMeshRetentionEnvelope,
+  WORK_STREAM_DEFAULT_MAX_AGE_SECS,
+} from "./nats-client.js";
 import { internalIdentityHeaders } from "../http/internal-client.js";
 import { extJsonParse, extJsonStringify } from "../json/ext-json.js";
 import { verifyNatsMessage } from "../auth/verify-nats.js";
+import { pinSubjectFor } from "../service/instance-identity.js";
 import { enforceNatsRbac, RbacDeniedError } from "../auth/rbac-enforce.js";
 import { AuthError } from "../auth/verify.js";
 import { toValidationError, ValidationError } from "../http/rpc-router.js";
@@ -153,8 +159,16 @@ export interface NatsRoute<TReq = unknown> {
    * middleware — the declaration is identical, only the transport changes.
    * THE default for state-carrying work items (durability doctrine);
    * absence is legitimate only for the governed ephemeral exceptions.
+   *
+   * Retention honesty contract (ratified 2026-11-26, WP-C): the work stream
+   * is born bounded — `WORK_STREAM_DEFAULT_MAX_AGE_SECS` (72h) when the plain
+   * `true` form is used. The object form declares a per-stream override ONCE
+   * (`max_age_secs`); values outside the ratified envelope
+   * [floor 1h, cap 7d] are rejected at boot — retention is construction,
+   * never a tunable a service can forget. Durable = contingency inside the
+   * bound, never eternity: consumers must restart within the horizon.
    */
-  durable?: boolean;
+  durable?: boolean | { max_age_secs?: number };
   /**
    * The ONE service call. An object the handler returns is carried onto
    * the `jobs.result.*` outcome message as `report` (same convention as
@@ -203,7 +217,14 @@ interface NatsReplyError {
 }
 
 function isReplyError(x: unknown): x is NatsReplyError {
-  return !!x && typeof x === "object" && "error" in x;
+  if (!x || typeof x !== "object" || !("error" in x)) return false;
+  const error = (x as { error?: unknown }).error;
+  return (
+    !!error &&
+    typeof error === "object" &&
+    typeof (error as { code?: unknown }).code === "string" &&
+    typeof (error as { message?: unknown }).message === "string"
+  );
 }
 
 /** Contract-first validation: the payload_schema `parse` ALWAYS runs when
@@ -264,8 +285,36 @@ async function verifyAndAuthorize(
  * construction (one route per subject), satisfying the workqueue
  * single-consumer-group constraint.
  */
+/**
+ * Per-stream retention declarations inside this process — the override is
+ * declared ONCE per stream (ratified): two different `max_age_secs` values
+ * on routes sharing the service stream are a contract violation, loud at
+ * boot. Routes that don't express a preference (`true`) yield to the one
+ * declared override; silence everywhere means the 72h default.
+ */
+const streamRetentionDeclarations = new Map<string, number>();
+
+function resolveStreamMaxAgeSecs<TReq>(streamName: string, route: NatsRoute<TReq>): number {
+  const declared =
+    typeof route.durable === "object" && route.durable !== null ? route.durable.max_age_secs : undefined;
+  if (declared !== undefined) {
+    assertWithinMeshRetentionEnvelope(declared, `route ${route.subject}`);
+    const previous = streamRetentionDeclarations.get(streamName);
+    if (previous !== undefined && previous !== declared) {
+      throw new Error(
+        `stream ${streamName}: conflicting max_age_secs declarations (${previous}s vs ${declared}s) — ` +
+          `the per-stream override is declared ONCE; routes sharing a stream must agree`,
+      );
+    }
+    streamRetentionDeclarations.set(streamName, declared);
+    return declared;
+  }
+  return streamRetentionDeclarations.get(streamName) ?? WORK_STREAM_DEFAULT_MAX_AGE_SECS;
+}
+
 async function subscribeDurableRoute<TReq>(route: NatsRoute<TReq>, deps: NatsRouterDeps): Promise<void> {
   const streamName = deps.serviceCode.toUpperCase().replace(/[^A-Z0-9]/g, "_");
+  const maxAgeSecs = resolveStreamMaxAgeSecs(streamName, route);
   // Union-merge with any existing capture set — a service registering
   // durable routes in multiple makeNatsRoutes batches must not shrink
   // the stream's subjects to the latest batch.
@@ -278,7 +327,7 @@ async function subscribeDurableRoute<TReq>(route: NatsRoute<TReq>, deps: NatsRou
   } catch {
     // Stream absent — first durable route creates it with this subject.
   }
-  await NatsClient.ensureStream(streamName, subjects, { retention: "workqueue", syncSubjects: true });
+  await NatsClient.ensureStream(streamName, subjects, { retention: "workqueue", syncSubjects: true, maxAgeSecs });
 
   const durableName = `${deps.serviceCode}-${route.subject.replace(/[^a-zA-Z0-9]/g, "_")}`;
   await NatsClient.jetstreamSubscribe<TReq>({
@@ -322,26 +371,6 @@ export async function makeNatsRoutes<TReq = unknown>(
   const subs: Subscription[] = [];
 
   for (const route of routes) {
-    if (route.durable === true) {
-      if (route.payload_schema) {
-        recordCallable({
-          subject: route.subject,
-          kind: "pub",
-          permissions: route.permissions,
-          payload_schema: route.payload_schema.schema,
-          label_key: route.label_key,
-          description_key: route.description_key,
-        });
-      }
-      // Durable handles self-register in the lifecycle registry (hot-reload
-      // dedupe inside jetstreamSubscribe) — no core Subscription to return.
-      await subscribeDurableRoute(route, deps);
-      continue;
-    }
-    const queue = route.queue === null ? undefined : (route.queue ?? deps.serviceCode);
-    const sub = dedupedSubscribe(nc, route.subject, queue);
-    subs.push(sub);
-
     if (route.payload_schema) {
       recordCallable({
         subject: route.subject,
@@ -353,43 +382,68 @@ export async function makeNatsRoutes<TReq = unknown>(
       });
     }
 
-    (async () => {
-      for await (const msg of sub) {
-        const t0 = performance.now();
-        try {
-          const inbound = decodeInboundMessage(msg.data, msg.headers);
-          const view = messageWithInboundView(msg, inbound);
-          const user = await verifyAndAuthorize(view, route);
-          const request = runContract(route, inbound.data);
-          const out = await route.handler({ user, request, msg: view });
-          await publishJobResultMessage(route.subject, msg.headers, {
-            status: "succeeded",
-            duration_ms: Math.round(performance.now() - t0),
-            report: typeof out === "object" && out !== null ? out : undefined,
-          });
-        } catch (err) {
-          await publishJobResultMessage(route.subject, msg.headers, {
-            status: "failed",
-            error_code:
-              err instanceof AuthError ||
-              (err != null &&
-                typeof (err as { internal_code?: unknown }).internal_code === "string")
-                ? (err as { internal_code: string }).internal_code
-              : err instanceof RbacDeniedError ? "RBAC_PERMISSION_DENIED"
-              : err instanceof ValidationError ? "VALIDATION_ERROR"
-              : "HANDLER_ERROR",
-            error_detail: err instanceof Error ? err.message : String(err),
-            duration_ms: Math.round(performance.now() - t0),
-          });
-          if (err instanceof AuthError || err instanceof RbacDeniedError) {
-            logger.warn(`${route.subject} denied: ${err.message}`, { tags: ["nats-routes"] });
-          } else if (err instanceof ValidationError) {
-            logger.warn(`${route.subject} payload rejected: ${err.message}`, { tags: ["nats-routes"] });
-          } else {
-            logger.error(`${route.subject} handler error`, { tags: ["nats-routes"], error: err });
-          }
+    // Instance-pin shadow (arch-dynamic-port-fabric S1): EVERY route — core
+    // or durable — is also mounted on `pin.<instance-id>.<subject>`, WITHOUT
+    // queue group and through core NATS only. The shadow is instance-exclusive
+    // by subject construction (no other replica ever subscribes it), ephemeral
+    // by stream construction (no platform stream captures `pin.>`), and runs
+    // the IDENTICAL governance chain — same verify/RBAC/contract/handler.
+    // Pinned traffic is how a test forces deliverability to its own replica
+    // while the shared fabric keeps production semantics for everything else.
+    const processCore = async (msg: Msg): Promise<void> => {
+      const t0 = performance.now();
+      try {
+        const inbound = await decodeInboundMessage(msg.data, msg.headers);
+        const view = messageWithInboundView(msg, inbound);
+        const user = await verifyAndAuthorize(view, route);
+        const request = runContract(route, inbound.data);
+        const out = await route.handler({ user, request, msg: view });
+        await publishJobResultMessage(route.subject, msg.headers, {
+          status: "succeeded",
+          duration_ms: Math.round(performance.now() - t0),
+          report: typeof out === "object" && out !== null ? out : undefined,
+        });
+      } catch (err) {
+        await publishJobResultMessage(route.subject, msg.headers, {
+          status: "failed",
+          error_code:
+            err instanceof AuthError ||
+            (err != null &&
+              typeof (err as { internal_code?: unknown }).internal_code === "string")
+              ? (err as { internal_code: string }).internal_code
+            : err instanceof RbacDeniedError ? "RBAC_PERMISSION_DENIED"
+            : err instanceof ValidationError ? "VALIDATION_ERROR"
+            : "HANDLER_ERROR",
+          error_detail: err instanceof Error ? err.message : String(err),
+          duration_ms: Math.round(performance.now() - t0),
+        });
+        if (err instanceof AuthError || err instanceof RbacDeniedError) {
+          logger.warn(`${route.subject} denied: ${err.message}`, { tags: ["nats-routes"] });
+        } else if (err instanceof ValidationError) {
+          logger.warn(`${route.subject} payload rejected: ${err.message}`, { tags: ["nats-routes"] });
+        } else {
+          logger.error(`${route.subject} handler error`, { tags: ["nats-routes"], error: err });
         }
       }
+    };
+    const pinShadow = dedupedSubscribe(nc, pinSubjectFor(route.subject), undefined);
+    subs.push(pinShadow);
+    (async () => {
+      for await (const msg of pinShadow) await processCore(msg);
+    })();
+
+    if (route.durable) {
+      // Durable handles self-register in the lifecycle registry (hot-reload
+      // dedupe inside jetstreamSubscribe) — no core Subscription to return.
+      await subscribeDurableRoute(route, deps);
+      continue;
+    }
+    const queue = route.queue === null ? undefined : (route.queue ?? deps.serviceCode);
+    const sub = dedupedSubscribe(nc, route.subject, queue);
+    subs.push(sub);
+
+    (async () => {
+      for await (const msg of sub) await processCore(msg);
     })();
   }
   return subs;
@@ -411,10 +465,6 @@ export async function makeNatsRequestRoute<TReq = unknown, TRes = unknown>(
   const subs: Subscription[] = [];
 
   for (const route of routes) {
-    const queue = route.queue === null ? undefined : (route.queue ?? deps.serviceCode);
-    const sub = dedupedSubscribe(nc, route.subject, queue);
-    subs.push(sub);
-
     if (route.payload_schema) {
       recordCallable({
         subject: route.subject,
@@ -426,52 +476,66 @@ export async function makeNatsRequestRoute<TReq = unknown, TRes = unknown>(
       });
     }
 
-    (async () => {
-      for await (const msg of sub) {
-        const replyError = (code: string, message: string, extra?: Record<string, unknown>) => {
-          if (msg.reply) {
-            const outbound = encodeOutboundMessage({ error: { code, message, ...(extra ? { extra } : {}) } });
-            msg.respond(outbound.payload);
-          }
-        };
-        const t0 = performance.now();
-        try {
-          const inbound = decodeInboundMessage(msg.data, msg.headers);
-          const view = messageWithInboundView(msg, inbound);
-          const user = await verifyAndAuthorize(view, route);
-          const request = runContract(route, inbound.data);
-          const result = await route.handler({ user, request, msg: view });
-          if (msg.reply) msg.respond(encodeOutboundMessage(result ?? null).payload);
-          await publishJobResultMessage(route.subject, msg.headers, {
-            status: "succeeded",
-            duration_ms: Math.round(performance.now() - t0),
-          });
-        } catch (err) {
-          await publishJobResultMessage(route.subject, msg.headers, {
-            status: "failed",
-            error_code:
-              err instanceof AuthError ||
-              (err != null &&
-                typeof (err as { internal_code?: unknown }).internal_code === "string")
-                ? (err as { internal_code: string }).internal_code
-              : err instanceof RbacDeniedError ? "RBAC_PERMISSION_DENIED"
-              : err instanceof ValidationError ? "VALIDATION_ERROR"
-              : "HANDLER_ERROR",
-            error_detail: err instanceof Error ? err.message : String(err),
-            duration_ms: Math.round(performance.now() - t0),
-          });
-          if (err instanceof AuthError) {
-            replyError(err.internal_code, err.message);
-          } else if (err instanceof RbacDeniedError) {
-            replyError("RBAC_PERMISSION_DENIED", err.message);
-          } else if (err instanceof ValidationError) {
-            replyError("VALIDATION_ERROR", err.message, err.extra);
-          } else {
-            logger.error(`${route.subject} request handler error`, { tags: ["nats-routes"], error: err });
-            replyError("INTERNAL_ERROR", err instanceof Error ? err.message : String(err));
-          }
+    // Instance-pin shadow — same construction as makeNatsRoutes: the
+    // request/reply chain runs identically on `pin.<instance-id>.<subject>`,
+    // so a test can callNats its own replica deterministically.
+    const processCore = async (msg: Msg): Promise<void> => {
+      const replyError = async (code: string, message: string, extra?: Record<string, unknown>) => {
+        if (msg.reply) {
+          const outbound = await encodeOutboundMessage({ error: { code, message, ...(extra ? { extra } : {}) } });
+          msg.respond(outbound.payload);
+        }
+      };
+      const t0 = performance.now();
+      try {
+        const inbound = await decodeInboundMessage(msg.data, msg.headers);
+        const view = messageWithInboundView(msg, inbound);
+        const user = await verifyAndAuthorize(view, route);
+        const request = runContract(route, inbound.data);
+        const result = await route.handler({ user, request, msg: view });
+        if (msg.reply) msg.respond((await encodeOutboundMessage(result ?? null)).payload);
+        await publishJobResultMessage(route.subject, msg.headers, {
+          status: "succeeded",
+          duration_ms: Math.round(performance.now() - t0),
+        });
+      } catch (err) {
+        await publishJobResultMessage(route.subject, msg.headers, {
+          status: "failed",
+          error_code:
+            err instanceof AuthError ||
+            (err != null &&
+              typeof (err as { internal_code?: unknown }).internal_code === "string")
+              ? (err as { internal_code: string }).internal_code
+            : err instanceof RbacDeniedError ? "RBAC_PERMISSION_DENIED"
+            : err instanceof ValidationError ? "VALIDATION_ERROR"
+            : "HANDLER_ERROR",
+          error_detail: err instanceof Error ? err.message : String(err),
+          duration_ms: Math.round(performance.now() - t0),
+        });
+        if (err instanceof AuthError) {
+          replyError(err.internal_code, err.message);
+        } else if (err instanceof RbacDeniedError) {
+          replyError("RBAC_PERMISSION_DENIED", err.message);
+        } else if (err instanceof ValidationError) {
+          replyError("VALIDATION_ERROR", err.message, err.extra);
+        } else {
+          logger.error(`${route.subject} request handler error`, { tags: ["nats-routes"], error: err });
+          replyError("INTERNAL_ERROR", err instanceof Error ? err.message : String(err));
         }
       }
+    };
+    const pinShadow = dedupedSubscribe(nc, pinSubjectFor(route.subject), undefined);
+    subs.push(pinShadow);
+    (async () => {
+      for await (const msg of pinShadow) await processCore(msg);
+    })();
+
+    const queue = route.queue === null ? undefined : (route.queue ?? deps.serviceCode);
+    const sub = dedupedSubscribe(nc, route.subject, queue);
+    subs.push(sub);
+
+    (async () => {
+      for await (const msg of sub) await processCore(msg);
     })();
   }
   return subs;
@@ -493,6 +557,7 @@ export async function callNats<TRes = unknown>(
   const inbox = createInbox();
   const timeoutMs = opts.timeoutMs ?? 5000;
 
+  const outbound = await encodeOutboundMessage(data, opts.headers);
   return new Promise<TRes>((resolve, reject) => {
     const timer = setTimeout(() => {
       sub.unsubscribe();
@@ -514,7 +579,7 @@ export async function callNats<TRes = unknown>(
             reject(new Error(`no responders for ${subject}`));
             continue;
           }
-          const decoded = decodeInboundMessage<unknown>(msg.data, msg.headers).data;
+          const decoded = (await decodeInboundMessage<unknown>(msg.data, msg.headers)).data;
           if (isReplyError(decoded)) {
             reject(new Error(`${decoded.error.code}: ${decoded.error.message}`));
           } else {
@@ -526,7 +591,6 @@ export async function callNats<TRes = unknown>(
       }
     })();
 
-    const outbound = encodeOutboundMessage(data, opts.headers);
     let hdrs;
     const transportEntries = Object.entries(outbound.transportHeaders);
     if (transportEntries.length > 0) {

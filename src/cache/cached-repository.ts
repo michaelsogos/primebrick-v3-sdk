@@ -118,7 +118,7 @@ export function withCache<R extends CacheableRepository>(
       try {
         const key = CacheKeyBuilder.forRowFromMeta(cls, row);
         if (key === null) return row; // non-entity-shaped row → skip cache silently
-        const entry = wrapCacheEntry(row);
+        const entry = await wrapCacheEntry(row);
         port.set(key, entry, getEntityCacheTtl(cls)).catch((e) =>
           logger?.warn(`[cache] set failed for ${cls.name}: ${e}`),
         );
@@ -158,7 +158,7 @@ export function withCache<R extends CacheableRepository>(
       try {
         const key = CacheKeyBuilder.forRowFromMeta(cls, row);
         if (key === null) return row; // non-entity-shaped row → skip cache silently
-        const entry = wrapCacheEntry(row);
+        const entry = await wrapCacheEntry(row);
         port.set(key, entry, getEntityCacheTtl(cls)).catch((e) =>
           logger?.warn(`[cache] set failed for ${cls.name}: ${e}`),
         );
@@ -178,7 +178,7 @@ export function withCache<R extends CacheableRepository>(
       try {
         const key = CacheKeyBuilder.forRowFromMeta(cls, row);
         if (key === null) return row; // non-entity-shaped row (e.g. aggregate) → skip cache silently
-        const entry = wrapCacheEntry(row);
+        const entry = await wrapCacheEntry(row);
         port.set(key, entry, getEntityCacheTtl(cls)).catch((e) =>
           logger?.warn(`[cache] set failed for ${cls.name}: ${e}`),
         );

@@ -56,15 +56,17 @@
 
 import { logger } from "../lifecycle/logger.js";
 import { SecretVaultReader, MESSAGE_KEY_MATERIAL_REF, VAULT_SUBJECTS, type SqlPoolPort } from "../secrets/secret-vault.js";
+import { bootVaultSecrets, type VaultSecretDeclaration } from "./vault-boot.js";
 import { MessageKeyProvider, setMessageKeyProvider } from "../nats/message-key-provider.js";
 import type { IncomingMessage, ServerResponse, Server } from "node:http";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { fileExists } from "../fs-bun/fs-bun.js";
+import { joinPath } from "../path/path-utils.js";
 import { composeRouteHandlers, type RouteHandler } from "../http/rpc-router.js";
 import { mergeBuiltinNav, builtinNavContributions } from "../http/builtin-entities.js";
-import { deriveEntityNav } from "../http/derive-entity-nav.js";
+import { deriveEntityNav, potUnassignedNavLeaves } from "../http/derive-entity-nav.js";
 import { entityEventPayloadSchema } from "../nats/entity-events.js";
 import type { EntityRouteDecl } from "../http/service-routes.js";
+import type { FieldsecurityDeclaration } from "../service/fieldsecurity-declaration.js";
 import { docsPackRouteHandler } from "../docs-pack/serve-docs-pack.js";
 import { docsPackStale, emitServiceDocs } from "../docs-gen/emit.js";
 import {
@@ -132,6 +134,8 @@ import {
   mountSequenceReviveJob,
   type SequenceReviveJob,
 } from "./sequence-revive-job.js";
+import { readLicensingSummary } from "../service/licensing-summary.js";
+import { effectiveModuleCode } from "../service/nav-declaration.js";
 
 // ─── Options ───────────────────────────────────────────────────────────────
 
@@ -147,6 +151,13 @@ export interface MicroserviceOptions {
    * silently bifurcates the database.
    */
   schemas: readonly string[];
+  /** Vault secrets the service consumes (arch-vault-kms — custody migration
+   *  M10). Drives just-in-time migration out of the service's own
+   *  config_entries (plaintext is erased after sealing) and fail-closed
+   *  boot enforcement: a missing required secret kills the boot. Services
+   *  read values at runtime via getVaultSecrets().require(key) — never via
+   *  ConfigLoader, never via env. */
+  vaultSecrets?: readonly VaultSecretDeclaration[];
   /** Human-readable name shown in service registry (e.g. "Email Sender"). */
   serviceDisplayName?: string;
   /** Service description for service registry. */
@@ -426,6 +437,17 @@ export async function createMicroservice(
   // 0. Async console bridge — timestamps + trace_id on every log line
   //    from the very first message. Safe under vitest (auto-skipped).
   installConsoleBridge();
+  // Lane-instancing (drive R7.1f, user-ratified D1/D2 2026-12-23): a dev
+  // lane runs its own service instances beside the shared fleet. The lane
+  // container carries PRIMEBRICK_LANE=<lane>; the service code composes to
+  // `<name>-<lane>` HERE, once, before any consumption — registration,
+  // logging, telemetry, heartbeat all inherit the lane identity downstream.
+  // The gateway routes /svc/<name>-<lane> by exact code with zero gateway
+  // changes (lancelot proxy-service.ts findAllByCode). Absent the env the
+  // behavior is byte-identical to before — production never sets it.
+  if (process.env.PRIMEBRICK_LANE) {
+    options = { ...options, serviceName: `${options.serviceName}_${process.env.PRIMEBRICK_LANE}` };
+  }
   logger.info(`Starting ${options.serviceName} microservice...`, { tags: ["core"] });
 
   // 1. Environment validation — loud preflight: a missing .env file or
@@ -439,15 +461,15 @@ export async function createMicroservice(
     // Closed-set contract: DATABASE_URL is the ONLY env var a service may
     // consume (DATABASE_SCHEMA is rejected — schema identity is code).
     // Any violation crashes the boot.
-    dbEnv = assertDbEnv();
+    dbEnv = await assertDbEnv();
     env = requireEnv(options.envSchema);
     // The declared schema list is service identity — validate it with the
     // same strictness as the env contract (boot crash on malformed names).
     schemas = assertValidSchemaList(options.schemas);
   } catch (error) {
-    const envFile = join(process.cwd(), ".env");
+    const envFile = joinPath(process.cwd(), ".env");
     const missing = (error as Error).message;
-    const fileHint = existsSync(envFile)
+    const fileHint = (await fileExists(envFile))
       ? `.env found at ${envFile} — the following keys are missing or empty in the environment:`
       : `NO .env file at ${envFile} — create it from .env.example (or export the vars).`;
     process.stderr.write(
@@ -642,7 +664,16 @@ export async function createMicroservice(
   // A `service_code` config row survives only as a drift tripwire: when it
   // disagrees with the static identity, boot fails loudly.
   const selfIdentity = detectPackageIdentity();
-  const serviceCode = resolveServiceCode(selfIdentity, configLoader.get("service_code"));
+  const baseServiceCode = resolveServiceCode(selfIdentity, configLoader.get("service_code"));
+  // Lane-instancing (drive R7.1f): the lane suffix applies to the resolved
+  // service CODE as well — registration, heartbeat, nav module_code, every
+  // downstream consumer carries the lane identity. Applied AFTER the drift
+  // tripwire on purpose: the config row speaks about the artifact's static
+  // identity, while the lane suffix is runtime instance identity — the two
+  // facts never drift against each other.
+  const serviceCode = process.env.PRIMEBRICK_LANE
+    ? `${baseServiceCode}_${process.env.PRIMEBRICK_LANE}`
+    : baseServiceCode;
   setCurrentServiceCode(serviceCode);
 
   // Entity-nav derivation + builtin nav mount — the SAME entity decls
@@ -657,15 +688,42 @@ export async function createMicroservice(
     | (RouteHandler & { entityDecls?: EntityRouteDecl[] })
     | undefined;
   const builtinOwned = new Set(
-    builtinNavContributions(schemas).map((c) => c.entity),
+    builtinNavContributions(schemas)
+      .map((c) => c.entity)
+      .filter((e): e is string => e !== undefined),
   );
-  const nav = mergeBuiltinNav(
+  // Nav derivation consumes the EFFECTIVE module code, never the
+  // lane-suffixed instance code: the suffix qualifies the instance
+  // (registration, heartbeat, event subjects), while nav leaves, label
+  // keys and self-rootedness are the module surface — a lane instance
+  // inherits its root module's surface wholesale (nav-declaration's
+  // effectiveModuleCode is the same algebra the enrollment gate applies).
+  const navModuleCode = effectiveModuleCode(serviceCode, options.partOf);
+  const mergedNav = mergeBuiltinNav(
     deriveEntityNav(brandedNav?.entityDecls ?? [], options.nav, {
-      module_code: serviceCode,
+      module_code: navModuleCode,
       suppress_entities: builtinOwned,
     }),
     schemas,
   );
+  // The catch-all potting — the FINAL step of the nav pipeline, applied to
+  // the fully merged tree so no authoring, derivation or builtin contribution
+  // can leave a loose leaf at the module root (user-ratified doctrine
+  // 2026-12-20: "la 2° colonna serve a definire cartelle di navigazione, mai
+  // leaf" — unassigned leaves land in the operational catch-all, the
+  // calderone sibling of settings). Self-rootedness is derived with the same
+  // collapsed-prefix algebra the entity derivation uses.
+  const nav =
+    mergedNav && mergedNav.nav.length > 0
+      ? {
+          ...mergedNav,
+          nav: potUnassignedNavLeaves(mergedNav.nav, {
+            module_code: navModuleCode,
+            default_operational_group: mergedNav.default_operational_group,
+            self_rooted: mergedNav.route_prefixes[0] === `/${navModuleCode}`,
+          }),
+        }
+      : mergedNav;
 
   // Docs emit — the service documents itself from THIS options object
   // (nav + the route handler's .entityDecls/.spec brands), never a
@@ -679,13 +737,13 @@ export async function createMicroservice(
   //                        than the pack — the `docs_pack` capability is
   //                        always backed by a fresh pack in dev, and the
   //                        pack is assembled before registration.
-  const docsPackDir = options.docsPackDir ?? join(process.cwd(), "dist", "docs-pack");
+  const docsPackDir = options.docsPackDir ?? joinPath(process.cwd(), "dist", "docs-pack");
   const emitFlag = process.argv.includes("--emit-docs");
   const emitCheck = process.argv.includes("--check");
   const branded = options.routeHandler as
-    | (RouteHandler & { entityDecls?: EntityRouteDecl[]; spec?: Record<string, unknown> })
+    | (RouteHandler & { entityDecls?: EntityRouteDecl[]; spec?: Record<string, unknown>; fieldsecurity?: FieldsecurityDeclaration })
     | undefined;
-  if (emitFlag || emitCheck || docsPackStale(process.cwd(), docsPackDir)) {
+  if (emitFlag || emitCheck || (await docsPackStale(process.cwd(), docsPackDir))) {
     const emitResult = await emitServiceDocs({
       service_root: process.cwd(),
       service_code: serviceCode,
@@ -702,7 +760,18 @@ export async function createMicroservice(
     }
   }
 
-  const baseUrl = configLoader.require("service_base_url");
+  // Advertise truth composition (arch-dynamic-port-fabric): the registered
+  // base_url is DEPLOYMENT truth, not service truth — two instances of the
+  // same service share the config row yet MUST advertise distinct reachable
+  // addresses. Derivation order:
+  //   (1) PRIMEBRICK_ADVERTISE_URL — orchestrator-injected deployment truth.
+  //       Boot-construction env, same sanctioned class as DATABASE_URL: the
+  //       container cannot learn its host-published port mapping from inside,
+  //       so whoever created the container declares it. Absent in production
+  //       shapes, where intra-fabric self-addressing is derivable.
+  //   (2) the shared config row `service_base_url` (legacy static shape —
+  //       being migrated away per the dynamic-port doctrine).
+  const baseUrl = process.env.PRIMEBRICK_ADVERTISE_URL ?? configLoader.require("service_base_url");
   const serviceVersion = options.serviceVersion ?? readServiceVersion();
   // Internal identity is observability metadata only — the User-Agent stamps
   // name+version+runtime for logs and traces. No key material is ever
@@ -736,6 +805,14 @@ export async function createMicroservice(
       await new Promise((r) => setTimeout(r, 2000));
       shared = await fetchSharedConfig(NatsClient);
     }
+    // Deployment-shaped override: a service-local `redis_url` row in the
+    // service's OWN config_entries wins over the BE-shared global. The
+    // dev-hybrid topology is the driver — the BE's loopback truth is correct
+    // for host processes and unreachable inside a dev container (loopback is
+    // the container itself). Production never provisions the local row, so
+    // the global stays the single point where sharing is genuine.
+    const localRedisUrl = configLoader.get("redis_url");
+    if (localRedisUrl) shared = { ...shared, redis_url: localRedisUrl };
     setSharedConfig(shared);
     const globalKeys = [
       shared.redis_url ? "redis_url" : null,
@@ -779,12 +856,14 @@ export async function createMicroservice(
         invalidateAuthConfig();
         await loadAuthConfig();
         const fresh = await fetchSharedConfig(NatsClient);
-        setSharedConfig(fresh);
-        applyTelemetry(fresh.telemetry);
+        const localRedisOverride = configLoader.get("redis_url");
+        const freshEffective = localRedisOverride ? { ...fresh, redis_url: localRedisOverride } : fresh;
+        setSharedConfig(freshEffective);
+        applyTelemetry(freshEffective.telemetry);
         // If redis_url was missed at startup (BE race) or has been added
         // since, bring the cache online without a restart.
-        if (!cachePort && fresh.redis_url) {
-          const boot = await initCacheFromSharedConfig(NatsClient, console, fresh);
+        if (!cachePort && freshEffective.redis_url) {
+          const boot = await initCacheFromSharedConfig(NatsClient, console, freshEffective);
           cachePort = boot.cachePort;
           redisInfo = boot.redisInfo;
           setSdkCachePort(cachePort, redisInfo);
@@ -797,8 +876,23 @@ export async function createMicroservice(
     logger.error("init failed (non-fatal)", { tags: ["core"], error: error });
   }
 
+  // 6c/6d. Mesh sync + VaultSecretLoader (arch-vault-kms binding #8): after
+  // Redis cache init — the mesh rendezvous is Redis, the root is unreachable
+  // before it — and before service wiring. The loader migrates declared
+  // secrets out of config_entries just-in-time, enforces required presence
+  // fail-closed (throwing here propagates to main() → exit 1, the NATS
+  // precedent), and wires the vault.rotated hint for rotation convergence.
+  await bootVaultSecrets({
+    pool: options.dalPool(),
+    ownSchema: schemas[0],
+    serviceName: options.serviceName,
+    secrets: options.vaultSecrets ?? [],
+    nats: NatsClient,
+  });
+
   // 7. ServiceRegistrar — serviceCode/baseUrl/serviceVersion resolved above.
   const healthCheckPort = options.healthCheckPort();
+  const licensing = await readLicensingSummary(process.cwd());
 
   // Build endpoints: merge service-specific + automatic health
   const registrarEndpoints: Record<string, unknown> = {
@@ -832,7 +926,7 @@ export async function createMicroservice(
       // marks where the snapshot lives in the payload.
       label_key: `${d.meta?.entities_ns ?? "system"}.entities.${d.meta?.translation_key ?? d.entityName}.singular`,
       payload_schema: entityEventPayloadSchema(d.meta),
-      entity: { key: "after", entity: d.entityName },
+      entity: { entity: d.entityName },
     }));
     const declared = (options.events?.emits ?? []) as { subject: string }[];
     const seen = new Set(declared.map((e) => e.subject));
@@ -849,6 +943,13 @@ export async function createMicroservice(
   // from the discovery document — never a hand-maintained map.
   if (branded?.entityDecls?.length) {
     registrarEndpoints.entities = branded.entityDecls.map((d) => d.entityName);
+  }
+
+  // Field-security census — same construction source as endpoints.entities.
+  // Facts only (entity + secured column names); the BE derives the governed
+  // fieldsecurity.{entity}.{column}.{read|export} permission family.
+  if (branded?.fieldsecurity) {
+    registrarEndpoints.fieldsecurity = branded.fieldsecurity;
   }
 
   // Docs pack dir — shared between the registrar (capability) and the
@@ -908,6 +1009,7 @@ export async function createMicroservice(
       // Static code provenance — the BE re-derives `derived` codes and
       // rejects mismatches; `override` = explicit package.json service_code.
       codeSource: selfIdentity.service_code ? "override" : "derived",
+      ...(licensing ? { licensing } : {}),
     },
     registrarHealthCheckFn,
   );
@@ -934,7 +1036,7 @@ export async function createMicroservice(
   // manifest that makes the registrar declare `docs_pack`. Services never
   // wire this by hand; building the pack is the only opt-in.
   let routeHandler: RouteHandler | undefined = options.routeHandler;
-  if (existsSync(join(docsPackDir, "manifest.json"))) {
+  if (await fileExists(joinPath(docsPackDir, "manifest.json"))) {
     routeHandler = routeHandler
       ? composeRouteHandlers(routeHandler, docsPackRouteHandler(docsPackDir))
       : docsPackRouteHandler(docsPackDir);
@@ -1052,9 +1154,21 @@ export async function createMicroservice(
     // callable is registered in the same payload-schema sweep. Gated by
     // metadata (`needed`): a service with no maintained surface gets no
     // callable and no trigger.
-    if (options.partitionMaintenance?.needed) {
+    // Lane-instancing doctrine: a lane instance never mounts background
+    // jobs. The lane shares the database and the NATS bus with the machine
+    // world — the module's operational machinery (maintenance, revives,
+    // sweeps) must run exactly once in that shared world, owned by the
+    // machine instance; a lane duplicate would double-fire triggers and
+    // steal work non-deterministically. Lane instances exist for
+    // HTTP/browser regression — the day a lane must test job behavior, the
+    // doctrine grows lane-scoped subjects first.
+    const laneInstanced = !!process.env.PRIMEBRICK_LANE;
+    if (laneInstanced) {
+      logger.info("lane instance — background jobs stay unmounted (the machine instance owns the shared world's operational machinery)", { tags: ["jobs"] });
+    }
+    if (!laneInstanced && options.partitionMaintenance?.needed) {
       await mountPartitionMaintenanceJob(options.partitionMaintenance);
-    } else if (options.partitionMaintenance) {
+    } else if (!laneInstanced && options.partitionMaintenance) {
       logger.info(
         "partition_maintenance: no maintained surface in entity registry — job not declared",
         { tags: ["jobs"] },
@@ -1063,9 +1177,9 @@ export async function createMicroservice(
     // Shared sequence-revive job — same mount contract: the callable is
     // registered in the same payload-schema census; `needed` gates on
     // sequence-surface ownership.
-    if (options.sequenceRevive?.needed) {
+    if (!laneInstanced && options.sequenceRevive?.needed) {
       await mountSequenceReviveJob(options.sequenceRevive);
-    } else if (options.sequenceRevive) {
+    } else if (!laneInstanced && options.sequenceRevive) {
       logger.info(
         "sequence_revive: no sequence surface in entity registry — job not declared",
         { tags: ["jobs"] },

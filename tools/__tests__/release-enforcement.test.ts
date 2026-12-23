@@ -233,3 +233,50 @@ describe("sdk version-sync.mjs", () => {
     }
   });
 });
+
+describe("branch-prefix enforcement — canonical GitFlow only", () => {
+  it("audit rejects illegal local branch names instead of ignoring them", () => {
+    const repo = makeRepo("1.0.0", "config-string");
+    try {
+      repo.git(["checkout", "-b", "test/not-allowed"]);
+      const r = sh("bun", [GITFLOW, "audit"], repo.dir);
+      expect(r.code).not.toBe(0);
+      expect(r.out).toMatch(/illegal branch/i);
+      expect(r.out).toContain("test/not-allowed");
+    } finally { rmSync(join(repo.dir, ".."), { recursive: true, force: true }); }
+  });
+
+  it("pre-commit rejects commits on illegal branch names", () => {
+    const repo = makeRepo("1.0.0", "real");
+    try {
+      repo.git(["checkout", "-b", "test/not-allowed"]);
+      writeFileSync(join(repo.dir, "bad.txt"), "bad\n");
+      repo.git(["add", "bad.txt"]);
+      const r = repo.git(["commit", "-m", "bad"]);
+      expect(r.code).not.toBe(0);
+      expect(r.out).toMatch(/illegal branch/i);
+    } finally { rmSync(join(repo.dir, ".."), { recursive: true, force: true }); }
+  });
+
+  it("pre-push rejects illegal branch refs but still allows feature branches", () => {
+    const repo = makeRepo("1.0.0", "real");
+    try {
+      repo.git(["checkout", "-b", "test/not-allowed"]);
+      writeFileSync(join(repo.dir, "bad.txt"), "bad\n");
+      repo.git(["add", "bad.txt"]); repo.git(["commit", "--no-verify", "-m", "bad"]);
+      expect(repo.git(["push", "origin", "test/not-allowed"]).code).not.toBe(0);
+      repo.git(["checkout", "-b", "feature/allowed"]);
+      writeFileSync(join(repo.dir, "ok.txt"), "ok\n");
+      repo.git(["add", "ok.txt"]); repo.git(["commit", "-m", "ok"]);
+      expect(repo.git(["push", "origin", "feature/allowed"]).code).toBe(0);
+    } finally { rmSync(join(repo.dir, ".."), { recursive: true, force: true }); }
+  });
+
+  it("server ruleset definitions include creation defense for noncanonical branch names", () => {
+    const r = sh("bun", [join(SDK_ROOT, "tools", "github-rulesets.ts"), "--print-definitions"], SDK_ROOT);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("governed-work-branch-names");
+    expect(r.out).toContain("refs/heads/feature/*");
+    expect(r.out).toContain('"type": "creation"');
+  });
+});

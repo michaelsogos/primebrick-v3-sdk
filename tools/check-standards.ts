@@ -90,6 +90,14 @@
  *                   Raw Switch is composite-internal only; sanctioned
  *                   composites go in `allowPaths`. Multi-line import lists
  *                   are caught by the structural pass.
+ *   raw-divider      `<hr>` elements and divider-shaped flat elements
+ *                   (thin `h-px`/`w-px` with a flat `bg-border`-family
+ *                   background) — the ONLY legal divider is the Divider
+ *                   component from @primebrick/ui (enforcement-over-verification:
+ *                   the standard must be unviolatable, not a convention).
+ *                   Legitimate non-divider thin lines (structural spines,
+ *                   interactive handles) carry an explicit standards-exempt
+ *                   with reason — never silent.
  *   button-variant-toolbar
  *                   `variant="soft"` — toolbar action CTAs are solid variants
  *                   only (default/destructive/warning; `outline` for
@@ -173,6 +181,7 @@ import { SUPPORTED_LANGUAGES } from "../../primebrick-v3-core/src/languages.ts";
 
 type RuleId =
   | "ext-json"
+  | "no-console"
   | "pg-import"
   | "pg-pool"
   | "raw-query"
@@ -201,6 +210,7 @@ type RuleId =
   | "nav-decl-access"
   | "schema-honest-format"
   | "raw-switch"
+  | "raw-divider"
   | "button-variant-toolbar"
   | "docs-wiring"
   | "truncated-sibling"
@@ -228,6 +238,7 @@ type RuleId =
   | "icon-no-fallback"
   | "e2e-wait-budget"
   | "event-bus-ownership"
+  | "no-handcrafted-entity-meta"
   | "no-fnf-nats-publish";
 
 interface Rule {
@@ -244,6 +255,17 @@ interface Rule {
 
 const LINE_RULES: Rule[] = [
   { id: "ext-json", pattern: /\bJSON\.(?:stringify|parse)\b|\.json\s*\(\s*\)/, hint: "use extJsonStringify/extJsonParse (or apiFetchExt) — argument-less .json() is a wire read", alsoTests: true },
+  // Entity meta is SERVER-AUTHORED — the FE machine renders the meta served
+  // by the entity endpoint; authoring the meta vocabulary as object literals
+  // in frontend code forges provenance: the entity becomes invisible to the
+  // meta plane (censuses, docs extraction, permission UI), action derivation
+  // and permission-driven enablement never run, and standard ops get
+  // duplicated outside the vocabulary. Fingerprint: meta-table channel keys
+  // written as object-literal keys with literal array/object values, or
+  // standard-op capability entries (`op: 'delete.single'` shape). Type
+  // members carry `?` or type annotations — literal authoring never does.
+  // Machine internals declare governed seams via config allowPaths.
+  { id: "no-handcrafted-entity-meta", pattern: /^\s*(?:row_custom_actions|bulk_custom_actions|entity_custom_actions|filter_presets)\s*:\s*[\[{]|\bop\s*:\s*['"](?:create|update|delete|restore|purge)\.(?:single|bulk)['"][^}\n]*\b(?:enabled|permissions)\s*:|\baction_name\s*:\s*['"]/, hint: "entity meta is server-authored — the FE consumes the served meta endpoint; never hand-craft meta vocabulary (row/bulk/entity custom actions, filter presets, capability entries) in frontend code" },
   // Serialized content in `detail`/`message`/`extra` fields is a contract
   // violation: `detail` carries human text, structured payloads live in
   // `extra` as NATIVE objects (the body serializer owns the only encode).
@@ -334,7 +356,8 @@ const LINE_RULES: Rule[] = [
 // root); absent from the config = rule off entirely. Patterns are fixed;
 // allowPaths/appliesTo come from the per-repo config.
 const GATED_RULE_IDS = new Set<RuleId>([
-  "dal-access", "layer-repo-import", "raw-switch", "button-variant-toolbar",
+  "no-console",
+  "dal-access", "layer-repo-import", "raw-switch", "raw-divider", "button-variant-toolbar",
   "panel-layout", "panel-content-scroll", "panel-raw-label",
   "panel-control-id", "panel-select-dropdown", "panel-button-testid",
   "panel-switch", "panel-search-clearable", "panel-raw-input",
@@ -346,6 +369,11 @@ const GATED_RULE_IDS = new Set<RuleId>([
   "findall-exposure",
 ]);
 const GATED_LINE_RULES: Rule[] = [
+  // no-console — diagnostics MUST flow through the logger (core floor or the
+  // host logger built on it): raw console bypasses levels, formatting, trace
+  // correlation and the host transport. Comment lines are masked by the
+  // checker; the six primary methods cover the realistic surface.
+  { id: "no-console", pattern: /(?<![\w$])console\.(?:log|info|warn|error|debug|trace)\s*\(/, hint: "raw console — route diagnostics through the logger (@primebrick/core floor or the host logger built on it): console bypasses levels, formatting, trace correlation and transport" },
   { id: "dal-access", pattern: /\b(?:initDal|getDal|resetDal)\s*\(|\bimport\s+(?:type\s+)?\{[^}]*\b(?:initDal|getDal|resetDal)\b/, hint: "data access via this.dal/this.svc (DomainService) — getDal()/initDal()/resetDal() only inside the declared allowlist" },
   // findall-exposure — a bare full-table read must NEVER chain onto an
   // HTTP route: route → service → dal.findAll is the legalized data breach
@@ -374,6 +402,13 @@ const GATED_LINE_RULES: Rule[] = [
   // "Switch" never matches SwitchField. Multi-line import lists are caught
   // by checkRawSwitch (structural pass below), so no overlap.
   { id: "raw-switch", pattern: /import\s+(?:type\s+)?\{[^}]*\bSwitch\b[^}]*\}\s*from\s*["']@primebrick\/ui["']/, hint: "labelled booleans MUST use SwitchField (switch-first anatomy) — raw Switch is composite-internal only (allowPaths for sanctioned composites)" },
+  // raw-divider — the canonical Divider component is the only legal divider.
+  // Two signatures: raw <hr> elements, and divider-shaped flat elements — a
+  // thin h-px/w-px line painted with a flat bg-border-family background.
+  // Lookbehind excludes max-h-px/min-h-px; variant-prefixed classes still fire.
+  // one entry only — config activation resolves ONE rule object per id, so
+  // the two signatures share a single alternation pattern.
+  { id: "raw-divider", pattern: /<hr[\s/>]|(?<![-\w])[hw]-px\b[^"'`]*\bbg-(?:sidebar-)?border\b|\bbg-(?:sidebar-)?border\b[^"'`]*(?<![-\w])[hw]-px\b/, hint: "illegal divider form — the only legal divider is the Divider component from @primebrick/ui; structural spines/interactive handles carry standards-exempt with reason" },
   { id: "button-variant-toolbar", pattern: /variant\s*=\s*\{?\s*["'`]soft["'`]/, hint: "toolbar action CTAs are solid variants only (default/destructive/warning; `outline` for secondary) — `soft` is reserved for Layout-1 in-card secondary CTAs" },
   // page-scaffold-ownership — the bordered rounded page-body container is
   // mounted ONCE by AppShell for every (app) page (remote chunks render
@@ -864,14 +899,18 @@ function checkSchemaHonesty(
       let depth = 0;
       let text = "";
       let j = i;
-      for (; j < lines.length; j++) {
+      scan: for (; j < lines.length; j++) {
         const seg = j === i ? line.slice(startCol) : lines[j];
         for (const ch of seg) {
+          text += ch;
           if (ch === "{") depth++;
           else if (ch === "}") depth--;
+          // mid-line close matters: trailing braces on the same line
+          // overshoot depth to negative when counted line-whole, the
+          // scan runs to EOF and the violation report is lost.
+          if (depth === 0) break scan;
         }
-        text += seg + "\n";
-        if (depth === 0) break;
+        text += "\n";
         if (j - i > 80) break; // runaway guard — malformed source
       }
       // A string leaf is dishonest: the prop itself string-typed, or an
@@ -974,6 +1013,7 @@ const NO_EXEMPT_RULES = new Set<RuleId>([
   "dal-access", "dal-construct", "dal-member-write", "dal-member-access", "pg-import", "pg-pool",
   "raw-query", "raw-sql", "new-repository", "withClient", "pool-ping", "upsert",
   "no-native-dialog", "no-raw-dialog", "ext-json", "e2e-wait-budget",
+  "no-handcrafted-entity-meta",
 ]);
 const LIB_RULES = new Set<RuleId>(["ext-json", "entity-nullable-explicit", "column-flag-defaults", "native-control", "no-native-dialog", "no-raw-dialog"]);
 // `fe` — browser SPA: no server-side contracts apply; `no-native-dialog`
@@ -982,7 +1022,7 @@ const LIB_RULES = new Set<RuleId>(["ext-json", "entity-nullable-explicit", "colu
 // only sanctioned codec — raw JSON.* and argument-less .json() reads are
 // wire corruption / bigint-loss vectors). Other gated rules activate via
 // .devin/check-standards.json.
-const FE_RULES = new Set<RuleId>(["no-native-dialog", "no-raw-dialog", "ext-json", "e2e-wait-budget"]);
+const FE_RULES = new Set<RuleId>(["no-native-dialog", "no-raw-dialog", "ext-json", "e2e-wait-budget", "no-handcrafted-entity-meta"]);
 /** Rules that scan test files even without --tests (alsoTests flag). */
 const ALSO_TESTS_RULES = new Set<RuleId>(LINE_RULES.filter((r) => r.alsoTests).map((r) => r.id));
 
@@ -1028,11 +1068,16 @@ function commentLineMask(lines: string[]): boolean[] {
   return mask;
 }
 
-function parseExempt(line: string, fileLevel = false): { rules: Set<string>; hasReason: boolean } | null {
+function parseExempt(line: string | undefined, fileLevel = false): { rules: Set<string>; hasReason: boolean } | null {
+  if (line == null) return null;
   // Rule ids contain hyphens (ext-json) — the reason separator must be the
   // em-dash surrounded by spaces: `// standards-exempt: <ids> — <reason>`.
   const tag = fileLevel ? "standards-exempt-file:" : "standards-exempt:";
-  const m = line.match(new RegExp(`\\/\\/\\s*${tag.replace(":", "\\:")}\\s*([\\w,\\s-]+?)\\s+—\\s*(.+)`));
+  // svelte markup cannot carry `//` comments — the HTML-comment form
+  // `<!-- standards-exempt: <ids> — <reason> -->` is the same tag.
+  // trailing `\s*` before `$` — repo files are CRLF and `split("\n")` leaves
+  // `\r` on every line; an unanchored-tail regex must still reach end-of-line.
+  const m = line.match(new RegExp(`(?:\\/\\/|<!--)\\s*${tag.replace(":", "\\:")}\\s*([\\w,\\s-]+?)\\s+—\\s*(.+?)(?:\\s*-->)?\\s*$`));
   if (!m) {
     if (line.includes(tag)) return { rules: new Set(["__invalid__"]), hasReason: false };
     return null;

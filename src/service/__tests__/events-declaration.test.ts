@@ -72,11 +72,11 @@ describe("validateEventsDeclaration", () => {
 });
 
 describe("emits entity pointer", () => {
-  it("accepts a well-formed {key, entity, table} pointer", () => {
+  it("accepts a well-formed {entity, table} pointer", () => {
     expect(
       validateEventsDeclaration("svc", {
         emits: [
-          { subject: "a.b", entity: { key: "customer", entity: "customer", table: "customers" } },
+          { subject: "a.b", entity: { entity: "customer", table: "customers" } },
         ],
       }),
     ).toBeNull();
@@ -85,13 +85,13 @@ describe("emits entity pointer", () => {
   it("accepts a pointer without table (entity facade, no physical table)", () => {
     expect(
       validateEventsDeclaration("svc", {
-        emits: [{ subject: "a.b", entity: { key: "customer", entity: "customer" } }],
+        emits: [{ subject: "a.b", entity: { entity: "customer" } }],
       }),
     ).toBeNull();
   });
 
   it("rejects non-object / partial / unknown-key pointers", () => {
-    for (const bad of ["customer", { key: "c" }, { key: "c", entity: "e", table: "" }, { key: "c", entity: "e", table: "t", extra: 1 }]) {
+    for (const bad of ["customer", { table: "t" }, { entity: "e", table: "" }, { entity: "e", table: "t", key: "customer" }, { entity: "e", table: "t", extra: 1 }]) {
       expect(
         validateEventsDeclaration("svc", { emits: [{ subject: "a.b", entity: bad }] }),
         extJsonStringify(bad),

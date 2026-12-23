@@ -81,6 +81,7 @@ export {
 export {
   validateNavDeclaration,
   accessNamespace,
+  effectiveModuleCode,
   entityPaths,
   PAGE_ROUTE_KINDS,
   SINGULAR_NAV_ALLOWLIST,
@@ -88,6 +89,12 @@ export {
 export { validateEventsDeclaration } from "./service/events-declaration.js";
 export { validateCallablesDeclaration } from "./service/callables-declaration.js";
 export { validateEntitiesDeclaration } from "./service/entities-declaration.js";
+export {
+  deriveFieldsecurityDeclaration,
+  fieldsecurityPermissionsForDeclaration,
+  validateFieldsecurityDeclaration,
+  type FieldsecurityDeclaration,
+} from "./service/fieldsecurity-declaration.js";
 export type { CallableDecl } from "./service/callables-declaration.js";
 export {
   DOCS_PACK_CAPABILITY,
@@ -105,6 +112,7 @@ export {
   type GenerateDocsContext,
   type GeneratedDoc,
 } from "./docs-pack/build-docs-pack.js";
+export { computeDocsPackHash } from "./docs-pack/pack-hash.js";
 export { docsPackRouteHandler, DOCS_PACK_ROUTE } from "./docs-pack/serve-docs-pack.js";
 export { fetchDocsPack } from "./docs-pack/docs-pack-client.js";
 export {
@@ -190,8 +198,11 @@ export {
   type ServiceHeartbeatPayload,
   type ServiceRegisterPayload,
   type ServiceUnregisterPayload,
+  type ServiceDocsPackAnnouncePayload,
   type ServiceStalePayload,
   type ServiceHealthCheck,
+  type LicensingSummary,
+  type LicensingState,
 } from "./service/service-lifecycle-subjects.js";
 
 // Lifecycle
@@ -199,7 +210,15 @@ export { GracefulShutdown, type CleanupFn } from "./lifecycle/graceful-shutdown.
 export { setProcessInterval } from "./lifecycle/process-registry.js";
 
 // NATS
-export { NatsClient, msgHeader } from "./nats/nats-client.js";
+export {
+  NatsClient,
+  msgHeader,
+  buildMsgHeaders,
+  MESH_RETENTION_FLOOR_SECS,
+  MESH_RETENTION_CAP_SECS,
+  WORK_STREAM_DEFAULT_MAX_AGE_SECS,
+  assertWithinMeshRetentionEnvelope,
+} from "./nats/nats-client.js";
 export {
   MessageKeyProvider,
   setMessageKeyProvider,
@@ -209,6 +228,51 @@ export {
   type MessageKeyMaterial,
   type MessageKeyMaterialReader,
 } from "./nats/message-key-provider.js";
+// Envelope primitives — FABRIC MACHINERY ONLY (resealer + codec + test
+// fixtures). Business code publishes/consumes through NatsClient; it never
+// seals, opens, or rewraps by hand.
+export {
+  sealEnvelope,
+  openEnvelope,
+  rewrapEnvelope,
+  isEnvelope,
+  type MessageEnvelope,
+} from "./nats/message-envelope.js";
+export { peekEnvelopeGeneration } from "./nats/message-codec.js";
+// Field-level encryption crypto core (FLE, M1) — envelope encryption with
+// DEK per data subject wrapped by a KMS-held KEK. Consumers wire the query
+// executor (never a pg dependency here) and the KMS config at boot; the
+// DAL write/read paths consume sessions — business code never seals by hand.
+export {
+  type KmsProvider,
+  VaultTransitKmsProvider,
+  KmsUnavailableError,
+  KmsOperationError,
+  type VaultTransitConfig,
+} from "./crypto/kms-provider.js";
+export {
+  sealFieldValue,
+  openFieldValue,
+  isFieldCiphertext,
+  parseFieldCiphertext,
+  ERASED_SENTINEL,
+  FIELD_CRYPTO_VERSION,
+  FieldIntegrityViolationError,
+  FieldCiphertextFormatError,
+  type ParsedFieldCiphertext,
+} from "./crypto/field-crypto.js";
+export {
+  cryptoKeysDdl,
+  PgCryptoKeyStore,
+  type CryptoKeyRow,
+  type QueryExecutor,
+} from "./crypto/crypto-keys.js";
+export {
+  FieldCryptoService,
+  FieldCryptoSession,
+  FieldKeyDestroyedError,
+  type FieldCryptoServiceDeps,
+} from "./crypto/field-crypto-service.js";
 export {
   ENTITY_EVENTS_FILTER,
   ENTITY_EVENTS_MAX_AGE_SECS,
@@ -219,7 +283,14 @@ export {
   entityEventPayloadSchema,
   entityEventSubject,
   makeNatsEntityEventPort,
+  makeDomainEventEmitter,
+  deriveModuleEventsDecl,
   wireEntityEventEmission,
+  type DomainEventEmitInput,
+  type DomainEventEmitter,
+  type DomainEventParser,
+  type DomainEventSource,
+  type DomainEventSourceMap,
   type EntityEvent,
   type EntityEventDraft,
   type EntityEventPort,
@@ -245,9 +316,14 @@ export {
 } from "./nats/job-schedule.js";
 export {
   declareSystemJobs,
+  retractSystemJobs,
+  rearmSystemJobs,
   JOB_TRIGGERS_MATERIALIZE_SUBJECT,
+  JOB_TRIGGERS_RETRACT_SUBJECT,
+  JOB_TRIGGERS_REARM_SUBJECT,
   type SystemJobDecl,
   type MaterializeResult,
+  type RetractRearmResult,
 } from "./nats/system-jobs.js";
 export {
   JOB_RUN_ID_HEADER,
@@ -276,19 +352,35 @@ export {
 export { createHttpServer, resolveHttpBindHost, type HttpServerOptions } from "./http/http-server.js";
 export {
   makeRpcRouter,
+  parseCookieHeader,
   composeRouteHandlers,
   brandRouteHandler,
   isFactoryRouteHandler,
   ValidationError,
+  OAuthError,
   type RpcRoute,
   type RpcRouteContext,
+  type RpcRouteTraffic,
+  type TrafficKeyContext,
   type RpcRouterDeps,
   type RouteHandler,
 } from "./http/rpc-router.js";
 export {
+  makeRedisTrafficPort,
+  readSecurityRateLimitConfig,
+  deriveTrafficIpKey,
+  TrafficConfigError,
+  type TrafficClass,
+  type TrafficConsumeInput,
+  type TrafficConsumeResult,
+  type TrafficPort,
+  type SecurityRateLimitConfig,
+} from "./http/traffic/rate-limit.js";
+export {
   makeEntityRouter,
   parseBracketQuery,
   type EntityRouterConfig,
+  type EntityMetaCarrier,
   type EntityServiceLike,
   type EntityActionMeta,
 } from "./http/entity-router.js";
@@ -348,8 +440,15 @@ export {
 } from "./http/service-routes.js";
 export {
   deriveEntityNav,
+  potUnassignedNavLeaves,
   type DeriveEntityNavOpts,
+  type PotUnassignedNavLeavesOpts,
 } from "./http/derive-entity-nav.js";
+export {
+  mergeBuiltinNav,
+  builtinNavContributions,
+  type BuiltinNavContribution,
+} from "./http/builtin-entities.js";
 
 // Lifecycle — startup logging
 export { logModuleStartup, logServiceStartup, pgServerBanner, type SqlVersionProbe } from "./lifecycle/startup-logger.js";
@@ -403,6 +502,11 @@ export {
   mountSequenceReviveJob,
   type SequenceReviveJob,
 } from "./microservice/sequence-revive-job.js";
+
+// Callable census snapshot — manual booters (the BE owns its registry row
+// and never sends service.register) re-assert endpoints.callables after
+// mounting, mirroring the createMicroservice double-register.
+export { snapshotCallables } from "./nats/callable-registry.js";
 
 // DB migration boot step + db_patch remediation surface (step 2.5)
 export {
@@ -530,3 +634,24 @@ export {
 // DB-agnostic: the BE resolves entity metadata (schema, qualified table name)
 // and passes it to the service. PG builds the dict via jsonb_object_agg.
 export * from "./translations/index.js";
+
+// ── FLE mesh custody (feature-field-security-fle M2) ────────────────────
+export { InternalKmsProvider, FleCustodyUnsealedError } from "./kms/internal-kms-provider.js";
+export type { MeshRootStore } from "./kms/internal-kms-provider.js";
+export { RedisMeshRootStore, KMS_MESH_RENDEZVOUS_KEY } from "./kms/redis-mesh-root-store.js";
+export { MeshDekCustody, FleKeyDestroyedError } from "./kms/dek-custody.js";
+export { syncMeshFromInfra, anchorExistsPg, maxAnchorGenerationPg, type MeshSyncPorts, type MeshSyncOutcome } from "./kms/mesh-client-sync.js";
+export { parseWrappedBlob, buildWrappedBlob, WrappedBlobFormatError } from "./kms/mesh-blob-format.js";
+export { encodeMeshWindow, decodeMeshWindow } from "./kms/mesh-payload.js";
+export { sweepCryptoKeys, type SweepPorts, type SweepOutcome } from "./kms/sweep-crypto-keys.js";
+export { readActiveRotation, schemaHasStaleRows, type ActiveRotation } from "./kms/rotation-state.js";
+export { wireRotationSweep, type RotationSweepWiringPorts } from "./kms/rotation-sweep-wiring.js";
+
+// ─── Vault (config-secret custody — arch-vault-kms lane M10-slice) ──────────
+export { VaultSecrets, VaultSecretMissingError, vaultSubject } from "./vault/vault-secrets.js";
+export type { VaultSecretsDeps, VaultSqlExecutor, VaultDekResolver, VaultEntryRow } from "./vault/vault-secrets.js";
+export { setVaultSecrets, getVaultSecrets, peekVaultSecrets } from "./vault/vault-holder.js";
+export { bootVaultSecrets, migrateAndEnforceDeclarations, VAULT_ROTATED_SUBJECT } from "./microservice/vault-boot.js";
+export type { VaultSecretDeclaration, VaultBootDeps, VaultBootNatsPort } from "./microservice/vault-boot.js";
+
+export * from "./service/instance-identity.js";

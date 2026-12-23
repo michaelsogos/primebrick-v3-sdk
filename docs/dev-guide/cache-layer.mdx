@@ -121,6 +121,16 @@ import type { SharedConfig } from "@primebrick/sdk";
 interface SharedConfig {
   /** Redis cache URL. Empty/undefined = cache disabled. */
   redis_url?: string;
+  telemetry?: TelemetrySharedConfig;
+  security_rate_limit_auth_public_user_points?: number;
+  security_rate_limit_auth_public_user_duration_sec?: number;
+  security_rate_limit_auth_public_user_block_sec?: number;
+  security_rate_limit_auth_public_ip_points?: number;
+  security_rate_limit_auth_public_ip_duration_sec?: number;
+  security_rate_limit_ip_escalation_steps_sec?: number[];
+  security_rate_limit_ip_escalation_reset_sec?: number;
+  security_rate_limit_behind_reverse_proxy?: boolean;
+  security_rate_limit_trusted_proxies?: string;
   // Future: s3_url?, feature_flags?, etc.
 }
 ```
@@ -362,6 +372,18 @@ An L1 in-process cache in front of Redis is **deferred** — it would require a
 NATS™ broadcaster to stay consistent across pods, and Redis latency is not
 measurably painful at fewer than 5 pods. If L1 becomes needed, it will be a
 separate plan.
+
+## Atomic lease gates
+
+`CachePort.setIfAbsent(key, value, ttl)` is the platform primitive for
+business-onset gates and short-lived ownership leases. It performs one atomic
+compare-and-set write: the caller gets `true` only when it acquired the absent
+key, `false` when another writer already owns it. The TTL is mandatory and
+must be positive — gates are leases, never permanent keys.
+
+Use it for business idempotency that transport dedupe cannot know, for example
+“emit this security event once per lockout episode”. Do not use it as a cache
+write shortcut; normal cache population remains `set()`.
 
 ## Under the hood (for contributors)
 

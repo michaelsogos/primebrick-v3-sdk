@@ -30,22 +30,36 @@ standard config: master→main, develop, prefixes, no version-tag).
 but closing stays ONLY via the governed tool: native `finish` neither
 pushes the base nor deletes the remote branch nor audits.
 
-## ⚠️ CRITICAL: One open work branch — never orphans
+## ⚠️ Parallel lanes era (user decision 2026-12-17) — never orphans
 
-At most ONE branch across `feature/*`, `release/*`, `hotfix/*` may be
-open at a time (zero is the cleanest state: `/main` + `/develop` only).
+Multiple open work branches are the operating mode: work moves across
+parallel lanes, each living in its own worktree — cross-branch
+contamination is impossible by construction because no two lanes share
+a working tree. The retired single-branch rule assumed one working tree
+and one active stream; that premise no longer describes how work happens,
+and its physical enforcement was removed from the pre-commit hook with
+it. What did NOT change:
+
+- **Bases are merge-only** — physically enforced, as always;
+- the **closed branch vocabulary** (`feature/*`, `release/*`, `hotfix/*`)
+  — physically enforced, as always;
+- an open branch fully merged into its base is an **ORPHAN** (landed,
+  never closed) — a STOP condition: report and ask the user;
+- an unexpected open work branch is the same class of anomaly — STOP,
+  notify, ask. Never resolve silently;
+- Release/Hotfix close only via `gitflow finish` (merge to main, tag,
+  back-merge to develop, delete local + remote);
+- a lane behind its base is the normal state of parallel work — merge
+  the base in before the lane's governed finish;
+- origin legitimately carries parallel feature branches — never a
+  violation; your own branch is deleted on origin by `finish`.
+
+Lane discipline: a lane branch lives in exactly one worktree — never
+check out a second lane's branch inside your own worktree, that is the
+contamination the retired rule existed against and it stays forbidden.
 Before starting or closing work — and at every session start — run:
 
     bun ../primebrick-v3-sdk/tools/gitflow.ts audit
-
-- An open branch fully merged into its base is an **ORPHAN** (landed,
-  never closed) — a STOP condition: report and ask the user.
-- An unexpected open work branch is the same class of anomaly — STOP,
-  notify, ask. Never resolve silently.
-- Release/Hotfix follow the same law: one open at a time, closed via
-  `gitflow finish` (merge to main, tag, back-merge to develop, delete
-  local + remote).
-- Origin must carry only `main`, `develop` and the one open branch.
 
 **Bases are merge-only — nobody commits on `main` or `develop`,
 ever** (no fixes, no docs, no regen output, no exceptions). All work
@@ -67,10 +81,14 @@ are unaffected. `audit` fails when the wiring is missing.
 - **Feature branches**: `git checkout -b feature/<slug>` from updated `develop`
 - **Release branches**: `git checkout -b release/<version>` from `develop` (for version bumps)
 - **Hotfix branches**: `git checkout -b hotfix/<version>` from `main` (for production fixes)
-- **`arch/*` branches**: cross-repo architectural workstreams. Same lifecycle
-  as `feature/*` — cut from `develop`, close ONLY into `develop` with
-  `--no-ff` + push + delete local/remote. They count toward the one-open-
-  work-branch rule per repo; `gitflow.ts finish` handles them (base: develop).
+
+**Closed vocabulary — no other work-branch prefix is legal.**
+Only `feature/*`, `release/*`, and `hotfix/*` may carry work. `arch/*`,
+`test/*`, `fix/*`, `docs/*`, `chore/*`, and every other prefix are illegal.
+Git cannot intercept raw local branch creation, but the governed hooks make
+illegal branches non-committable and non-pushable, `gitflow audit` reports
+them as violations, `gitflow finish` refuses them, and GitHub rulesets reject
+their server-side creation.
 
 
 ## When to ask user permission

@@ -8,14 +8,20 @@
     "raw-query": {
       "allowPaths": [
         "translations/translations-service.ts",
-        "secrets/secret-vault.ts"
+        "secrets/secret-vault.ts",
+        "microservice/vault-boot.ts"
       ]
     },
     "raw-sql": {
       "allowPaths": [
         "translations/translations-service.ts",
         "docs-gen/service-docs.ts",
-        "secrets/secret-vault.ts"
+        "secrets/secret-vault.ts",
+        "crypto/crypto-keys.ts",
+        "kms/dek-custody.ts",
+        "kms/mesh-client-sync.ts",
+        "vault/vault-secrets.ts",
+        "microservice/vault-boot.ts"
       ]
     },
     "ext-json": {
@@ -24,7 +30,9 @@
         "docs-pack/build-docs-pack.ts",
         "docs-pack/serve-docs-pack.ts",
         "microservice/create-microservice.ts",
-        "nats/__tests__/message-codec.test.ts"
+        "nats/__tests__/message-codec.test.ts",
+        "docs-gen/emit.ts",
+        "docs-gen/__tests__/emit-openapi-artifact.test.ts"
       ]
     },
     "no-fnf-nats-publish": {

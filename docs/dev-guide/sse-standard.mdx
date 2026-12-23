@@ -11,8 +11,26 @@ event-driven (e.g. service health status).
 
 The SDK provides three building blocks: `createSseWriter` (wire format),
 `createSseEventBus` (in-process distribution), and `bridgeNatsToSse` (NATS →
-bus bridge). SSE endpoints exist only on the BE — microservices do NOT expose
-SSE. The BE is the sole public attack surface.
+bus bridge).
+
+SSE surfaces come in exactly two governed kinds:
+
+1. **Event hubs on the BE** — fanout streams (`GET …/events`) fed by NATS
+   through the bus. These exist only on the BE; microservices publish to
+   NATS, never stream them directly.
+2. **Streaming actions on microservices** — a route declares
+   `streaming: "sse"` in the rpc-router (see rpc-router.mdx). The handler
+   receives `ctx.sse` and owns the response; the declaration is streaming
+   BY CONSTRUCTION — clients without an explicit `Accept: text/event-stream`
+   token are refused with 406 before any work starts. The generic service
+   proxy (`/svc/…`) adapts to the response truth: a `text/event-stream`
+   upstream answer is piped chunk-per-chunk (never buffered), with
+   `X-Accel-Buffering: no` and upstream cancellation on client disconnect.
+   The proxy is dumb plumbing — it never knows which routes stream; only
+   declared routes can ever emit that content type.
+
+What does not exist: bespoke streaming proxies, path-locked streaming
+mounts, streaming decided at registration time in the gateway.
 
 ## Architecture
 

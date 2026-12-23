@@ -21,13 +21,37 @@ export const SERVICE_SUBJECTS = {
   UNREGISTER: "service.unregister",
   STALE: "service.stale",
   /**
-   * Published BY the BE once its lifecycle subscriber is up (startup).
-   * Registered services re-send `service.register` — a gateway restart is
-   * the moment that sanitizes service continuity (endpoints, capabilities,
-   * OpenAPI rediscovery). Fire-and-forget: not a poll, the BE never asks.
+   * EXTINCT mechanism (R.50, user-ratified 2026-12-21): nothing in the
+   * platform publishes or consumes this subject anymore — convergence
+   * after a gateway restart is rendezvous-by-repetition alone (the 30s
+   * periodic re-registration, R.48). The constant stays as bus vocabulary
+   * so conformance fixtures can publish the legacy frame and measure that
+   * new-generation registrars IGNORE it (mixed-fleet strangler window).
    */
   GATEWAY_ONLINE: "service.gateway_online",
+  /**
+   * Docs-pack hash announcement (R.52) — the channel for pack-serving
+   * services that NEVER publish service.register (the backend itself: it
+   * IS the registry). Bricks never use it — their hash travels free
+   * inside their registration frames; this subject exists solely so the
+   * backend can announce on the same pull-on-change contract instead of
+   * being polled on a timer.
+   */
+  DOCS_PACK_ANNOUNCE: "service.docs_pack_announce",
 } as const;
+
+/**
+ * Hash announcement for non-registering pack servers (R.52) — same
+ * pull-on-change semantics as the `docs_pack_hash` field of
+ * ServiceRegisterPayload: the AI pulls only when the hash is new or
+ * changed. Published on the 30s repetition cadence — rendezvous by
+ * repetition covers restarts of either side with zero steady-state cost
+ * beyond the tiny frame itself.
+ */
+export interface ServiceDocsPackAnnouncePayload {
+  code: string;
+  docs_pack_hash: string;
+}
 
 export interface ServiceHealthCheck {
   ok: boolean;
@@ -37,6 +61,14 @@ export interface ServiceHealthCheck {
 export interface ServiceHeartbeatPayload {
   code: string;
   base_url: string;
+  /**
+   * Physical replica identity (arch-dynamic-port-fabric S1) — container
+   * hostname inside docker, host+boot-suffix on bare metal. Persisted in
+   * service_registry.instance_id; tests/consumers use it to force
+   * deliverability (pin subjects, proxy pin header). Optional in the type
+   * only for mixed-version tolerance — current SDK always sends it.
+   */
+  instance_id?: string;
   service_version?: string;
   name?: string;
   description?: string;
@@ -54,6 +86,27 @@ export interface ServiceHeartbeatPayload {
    * (service_registry.pkg_name, log messages).
    */
   pkg_name?: string;
+}
+
+export type LicensingState =
+  | "compliant"
+  | "compliant-with-obligations"
+  | "violations"
+  | "undeclared"
+  | "invalid-declaration";
+
+/**
+ * Boot-time licensing self-declaration summarized from the artifact's
+ * pack-time `licensing-manifest.json`. Present only on service.register —
+ * registration refreshes the deployed artifact state; heartbeats never repeat it.
+ */
+export interface LicensingSummary {
+  self_license?: string;
+  state: LicensingState;
+  deps_total: number;
+  deps_violations: number;
+  deps_asserted: number;
+  obligations_count: number;
 }
 
 export interface ServiceRegisterPayload extends ServiceHeartbeatPayload {
@@ -93,6 +146,12 @@ export interface ServiceRegisterPayload extends ServiceHeartbeatPayload {
    */
   capabilities?: string[];
   /**
+   * Licensing self-declaration evidence summarized at boot from the deployed
+   * artifact's pack-time manifest. Absent means the artifact carries no
+   * readable licensing manifest — never a registration blocker.
+   */
+  licensing?: LicensingSummary;
+  /**
    * PG schema ownership claim — the service's declared schema list
    * (code constant, validated by `assertValidSchemaList`). The first
    * schema is the owned one.
@@ -113,6 +172,18 @@ export interface ServiceRegisterPayload extends ServiceHeartbeatPayload {
    * not match its package name must be declared in the artifact.
    */
   code_source?: "derived" | "override";
+  /**
+   * Docs-pack content hash (R.52) — the pull-on-change key. The brick
+   * computes it once per process from `dist/docs-pack/` (content-only:
+   * per-file sha256 entries + the openapi artifact, canonically sorted —
+   * `generated_at` never participates, so a rebuild without doc edits
+   * yields the identical hash) and repeats it in every registration frame
+   * at zero marginal cost. The AI pulls the pack ONLY when the announced
+   * hash is new or changed — steady state is zero pulls, identical
+   * instances cost one pull total, and absent packs declare nothing so
+   * they are never even queried.
+   */
+  docs_pack_hash?: string;
 }
 
 export interface ServiceUnregisterPayload {
@@ -142,10 +213,9 @@ export interface ServiceStalePayload {
 }
 
 /**
- * Payload for `service.gateway_online` — published by the BE when its
- * lifecycle subscriber is ready. Registered services respond by re-sending
- * `service.register` so the restarted gateway re-ingests identity,
- * endpoints and capabilities (and re-discovers OpenAPI).
+ * Payload shape of the extinct `service.gateway_online` beacon (R.50) —
+ * kept for the conformance fixture publishing legacy frames; nothing in
+ * the platform emits or consumes it.
  */
 export interface ServiceGatewayOnlinePayload {
   /** ISO 8601 timestamp of the gateway boot. */

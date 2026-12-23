@@ -59,13 +59,14 @@ const localBranches = () =>
 const remoteBranches = () =>
   lines(git(["branch", "-r", "--format=%(refname:short)"]).out)
     .map((b) => b.replace(/^origin\//, ""))
-    .filter((b) => b !== "HEAD" && b !== "HEAD -> main" && !b.startsWith("HEAD"));
+    .filter((b) => b !== "origin" && b !== "HEAD" && b !== "HEAD -> main" && !b.startsWith("HEAD"));
 const aheadOf = (base: string, branch: string) =>
   Number(lines(git(["rev-list", "--count", `${base}..${branch}`]).out)[0] ?? "0");
 const exists = (ref: string) => git(["rev-parse", "--verify", "--quiet", ref]).code === 0;
 
-const WIP = /^((?:feature|release|hotfix|arch)\/.+)$/;
-const BASE: Record<string, string> = { feature: "develop", arch: "develop", release: "main", hotfix: "main" };
+const WIP = { test: (b: string) => b.startsWith("feature/") || b.startsWith("release/") || b.startsWith("hotfix/") };
+const BASE: Record<string, string> = { feature: "develop", release: "main", hotfix: "main" };
+const isLegalBranch = (b: string) => b === "main" || b === "develop" || WIP.test(b);
 
 function audit(): number {
   const cur = current();
@@ -79,9 +80,24 @@ function audit(): number {
   console.log(`  local:   ${locals.join(", ") || "-"}`);
   console.log(`  remote:  ${remotes.join(", ") || "-"}`);
 
-  if (open.length > 1) {
+  const illegalLocal = locals.filter((b) => !isLegalBranch(b));
+  const illegalRemote = remotes.filter((b) => !isLegalBranch(b));
+  for (const b of illegalLocal) {
     bad++;
-    console.log(`  ✗ ${open.length} open work branches (${open.join(", ")}) — at most ONE of feature/release/hotfix may be open`);
+    console.log(`  ✗ ILLEGAL BRANCH: ${b} — only feature/*, release/*, hotfix/* are governed work branches`);
+  }
+  for (const b of illegalRemote) {
+    bad++;
+    console.log(`  ✗ ILLEGAL REMOTE BRANCH: ${b} — origin must carry only main/develop plus canonical work branches`);
+  }
+
+  // Parallel lanes era (user decision 2026-12-17): multiple open work branches
+  // are the operating mode — lanes live in separate worktrees where contamination
+  // is impossible by construction. Multiplicity is reported for visibility,
+  // never a violation. Hygiene anomalies that survive: ORPHAN (landed, never
+  // closed) and the sync information below.
+  if (open.length > 1) {
+    console.log(`  ℹ ${open.length} open work branches (${open.join(", ")}) — parallel lanes era: legal when each lane lives in its own worktree`);
   }
   for (const b of open) {
     const kind = b.split("/")[0];
@@ -95,23 +111,26 @@ function audit(): number {
       bad++;
       console.log(`  ✗ ORPHAN: ${b} is fully merged into ${BASE[kind]} — it should have been closed via gitflow finish. STOP and report.`);
     }
-    // STALE BASE — main/develop are merge-only, so while a work branch is
-    // open its base can only move through the governed close of THAT
-    // branch. Base commits missing from the work branch are proof of a
-    // violation: a direct commit on the base, or an illicit close.
+    // BASE SYNC — informational since the parallel-lanes era (2026-12-17):
+    // the base legitimately advances through OTHER lanes' governed closes,
+    // so a behind-base branch is the normal state of parallel work, never
+    // proof of violation. Resync (merge the base in) is due before finish.
     const stale = exists(BASE[kind]) ? aheadOf(b, BASE[kind]) : 0;
     if (stale > 0) {
-      bad++;
       console.log(
-        `  ✗ STALE BASE: ${BASE[kind]} has ${stale} commit(s) not in ${b} — bases are merge-only, ` +
-          `so it can only have advanced through a direct ${BASE[kind]} commit or an illicit close. STOP and report.`,
+        `  ℹ BASE SYNC: ${BASE[kind]} has ${stale} commit(s) not in ${b} — normal in parallel lanes; ` +
+          `merge the base into ${b} before its governed finish.`,
       );
     }
   }
+  // Remote work branches are NOT a violation (user-ratified 2026-12-05):
+  // the one-branch law is LOCAL workspace hygiene — origin legitimately
+  // carries other devs' parallel feature branches. Reported for visibility
+  // only. Your own open branch staying aligned is enforced by the
+  // ahead/behind check below; deletion on close is guaranteed by finish.
   const remoteOpen = remotes.filter((b) => WIP.test(b));
-  if (remoteOpen.length > 1 || (remoteOpen.length === 1 && !open.includes(remoteOpen[0]))) {
-    bad++;
-    console.log(`  ✗ remote work branches: ${remoteOpen.join(", ") || "—"} — remote must carry only main/develop (+ the one open branch)`);
+  if (remoteOpen.length > 0) {
+    console.log(`  · remote work branches (parallel work, not a violation): ${remoteOpen.join(", ")}`);
   }
   for (const b of ["main", "develop", ...open]) {
     if (!exists(b)) continue;
@@ -173,14 +192,26 @@ function finish(name?: string): number {
     version = br.split("/")[1];
     if (!version || !/^\d+\.\d+\.\d+$/.test(version))
       die(`${br}: branch name must carry an unprefixed semver — release/X.Y.Z (docs/gitflow.md)`);
-    const versionFile = git(["config", "primebrick.versionfile"]).out.trim() || "package.json";
+    // git object paths are forward-slash by spec — normalize the Windows
+      // backslash trap defensively, a misconfigured repo must not fail closed
+      const versionFile = (git(["config", "primebrick.versionfile"]).out.trim() || "package.json").replace(/\\/g, "/");
     const raw = git(["show", `${br}:${versionFile}`]);
     if (raw.code !== 0) die(`${br}: cannot read ${versionFile} at branch tip`);
+    // polyglot extraction (2026-12-17 — the governed close was impossible in
+    // C#/Python repos: JSON-only parsing failed closed by design). The file
+    // extension picks the language; anything else keeps the JSON contract.
+    // Missing/unclear versions fail closed below — never guessed.
     let pkgVersion: string | undefined;
-    try {
-      pkgVersion = JSON.parse(raw.out).version;
-    } catch {
-      /* malformed json — treated as missing below */
+    if (versionFile.endsWith(".csproj")) {
+      pkgVersion = raw.out.match(/<Version>([^<]+)<\/Version>/)?.[1]?.trim();
+    } else if (versionFile.endsWith("pyproject.toml")) {
+      pkgVersion = raw.out.match(/^version\s*=\s*"([^"]+)"/m)?.[1]?.trim();
+    } else {
+      try {
+        pkgVersion = JSON.parse(raw.out).version;
+      } catch {
+        /* malformed json — treated as missing below */
+      }
     }
     if (!pkgVersion) die(`${br}: ${versionFile} has no version field — the invariant cannot be verified, failing closed`);
     if (pkgVersion !== version)

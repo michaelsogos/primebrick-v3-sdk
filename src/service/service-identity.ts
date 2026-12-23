@@ -10,9 +10,14 @@
  * downstream is generated from.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { extJsonParse } from "../json/ext-json.js";
+import { dirnamePath, joinPath, resolvePath } from "../path/path-utils.js";
+
+// require is a bun-native ESM capability (probed empirically on Bun v1.4 —
+// the node:fs purge, R.26 option A): JSON modules load synchronously with
+// zero async ripple, which is what keeps the boot-time identity contract
+// sync — `currentServiceCode()` is a getter, async is not an option there.
+// The require throw IS the existence probe: no separate stat needed.
+declare const require: (id: string) => unknown;
 
 export interface PackageIdentity {
   name: string;
@@ -44,25 +49,30 @@ export interface PackageIdentity {
  * Returns `{name: "app"}` when no package.json is found.
  */
 function findPackageDir(startDir: string): string | undefined {
-  let dir = resolve(startDir);
+  let dir = resolvePath(startDir);
   for (;;) {
-    if (existsSync(join(dir, "package.json"))) return dir;
-    const parent = dirname(dir);
+    try {
+      require(joinPath(dir, "package.json"));
+      return dir;
+    } catch {
+      // absent here — walk upward
+    }
+    const parent = dirnamePath(dir);
     if (parent === dir) return undefined;
     dir = parent;
   }
 }
 
 export function detectPackageIdentity(startDir?: string): PackageIdentity {
-  const entryDir = process.argv[1] ? dirname(resolve(process.argv[1])) : process.cwd();
+  const entryDir = process.argv[1] ? dirnamePath(resolvePath(process.argv[1])) : process.cwd();
   const cwd = startDir ?? findPackageDir(entryDir) ?? entryDir;
   try {
-    const pkg = extJsonParse<{
+    const pkg = require(joinPath(cwd, "package.json")) as {
       name?: string;
       version?: string;
       capabilities?: unknown;
       service_code?: unknown;
-    }>(readFileSync(join(cwd, "package.json"), "utf8"));
+    };
     return {
       name: pkg.name ?? "app",
       version: pkg.version,

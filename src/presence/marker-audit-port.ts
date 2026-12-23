@@ -83,6 +83,7 @@ const MARKER_ACTIONS = new Set([
   "SOFT_DELETE",
   "RESTORE",
   "HARD_DELETE",
+  "ANONYMIZE",
 ]);
 
 export function makeMarkerAuditPort(
