@@ -20,9 +20,15 @@
  *
  * `--check` mode diffs a fresh emit against the committed `generated/`
  * without writing it — the release-close freshness gate.
+ *
+ * The route handler's spec is also committed as `docs/openapi.json`
+ * (and drift-checked in `--check` mode): the public docs site steals
+ * that artifact into its API catalog, so the catalog spec is the same
+ * object the service serves at `/api/v1/openapi.json`, released with
+ * the service — never re-extracted by a parallel convention.
  */
 
-import { dirExists, fileExists, listFilesRecursive, makeTempDir, mtimeMs, readDir, readTextFile, removeTree } from "../fs-bun/fs-bun.js";
+import { dirExists, fileExists, listFilesRecursive, makeTempDir, mtimeMs, readDir, readTextFile, removeTree, writeTextFile } from "../fs-bun/fs-bun.js";
 import { joinPath, relativePath } from "../path/path-utils.js";
 import { flattenNavLeaves, type ModuleNavDeclaration } from "@primebrick/core";
 import { buildDocsPack } from "../docs-pack/build-docs-pack.js";
@@ -55,7 +61,7 @@ export interface EmitServiceDocsInput {
   nav?: ModuleNavDeclaration;
   /** `routeHandler.entityDecls` (makeServiceRoutes brand). */
   entity_decls?: EntityRouteDecl[];
-  /** `routeHandler.spec` (makeServiceRoutes brand) → openapi.json. */
+  /** `routeHandler.spec` (makeServiceRoutes brand) → pack openapi.json + committed docs/openapi.json. */
   spec?: Record<string, unknown>;
   /** Own DB schemas (dbEnv.schemas — translations read own-first). */
   own_schemas: string[];
@@ -226,6 +232,18 @@ export async function emitServiceDocs(input: EmitServiceDocsInput): Promise<Emit
       else if (fresh[name].replace(/\r\n/g, "\n") !== committed[name].replace(/\r\n/g, "\n"))
         result.drift.push(`${name}: content differs`);
     }
+    if (spec) {
+      const artifactPath = joinPath(service_root, "docs", "openapi.json");
+      const freshSpec = `${JSON.stringify(spec, null, 2)}\n`;
+      if (!(await fileExists(artifactPath))) {
+        result.drift.push("docs/openapi.json: not committed");
+      } else {
+        const committedSpec = await readTextFile(artifactPath);
+        if (committedSpec.replace(/\r\n/g, "\n") !== freshSpec) {
+          result.drift.push("docs/openapi.json: content differs");
+        }
+      }
+    }
     await removeTree(workRoot);
     if (report) {
       console.log(
@@ -244,6 +262,12 @@ export async function emitServiceDocs(input: EmitServiceDocsInput): Promise<Emit
     ...(spec ? { openapi: spec } : {}),
   });
   result.pack_files = manifest.files.length;
+  if (spec) {
+    await writeTextFile(
+      joinPath(service_root, "docs", "openapi.json"),
+      `${JSON.stringify(spec, null, 2)}\n`,
+    );
+  }
   if (report) console.log(`docs pack: ${manifest.files.length} file(s)${spec ? " + openapi" : ""} → ${relativePath(service_root, packDir)}`);
   return result;
 }
