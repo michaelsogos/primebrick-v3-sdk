@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { entityPaths, validateNavDeclaration } from "../nav-declaration.js";
+import { accessNamespace, effectiveModuleCode, entityPaths, validateNavDeclaration } from "../nav-declaration.js";
 
 const link = (
   href: string,
@@ -268,6 +268,46 @@ describe("R2 — leaf nav hrefs resolve to declared routes or are plural", () =>
         ],
       }), "system"),
     ).toBeNull();
+  });
+});
+
+describe("lane-instance grammar — a lane-suffixed code inherits its root module surface", () => {
+  const laneDecl = (over: Record<string, unknown> = {}) => ({
+    route_prefixes: ["/avalon"],
+    access: "access.avalon",
+    nav: [link("/avalon/files/personal", "avalon.nav.files_personal", { default: true })],
+    routes: [
+      { route: "/avalon/files/personal", kind: "explorer", label_key: "avalon.nav.files_personal" },
+    ],
+    ...over,
+  });
+
+  it("accepts a lane instance rooted at its own module (avalon_drivex part_of avalon)", () => {
+    expect(validateNavDeclaration("avalon_drivex", laneDecl(), "avalon")).toBeNull();
+  });
+
+  it("derives the module surface from the root, never from the lane suffix", () => {
+    expect(effectiveModuleCode("avalon_drivex", "avalon")).toBe("avalon");
+    expect(accessNamespace("avalon_drivex", "avalon")).toBe("access.avalon");
+  });
+
+  it("rejects a mutated non-lane code — the underscore boundary is the ownership proof", () => {
+    expect(validateNavDeclaration("avalonx", laneDecl(), "avalon")).toMatch(/no other root grammar/);
+    expect(effectiveModuleCode("avalonx", "avalon")).toBe("avalonx");
+  });
+
+  it("keeps system-rooted services on the nested derivation — the lane grammar does not apply", () => {
+    expect(effectiveModuleCode("chancellor_drivex", "system")).toBe("chancellor_drivex");
+    expect(accessNamespace("chancellor_drivex", "system")).toBe("access.system.chancellor_drivex");
+  });
+
+  it("accepts module-owned sheet keys and rejects lane-suffixed ones", () => {
+    const sheet = (key: string) => ({
+      sheets: [{ key, component_url: "/svc/avalon/api/v1/module-assets/storage-sheets.js", component_format: "esm-mount" }],
+    });
+    expect(validateNavDeclaration("avalon_drivex", laneDecl(sheet("avalon.credential_secret")), "avalon")).toBeNull();
+    expect(validateNavDeclaration("avalon_drivex", laneDecl(sheet("avalon_drivex.credential_secret")), "avalon"))
+      .toMatch(/namespace prefix is mandatory/);
   });
 });
 

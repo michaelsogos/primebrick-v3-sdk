@@ -238,6 +238,7 @@ type RuleId =
   | "icon-no-fallback"
   | "e2e-wait-budget"
   | "event-bus-ownership"
+  | "no-handcrafted-entity-meta"
   | "no-fnf-nats-publish";
 
 interface Rule {
@@ -254,6 +255,17 @@ interface Rule {
 
 const LINE_RULES: Rule[] = [
   { id: "ext-json", pattern: /\bJSON\.(?:stringify|parse)\b|\.json\s*\(\s*\)/, hint: "use extJsonStringify/extJsonParse (or apiFetchExt) — argument-less .json() is a wire read", alsoTests: true },
+  // Entity meta is SERVER-AUTHORED — the FE machine renders the meta served
+  // by the entity endpoint; authoring the meta vocabulary as object literals
+  // in frontend code forges provenance: the entity becomes invisible to the
+  // meta plane (censuses, docs extraction, permission UI), action derivation
+  // and permission-driven enablement never run, and standard ops get
+  // duplicated outside the vocabulary. Fingerprint: meta-table channel keys
+  // written as object-literal keys with literal array/object values, or
+  // standard-op capability entries (`op: 'delete.single'` shape). Type
+  // members carry `?` or type annotations — literal authoring never does.
+  // Machine internals declare governed seams via config allowPaths.
+  { id: "no-handcrafted-entity-meta", pattern: /^\s*(?:row_custom_actions|bulk_custom_actions|entity_custom_actions|filter_presets)\s*:\s*[\[{]|\bop\s*:\s*['"](?:create|update|delete|restore|purge)\.(?:single|bulk)['"][^}\n]*\b(?:enabled|permissions)\s*:|\baction_name\s*:\s*['"]/, hint: "entity meta is server-authored — the FE consumes the served meta endpoint; never hand-craft meta vocabulary (row/bulk/entity custom actions, filter presets, capability entries) in frontend code" },
   // Serialized content in `detail`/`message`/`extra` fields is a contract
   // violation: `detail` carries human text, structured payloads live in
   // `extra` as NATIVE objects (the body serializer owns the only encode).
@@ -1001,6 +1013,7 @@ const NO_EXEMPT_RULES = new Set<RuleId>([
   "dal-access", "dal-construct", "dal-member-write", "dal-member-access", "pg-import", "pg-pool",
   "raw-query", "raw-sql", "new-repository", "withClient", "pool-ping", "upsert",
   "no-native-dialog", "no-raw-dialog", "ext-json", "e2e-wait-budget",
+  "no-handcrafted-entity-meta",
 ]);
 const LIB_RULES = new Set<RuleId>(["ext-json", "entity-nullable-explicit", "column-flag-defaults", "native-control", "no-native-dialog", "no-raw-dialog"]);
 // `fe` — browser SPA: no server-side contracts apply; `no-native-dialog`
@@ -1009,7 +1022,7 @@ const LIB_RULES = new Set<RuleId>(["ext-json", "entity-nullable-explicit", "colu
 // only sanctioned codec — raw JSON.* and argument-less .json() reads are
 // wire corruption / bigint-loss vectors). Other gated rules activate via
 // .devin/check-standards.json.
-const FE_RULES = new Set<RuleId>(["no-native-dialog", "no-raw-dialog", "ext-json", "e2e-wait-budget"]);
+const FE_RULES = new Set<RuleId>(["no-native-dialog", "no-raw-dialog", "ext-json", "e2e-wait-budget", "no-handcrafted-entity-meta"]);
 /** Rules that scan test files even without --tests (alsoTests flag). */
 const ALSO_TESTS_RULES = new Set<RuleId>(LINE_RULES.filter((r) => r.alsoTests).map((r) => r.id));
 

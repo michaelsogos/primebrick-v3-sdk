@@ -81,6 +81,7 @@ export {
 export {
   validateNavDeclaration,
   accessNamespace,
+  effectiveModuleCode,
   entityPaths,
   PAGE_ROUTE_KINDS,
   SINGULAR_NAV_ALLOWLIST,
