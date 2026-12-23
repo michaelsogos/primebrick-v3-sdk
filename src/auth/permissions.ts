@@ -714,6 +714,21 @@ export const Permission = {
   AVALON_VAULT_ENTRY_CREATE_SINGLE: "avalon.vault_entry.create.single",
   AVALON_VAULT_ENTRY_UPDATE_SINGLE: "avalon.vault_entry.update.single",
   AVALON_VAULT_ENTRY_DELETE_SINGLE: "avalon.vault_entry.delete.single",
+  // --- bedivere.security_anomaly (security detection taxonomy — arch-security-detection-alerting-breach-response) ---
+  BEDIVERE_SECURITY_ANOMALY_READ_ALL: "bedivere.security_anomaly.read.all",
+  BEDIVERE_SECURITY_ANOMALY_READ_SINGLE: "bedivere.security_anomaly.read.single",
+  BEDIVERE_SECURITY_ANOMALY_READ_AUDIT: "bedivere.security_anomaly.read.audit",
+  BEDIVERE_SECURITY_ANOMALY_EXPORT: "bedivere.security_anomaly.export",
+  BEDIVERE_SECURITY_ANOMALY_CREATE_SINGLE: "bedivere.security_anomaly.create.single",
+  BEDIVERE_SECURITY_ANOMALY_CREATE_BULK: "bedivere.security_anomaly.create.bulk",
+  BEDIVERE_SECURITY_ANOMALY_UPDATE_SINGLE: "bedivere.security_anomaly.update.single",
+  BEDIVERE_SECURITY_ANOMALY_UPDATE_BULK: "bedivere.security_anomaly.update.bulk",
+  BEDIVERE_SECURITY_ANOMALY_DELETE_SINGLE: "bedivere.security_anomaly.delete.single",
+  BEDIVERE_SECURITY_ANOMALY_DELETE_BULK: "bedivere.security_anomaly.delete.bulk",
+  BEDIVERE_SECURITY_ANOMALY_RESTORE_SINGLE: "bedivere.security_anomaly.restore.single",
+  BEDIVERE_SECURITY_ANOMALY_RESTORE_BULK: "bedivere.security_anomaly.restore.bulk",
+  BEDIVERE_SECURITY_ANOMALY_DUPLICATE_SINGLE: "bedivere.security_anomaly.duplicate.single",
+  BEDIVERE_SECURITY_ANOMALY_DUPLICATE_BULK: "bedivere.security_anomaly.duplicate.bulk",
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
