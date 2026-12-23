@@ -23,9 +23,15 @@
 import { context, trace } from "@opentelemetry/api";
 import { joinPath } from "../path/path-utils.js";
 
-// The package.json identity read uses the ESM require() of JSON — sync, the
-// boot-time contract of detectService is unchanged.
+// Meta rendering uses the deterministic formatter (logger-fix wave, Finding
+// 5): the runtime's inspect was measured intrinsically incapable of the
+// ratified byte contract (double quotes, redundant resets, dimmed punctuation,
+// trailing commas) — a polyglot byte-exact contract is a DESIGNED format, so
+// it lives in inspect-format.ts. The package.json identity read uses the ESM
+// require() of JSON — sync, the boot-time contract of detectService is
+// unchanged.
 declare const require: (id: string) => unknown;
+import { formatMetaObject } from "./inspect-format.js";
 import { setCoreLogTransport } from "@primebrick/core";
 
 export type LogLevel = "debug" | "info" | "done" | "warn" | "error";
@@ -222,75 +228,11 @@ function safeSerialize(value: unknown): unknown {
   return value;
 }
 
-// ─── Deterministic meta formatter ───────────────────────────────────────────
-// The meta rendering IS a polyglot byte contract (fabric-spec golden
-// logger-format, measured against every language implementation) — therefore
-// it cannot delegate to a runtime's inspect(): those are incident renderers
-// whose bytes drift with the runtime (measured: Bun.inspect emits redundant
-// nested resets, dimmed punctuation, double quotes, compacted arrays — with
-// ANY option set). This formatter produces the designed format instead:
-// always multiline, indent +2 per depth, single-quoted strings green,
-// numbers/booleans/null yellow, bare identifier keys, empty object/array
-// inline. Byte-identical to the python sdk reference implementation
-// (sdk-py logger.py:_inspect) — the two are the same contract in two
-// languages, and the tribunal measures both against the language-neutral
-// golden.
-
-const INSPECT_STR_OPEN = `${ESC}[32m`;
-const INSPECT_NUM_OPEN = `${ESC}[33m`;
-const INSPECT_VAL_CLOSE = `${ESC}[39m`;
-
-const inspectStyled = (text: string, openCode: string): string =>
-  COLOR_ENABLED ? `${openCode}${text}${INSPECT_VAL_CLOSE}` : text;
-
-const IDENT_KEY_RE = /^[A-Za-z0-9_$]+$/;
-
-function isIdentifierKey(key: string): boolean {
-  if (key.length === 0 || /[0-9]/.test(key[0])) return false;
-  return IDENT_KEY_RE.test(key);
-}
-
-/** Single-quoted JS literal — control bytes never reach the stream raw. */
-function inspectStringLiteral(value: string): string {
-  const escaped = value
-    .replace(/\\/g, "\\\\")
-    .replace(/'/g, "\\'")
-    .replace(/\n/g, "\\n")
-    .replace(/\r/g, "\\r")
-    .replace(/\t/g, "\\t")
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`);
-  return `'${escaped}'`;
-}
-
-function inspectScalar(value: unknown): string {
-  if (typeof value === "boolean") return inspectStyled(value ? "true" : "false", INSPECT_NUM_OPEN);
-  if (value === null) return inspectStyled("null", INSPECT_NUM_OPEN);
-  if (value === undefined) return inspectStyled("undefined", INSPECT_NUM_OPEN);
-  if (typeof value === "string") return inspectStyled(inspectStringLiteral(value), INSPECT_STR_OPEN);
-  if (typeof value === "number") return inspectStyled(String(value), INSPECT_NUM_OPEN);
-  if (typeof value === "bigint") return inspectStyled(String(value), INSPECT_NUM_OPEN);
-  if (value instanceof Date) return inspectStyled(inspectStringLiteral(value.toISOString()), INSPECT_STR_OPEN);
-  return inspectStyled(inspectStringLiteral(String(value)), INSPECT_STR_OPEN);
-}
-
-function inspectValue(value: unknown, indent: number): string {
-  const pad = " ".repeat(indent);
-  const childPad = " ".repeat(indent + 2);
-  if (Array.isArray(value)) {
-    if (value.length === 0) return "[]";
-    const items = value.map((v) => `${childPad}${inspectValue(v, indent + 2)}`);
-    return `[\n${items.join(",\n")}\n${pad}]`;
-  }
-  if (typeof value === "object" && value !== null && !(value instanceof Date)) {
-    const entries = Object.entries(value as Record<string, unknown>);
-    if (entries.length === 0) return "{}";
-    const items = entries.map(
-      ([k, v]) => `${childPad}${isIdentifierKey(k) ? k : inspectStringLiteral(k)}: ${inspectValue(v, indent + 2)}`,
-    );
-    return `{\n${items.join(",\n")}\n${pad}}`;
-  }
-  return inspectScalar(value);
-}
+// Meta objects render via the deterministic formatter: the contract shape is
+// always-multiline, single-quoted strings, commas only between entries, and
+// the same protective truncation caps the util.inspect era carried
+// (maxArrayLength 50 / maxStringLength 2000, inside the formatter) so a stray
+// huge object can't flood the buffered writer.
 
 /** Internal line formatter — exported for tests; use `logger.*` in app code. */
 export function formatLine(level: LogLevel, msg: string, meta?: LogMeta): string {
@@ -327,7 +269,7 @@ export function formatLine(level: LogLevel, msg: string, meta?: LogMeta): string
     const stack = typeof clean.stack === "string" ? clean.stack : null;
     const body = stack === null ? clean : Object.fromEntries(Object.entries(clean).filter(([k]) => k !== "stack"));
     if (Object.keys(body).length > 0) {
-      metaPart += `\n${inspectValue(body, 0)
+      metaPart += `\n${formatMetaObject(body, COLOR_ENABLED)
         .split("\n")
         .map((l) => `  ${l}`)
         .join("\n")}`;

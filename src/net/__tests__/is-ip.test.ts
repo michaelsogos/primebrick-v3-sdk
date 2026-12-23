@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { isIP } from "../is-ip.js";
+import { extJsonStringify } from "../../json/ext-json.js";
 
 // probed on node v22 — the exact reference outputs
 const CASES: [string, 0 | 4 | 6][] = [
@@ -33,7 +34,7 @@ const CASES: [string, 0 | 4 | 6][] = [
 
 describe("isIP — node:net parity", () => {
   for (const [input, expected] of CASES) {
-    it(`isIP(${JSON.stringify(input)}) === ${expected}`, () => {
+    it(`isIP(${extJsonStringify(input)}) === ${expected}`, () => {
       expect(isIP(input)).toBe(expected);
     });
   }

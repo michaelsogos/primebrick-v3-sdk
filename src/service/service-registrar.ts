@@ -6,6 +6,7 @@ import { joinPath } from "../path/path-utils.js";
 declare const require: (id: string) => unknown;
 import { NatsClient } from "../nats/nats-client.js";
 import { DOCS_PACK_CAPABILITY } from "../docs-pack/manifest.js";
+import { computeDocsPackHash } from "../docs-pack/pack-hash.js";
 import { callNats } from "../nats/nats-routes.js";
 import { detectPackageIdentity } from "./service-identity.js";
 import { logger } from "../lifecycle/logger.js";
@@ -120,6 +121,12 @@ export class ServiceRegistrar {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private readonly pkgName: string;
   private capabilities?: string[];
+  // Docs-pack content hash (R.52): computed lazily on first payload build
+  // and memoized for the process lifetime — the pack is a build artifact,
+  // immutable while the process runs, so re-reading it per frame would be
+  // pure waste. `undefined` (absent pack) is memoized too: a pack never
+  // materializes mid-process.
+  private docsPackHashPromise: Promise<string | undefined> | null = null;
 
   constructor(
     private readonly nats: typeof NatsClient,
@@ -162,8 +169,48 @@ export class ServiceRegistrar {
    * the system, so this method only resolves on ack.
    */
   async register(): Promise<void> {
+    const payload = await this.buildRegisterPayload();
+    const ref = `${this.pkgName}/${this.config.service_version ?? "?"}`;
+    const gwTag = this.config.gatewayUrl;
+    logger.info(`Registering ${ref} — attempt 1`, { tags: gwTag ? ["core", gwTag] : ["core"] });
+    for (let attempt = 1; ; attempt++) {
+      const outcome = await this.attemptRegister(payload);
+      if (outcome.acked) {
+        logger.done(
+          `The service ${ref} has been successfully registered after ${attempt} attempt${attempt === 1 ? "" : "s"}`,
+          { tags: gwTag ? ["core", gwTag] : ["core"] },
+        );
+        return;
+      }
+      if (outcome.kind === "rejected") {
+        logger.warn(
+          `service.register rejected by BE — ${outcome.error ?? "no ack"} — retrying in 5s`,
+          { tags: gwTag ? ["core", gwTag] : ["core"], attempt },
+        );
+      } else {
+        // timeout / no responders (BE down) — keep retrying
+        logger.warn(
+          `Registering ${ref} — attempt ${attempt + 1} in 5s (${outcome.error ?? "unknown"})`,
+          { tags: gwTag ? ["core", gwTag] : ["core"], attempt: attempt + 1 },
+        );
+      }
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+
+  private getDocsPackHash(): Promise<string | undefined> {
+    if (!this.docsPackHashPromise) {
+      this.docsPackHashPromise = this.config.docsPackDir
+        ? computeDocsPackHash(this.config.docsPackDir)
+        : Promise.resolve(undefined);
+    }
+    return this.docsPackHashPromise;
+  }
+
+  private async buildRegisterPayload(): Promise<ServiceRegisterPayload> {
     const { http_healthy, checks } = await this.runHealthChecks();
-    const payload: ServiceRegisterPayload = {
+    const docsPackHash = await this.getDocsPackHash();
+    return {
       code: this.config.serviceCode,
       base_url: this.config.baseUrl,
       instance_id: getInstanceId(),
@@ -187,77 +234,65 @@ export class ServiceRegistrar {
       schemas: this.config.schemas ?? [],
       code_source: this.config.codeSource,
       ...(this.config.licensing ? { licensing: this.config.licensing } : {}),
+      ...(docsPackHash ? { docs_pack_hash: docsPackHash } : {}),
     };
-    const ref = `${this.pkgName}/${this.config.service_version ?? "?"}`;
-    const gwTag = this.config.gatewayUrl;
-    logger.info(`Registering ${ref} — attempt 1`, { tags: gwTag ? ["core", gwTag] : ["core"] });
-    for (let attempt = 1; ; attempt++) {
-      try {
-        const ack = await callNats<{ registered?: boolean; error?: string }>(
-          SERVICE_SUBJECTS.REGISTER,
-          payload,
-          { timeoutMs: 3000, natsClient: this.nats },
-        );
-        if (ack?.registered) {
-          logger.done(
-            `The service ${ref} has been successfully registered after ${attempt} attempt${attempt === 1 ? "" : "s"}`,
-            { tags: gwTag ? ["core", gwTag] : ["core"] },
-          );
-          void this.watchGatewayRestarts();
-          return;
-        }
-        logger.warn(
-          `service.register rejected by BE — ${ack?.error ?? "no ack"} — retrying in 5s`,
-          { tags: gwTag ? ["core", gwTag] : ["core"], attempt },
-        );
-      } catch (error) {
-        // timeout / no responders (BE down) — keep retrying
-        logger.warn(
-          `Registering ${ref} — attempt ${attempt + 1} in 5s (${error instanceof Error ? error.message : String(error)})`,
-          { tags: gwTag ? ["core", gwTag] : ["core"], attempt: attempt + 1 },
-        );
-      }
-      await new Promise((r) => setTimeout(r, 5000));
+  }
+
+  /**
+   * One single registration attempt — never retries. Returns the outcome
+   * shape instead of throwing so both the boot retry loop and the periodic
+   * re-registration tick can branch without exception plumbing.
+   */
+  private async attemptRegister(
+    payload: ServiceRegisterPayload,
+  ): Promise<{ acked: boolean; kind: "rejected" | "unreachable"; error?: string }> {
+    try {
+      const ack = await callNats<{ registered?: boolean; error?: string }>(
+        SERVICE_SUBJECTS.REGISTER,
+        payload,
+        { timeoutMs: 3000, natsClient: this.nats },
+      );
+      if (ack?.registered) return { acked: true, kind: "rejected" };
+      return { acked: false, kind: "rejected", error: ack?.error ?? "no ack" };
+    } catch (error) {
+      return { acked: false, kind: "unreachable", error: error instanceof Error ? error.message : String(error) };
     }
   }
 
   /**
-   * After a successful registration, listen for `service.gateway_online`:
-   * when the BE restarts it announces itself and every live service
-   * re-registers — the gateway re-ingests identity/endpoints/capabilities
-   * and re-discovers OpenAPI without polling anyone.
+   * Periodic re-registration — the rendezvous-by-repetition mechanism
+   * (R.48, user-ratified over any durable beacon): every heartbeat interval
+   * tick re-fires one single-shot registration on the fixed service.register
+   * queue subject. Whoever answers is the live gateway — lancelot or any
+   * copy — regardless of its ephemeral HTTP port, because registration never
+   * travels over HTTP. A lost cycle is irrelevant by construction: the next
+   * tick converges. Success is silent (routine maintenance, every 30s
+   * forever); failure logs once per cycle like the heartbeat does.
    */
-  private gatewayWatchStarted = false;
-  private reregisterInFlight = false;
-  private async watchGatewayRestarts(): Promise<void> {
-    if (this.gatewayWatchStarted) return;
-    this.gatewayWatchStarted = true;
+  private async periodicReregister(): Promise<void> {
+    if (this.reregisterInFlight) return;
+    this.reregisterInFlight = true;
     const gwTag = this.config.gatewayUrl;
-    // Hot-reload safety: a module reload creates a NEW registrar that
-    // subscribes on the SAME persistent NATS connection — replace the
-    // previous instance's subscription instead of accumulating one per
-    // reload (observed: N reloads → N parallel re-registers per event).
-    // NOTE: NatsClient.subscribe already dedupes by subject — the
-    // registry gatewayOnlineSub entry is belt-and-suspenders for
-    // subscribers that bypass NatsClient (none today).
-    await NatsClient.subscribe(SERVICE_SUBJECTS.GATEWAY_ONLINE, async () => {
-      if (this.reregisterInFlight) return;
-      this.reregisterInFlight = true;
-      try {
-        logger.info("API gateway announced restart — re-registering", {
-          tags: gwTag ? ["core", gwTag] : ["core"],
-        });
-        await this.register();
-      } catch (error) {
-        logger.error("Re-registration after gateway restart failed", {
-          tags: gwTag ? ["core", gwTag] : ["core"],
-          error,
-        });
-      } finally {
-        this.reregisterInFlight = false;
+    try {
+      const payload = await this.buildRegisterPayload();
+      const outcome = await this.attemptRegister(payload);
+      if (!outcome.acked) {
+        logger.warn(
+          `periodic re-registration failed (${outcome.kind}: ${outcome.error ?? "unknown"}) — next tick retries`,
+          { tags: gwTag ? ["core", gwTag] : ["core"] },
+        );
       }
-    });
+    } catch (error) {
+      logger.warn(
+        `periodic re-registration error (${error instanceof Error ? error.message : String(error)}) — next tick retries`,
+        { tags: gwTag ? ["core", gwTag] : ["core"] },
+      );
+    } finally {
+      this.reregisterInFlight = false;
+    }
   }
+
+  private reregisterInFlight = false;
 
   async sendHeartbeat(): Promise<void> {
     try {
@@ -301,13 +336,20 @@ export class ServiceRegistrar {
    * Start the heartbeat loop. The first heartbeat is sent immediately —
    * the register ack already proved the BE is listening, so there's no
    * reason to wait a full interval before the BE sees fresh health data.
+   * Every interval tick also re-fires one single-shot registration
+   * (rendezvous by repetition, R.48): the first re-registration lands one
+   * full interval after boot — never on the immediate first heartbeat,
+   * which would duplicate the registration that just succeeded.
    */
   startHeartbeat(): ReturnType<typeof setInterval> {
     const gwTag = this.config.gatewayUrl;
     void this.sendHeartbeat().then(() => {
       logger.info(`First heartbeat sent to api gateway`, { tags: gwTag ? ["core", gwTag] : ["core"] });
     });
-    this.heartbeatTimer = setInterval(() => void this.sendHeartbeat(), this.config.heartbeatIntervalMs);
+    this.heartbeatTimer = setInterval(() => {
+      void this.sendHeartbeat();
+      void this.periodicReregister();
+    }, this.config.heartbeatIntervalMs);
     return this.heartbeatTimer;
   }
 

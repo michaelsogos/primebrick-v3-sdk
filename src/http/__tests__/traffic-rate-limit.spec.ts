@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "bun:test";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -12,7 +12,30 @@ import { AuthMode, type AuthConfig } from "../../auth/types.js";
 import { extJsonStringify, extJsonParse } from "../../json/ext-json.js";
 import { logger } from "../../lifecycle/logger.js";
 
-const REDIS_URL = "redis://localhost:6379";
+// Docker-native addressing: inside the buildbox the loopback is the container
+// itself, never the infra — the canonical alias is what the BE itself uses.
+const REDIS_URL = process.env.REDIS_URL ?? "redis://redis:6379";
+
+/** Module-scope liveness probe — one real TCP roundtrip against redis. Runs
+ *  once at file load; the answer gates every describe via skipIf — the spec
+ *  is a live proof, not a unit test, and the skip count stays visible. */
+async function probeRedis(): Promise<boolean> {
+  try {
+    // reconnectStrategy:false is load-bearing: the redis client otherwise
+    // retries forever and connect() never settles — the probe itself would
+    // hang the whole file in exactly the scenario it exists to detect.
+    const probe = createClient({ url: REDIS_URL, socket: { connectTimeout: 1500, reconnectStrategy: false } });
+    probe.on("error", () => {});
+    await Promise.race([
+      (async () => { await probe.connect(); await probe.ping(); await probe.quit().catch(() => probe.disconnect()); })(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("probe-timeout")), 3000)),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+const REDIS_UP = await probeRedis();
 const RUN = randomUUID();
 
 const CFG: AuthConfig = {
@@ -118,6 +141,7 @@ async function sleepMs(ms: number): Promise<void> {
 }
 
 beforeAll(async () => {
+  if (!REDIS_UP) return; // file-level hooks live outside the describe skip — same gate
   initAuthConfig({ load: async () => CFG });
   await loadAuthConfig();
   await createRedisClient(REDIS_URL);
@@ -134,16 +158,18 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  if (!REDIS_UP) return;
   setSharedConfig(trafficConfig());
   vi.restoreAllMocks();
 });
 
 afterAll(async () => {
+  if (!REDIS_UP) return;
   server.close();
   await closeRedisClient();
 });
 
-describe("S1 RED — auth-public traffic rate limiting", () => {
+describe.skipIf(!REDIS_UP)("S1 RED — auth-public traffic rate limiting", () => {
   it("1. below-threshold failed auth-public requests reach the handler and are not rate limited", async () => {
     setSharedConfig(trafficConfig({
       security_rate_limit_auth_public_user_points: 3,

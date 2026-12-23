@@ -9,17 +9,20 @@
  * makes every ciphertext of that subject permanently unreadable — rendering
  * the `[[erased]]` sentinel with no update anywhere.
  *
- * This spec runs against the REAL dev stack — Vault dev container
- * (127.0.0.1:8200, dev root token) and real PostgreSQL (127.0.0.1:5432) —
+ * This spec runs against the REAL dev stack from inside the infra network
+ * — Vault dev container (`primebrick-vault-dev:8200`, dev root token) and
+ * real PostgreSQL (`postgres:5432` infra alias), both env-overridable —
  * never mocks, because the guarantee only exists in the composition of
- * envelope crypto + KMS custody + key storage. Skip guard: without the
- * live stack every test skips; the spec is a live proof, not a unit test.
+ * envelope crypto + KMS custody + key storage. Skip guard: the probe runs
+ * at module scope and `describe.skipIf` skips the whole block when the
+ * live stack is unreachable — the spec is a live proof, not a unit test,
+ * and the skip count stays visible in the run output.
  *
  * Lifecycle: the spec owns schema `fle_m1_spec` — created in beforeAll via
  * the canonical DDL exported by the module (the SAME artifact the consumer
  * patch will ship), dropped in afterAll.
  */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { VaultTransitKmsProvider } from "../kms-provider.js";
@@ -31,35 +34,41 @@ import {
 import { cryptoKeysDdl, PgCryptoKeyStore } from "../crypto-keys.js";
 import { FieldCryptoService } from "../field-crypto-service.js";
 
-const VAULT_ADDR = "http://127.0.0.1:8200";
+const VAULT_ADDR = process.env.VAULT_ADDR ?? "http://primebrick-vault-dev:8200";
 const VAULT_TOKEN = "primebrick-dev-root-token";
-const PG_URL = "postgres://primebrick:primebrick_dev@127.0.0.1:5432/primebrick";
+const PG_URL = process.env.PG_URL ?? "postgres://primebrick:primebrick_dev@postgres:5432/primebrick";
 const SCHEMA = "fle_m1_spec";
 
 const SUBJECT_A = randomUUID();
 const SUBJECT_B = randomUUID();
 const EMAIL_A = "mario.rossi@example.com";
 
-describe("field-crypto core — live stack proof (M1)", () => {
+/** Module-scope liveness probe — vault health + a real pg roundtrip. Runs
+ *  once at file load; the answer gates the whole describe via skipIf. */
+async function probeStack(): Promise<boolean> {
+  try {
+    const health = await fetch(`${VAULT_ADDR}/v1/sys/health`, {
+      headers: { "X-Vault-Token": VAULT_TOKEN },
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!health.ok) return false;
+    const probe = new pg.Pool({ connectionString: PG_URL, connectionTimeoutMillis: 2000 });
+    await probe.query("SELECT 1");
+    await probe.end();
+    return true;
+  } catch {
+    return false;
+  }
+}
+const stackUp = await probeStack();
+
+describe.skipIf(!stackUp)("field-crypto core — live stack proof (M1)", () => {
   let pool: pg.Pool | null = null;
-  let stackUp = false;
   let kms: VaultTransitKmsProvider;
   let service: FieldCryptoService;
 
   beforeAll(async () => {
-    try {
-      const health = await fetch(`${VAULT_ADDR}/v1/sys/health`, {
-        headers: { "X-Vault-Token": VAULT_TOKEN },
-        signal: AbortSignal.timeout(2000),
-      });
-      if (!health.ok) throw new Error("vault unhealthy");
-      pool = new pg.Pool({ connectionString: PG_URL, connectionTimeoutMillis: 2000 });
-      await pool.query("SELECT 1");
-      stackUp = true;
-    } catch {
-      stackUp = false;
-      return;
-    }
+    pool = new pg.Pool({ connectionString: PG_URL, connectionTimeoutMillis: 2000 });
     kms = new VaultTransitKmsProvider({ address: VAULT_ADDR, token: VAULT_TOKEN });
     await kms.ensureReady();
     const execute = async (text: string, params: unknown[]) => {
@@ -78,13 +87,7 @@ describe("field-crypto core — live stack proof (M1)", () => {
     }
   });
 
-  /** Runtime skip guard — the spec is meaningless without the real composition. */
-  const needStack = (ctx: { skip: () => void }) => {
-    if (!stackUp) ctx.skip();
-  };
-
-  it("sealed values are self-describing ciphertext — plaintext never appears in them", async (ctx) => {
-    needStack(ctx);
+  it("sealed values are self-describing ciphertext — plaintext never appears in them", async () => {
     const session = service.session();
     const sealed = await session.seal(SUBJECT_A, EMAIL_A);
     expect(isFieldCiphertext(sealed)).toBe(true);
@@ -97,8 +100,7 @@ describe("field-crypto core — live stack proof (M1)", () => {
     expect(sealed).not.toContain(Buffer.from(EMAIL_A, "utf8").toString("base64"));
   });
 
-  it("roundtrip: open returns the exact plaintext — including unicode and empty edge cases", async (ctx) => {
-    needStack(ctx);
+  it("roundtrip: open returns the exact plaintext — including unicode and empty edge cases", async () => {
     const session = service.session();
     const sealed = await session.seal(SUBJECT_A, EMAIL_A);
     expect(await session.open(sealed)).toBe(EMAIL_A);
@@ -108,8 +110,7 @@ describe("field-crypto core — live stack proof (M1)", () => {
     expect(await session.open(empty)).toBe("");
   });
 
-  it("at rest, PG holds wrapped keys only — the raw DEK never touches the database", async (ctx) => {
-    needStack(ctx);
+  it("at rest, PG holds wrapped keys only — the raw DEK never touches the database", async () => {
     const session = service.session();
     await session.seal(SUBJECT_A, EMAIL_A);
     const { rows } = await pool!.query(
@@ -127,8 +128,7 @@ describe("field-crypto core — live stack proof (M1)", () => {
     expect(Buffer.from(blob, "base64").length).toBeGreaterThan(32);
   });
 
-  it("cold cache: a brand-new service instance opens old ciphertext — DEK unwraps through PG+Vault", async (ctx) => {
-    needStack(ctx);
+  it("cold cache: a brand-new service instance opens old ciphertext — DEK unwraps through PG+Vault", async () => {
     const sealed = await service.session().seal(SUBJECT_A, EMAIL_A);
     // Simulate a full service restart: fresh service object, fresh session,
     // zero in-memory state — the only path back is unwrap via KMS.
@@ -140,8 +140,7 @@ describe("field-crypto core — live stack proof (M1)", () => {
     expect(await coldService.session().open(sealed)).toBe(EMAIL_A);
   });
 
-  it("operation-scoped cache: within one session the KMS is hit once per subject, never per field", async (ctx) => {
-    needStack(ctx);
+  it("operation-scoped cache: within one session the KMS is hit once per subject, never per field", async () => {
     let wrapCalls = 0;
     let unwrapCalls = 0;
     const countingKms = new Proxy(kms, {
@@ -179,8 +178,7 @@ describe("field-crypto core — live stack proof (M1)", () => {
     expect(unwrapCalls).toBeLessThanOrEqual(before + 1);
   });
 
-  it("KEK rotation: old ciphertext still opens, new keys wrap under the new version", async (ctx) => {
-    needStack(ctx);
+  it("KEK rotation: old ciphertext still opens, new keys wrap under the new version", async () => {
     const subject = randomUUID();
     const session = service.session();
     const beforeRotation = await session.seal(subject, EMAIL_A);
@@ -198,8 +196,7 @@ describe("field-crypto core — live stack proof (M1)", () => {
     expect(version).toBeGreaterThanOrEqual(2);
   });
 
-  it("tampered ciphertext is rejected — integrity violation, never wrong plaintext", async (ctx) => {
-    needStack(ctx);
+  it("tampered ciphertext is rejected — integrity violation, never wrong plaintext", async () => {
     const session = service.session();
     const sealed = await session.seal(SUBJECT_B, EMAIL_A);
     const parsed = parseFieldCiphertext(sealed);
@@ -209,8 +206,7 @@ describe("field-crypto core — live stack proof (M1)", () => {
     await expect(session.open(tampered)).rejects.toThrow(/integrity/i);
   });
 
-  it("different subjects never share key material — same plaintext yields independent ciphertexts", async (ctx) => {
-    needStack(ctx);
+  it("different subjects never share key material — same plaintext yields independent ciphertexts", async () => {
     const a = await service.session().seal(randomUUID(), EMAIL_A);
     const b = await service.session().seal(randomUUID(), EMAIL_A);
     expect(a).not.toBe(b);
@@ -218,8 +214,7 @@ describe("field-crypto core — live stack proof (M1)", () => {
     expect(Number(rows[0].n)).toBeGreaterThanOrEqual(2);
   });
 
-  it("crypto-shredding: destroy makes every ciphertext of the subject permanently unreadable — [[erased]] everywhere", async (ctx) => {
-    needStack(ctx);
+  it("crypto-shredding: destroy makes every ciphertext of the subject permanently unreadable — [[erased]] everywhere", async () => {
     const subject = randomUUID();
     const session = service.session();
     const sealed1 = await session.seal(subject, EMAIL_A);
@@ -252,15 +247,13 @@ describe("field-crypto core — live stack proof (M1)", () => {
     expect(ERASED_SENTINEL).toBe("[[erased]]");
   });
 
-  it("values that are not ciphertext pass through unchanged — mixed migration states stay readable", async (ctx) => {
-    needStack(ctx);
+  it("values that are not ciphertext pass through unchanged — mixed migration states stay readable", async () => {
     const session = service.session();
     expect(await session.openOrErased("legacy-plaintext-row@example.com")).toBe("legacy-plaintext-row@example.com");
     expect(isFieldCiphertext("enc:v2:whatever:aaaa")).toBe(false);
   });
 
-  it("ensureReady is idempotent — boot-time provisioning never fails on repetition", async (ctx) => {
-    needStack(ctx);
+  it("ensureReady is idempotent — boot-time provisioning never fails on repetition", async () => {
     await kms.ensureReady();
     await kms.ensureReady();
     expect(await kms.healthCheck()).toBe(true);

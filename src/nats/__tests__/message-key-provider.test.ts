@@ -3,7 +3,20 @@
  * what makes hint loss, boot ordering and mid-rotation arrivals irrelevant:
  * the first message that meets a missing key re-reads the vault, throttled.
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
+
+async function waitFor(assertion: () => void, timeoutMs = 2000): Promise<void> {
+  const start = Date.now();
+  for (;;) {
+    try {
+      assertion();
+      return;
+    } catch (error) {
+      if (Date.now() - start > timeoutMs) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+  }
+}
 import { MessageKeyProvider, deriveMessageKey, MESSAGE_KEY_PART_A } from "../message-key-provider.js";
 
 function material(generation: number, extra: Record<string, string> = {}) {
@@ -27,7 +40,7 @@ describe("MessageKeyProvider reactive self-heal", () => {
     // vault gets provisioned behind the provider's back (hint lost)
     current = material(7);
     expect(provider.keyForGeneration(7)).toBeNull(); // miss → fires re-read
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(provider.keyForGeneration(7)).not.toBeNull();
     });
     expect(reads).toBe(2);
@@ -41,7 +54,7 @@ describe("MessageKeyProvider reactive self-heal", () => {
     }, MESSAGE_KEY_PART_A, 10);
     // no boot refresh at all — simulates vault table absent at boot
     expect(provider.currentKey()).toBeNull();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(provider.currentKey()).not.toBeNull();
     });
     expect(reads).toBe(1);
@@ -90,7 +103,7 @@ describe("MessageKeyProvider reactive self-heal", () => {
     provider.keyForGeneration(5);
     provider.keyForGeneration(5);
     release();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(provider.keyForGeneration(5)).not.toBeNull();
     });
     // the second null-returning call above may itself fire one more refresh
@@ -136,7 +149,7 @@ describe("MessageKeyProvider reactive self-heal", () => {
       expect(provider.keyForGeneration(2), `key service interrupted at microtask hop ${hop} mid-refresh`).not.toBeNull();
     }
     // and the refresh still completes — the reactive self-heal is preserved
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(reads).toBe(2);
     });
   });

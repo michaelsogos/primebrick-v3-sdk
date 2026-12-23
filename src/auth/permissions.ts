@@ -371,6 +371,38 @@ export const Permission = {
   ORGANIZATION_DUPLICATE_SINGLE: "organization.duplicate.single",
   ORGANIZATION_DUPLICATE_BULK: "organization.duplicate.bulk",
 
+  // --- team ---
+  TEAM_READ_ALL: "team.read.all",
+  TEAM_READ_SINGLE: "team.read.single",
+  TEAM_READ_AUDIT: "team.read.audit",
+  TEAM_EXPORT: "team.export",
+  TEAM_CREATE_SINGLE: "team.create.single",
+  TEAM_CREATE_BULK: "team.create.bulk",
+  TEAM_UPDATE_SINGLE: "team.update.single",
+  TEAM_UPDATE_BULK: "team.update.bulk",
+  TEAM_DELETE_SINGLE: "team.delete.single",
+  TEAM_DELETE_BULK: "team.delete.bulk",
+  TEAM_RESTORE_SINGLE: "team.restore.single",
+  TEAM_RESTORE_BULK: "team.restore.bulk",
+  TEAM_DUPLICATE_SINGLE: "team.duplicate.single",
+  TEAM_DUPLICATE_BULK: "team.duplicate.bulk",
+
+  // --- team_member ---
+  TEAM_MEMBER_READ_ALL: "team_member.read.all",
+  TEAM_MEMBER_READ_SINGLE: "team_member.read.single",
+  TEAM_MEMBER_READ_AUDIT: "team_member.read.audit",
+  TEAM_MEMBER_EXPORT: "team_member.export",
+  TEAM_MEMBER_CREATE_SINGLE: "team_member.create.single",
+  TEAM_MEMBER_CREATE_BULK: "team_member.create.bulk",
+  TEAM_MEMBER_UPDATE_SINGLE: "team_member.update.single",
+  TEAM_MEMBER_UPDATE_BULK: "team_member.update.bulk",
+  TEAM_MEMBER_DELETE_SINGLE: "team_member.delete.single",
+  TEAM_MEMBER_DELETE_BULK: "team_member.delete.bulk",
+  TEAM_MEMBER_RESTORE_SINGLE: "team_member.restore.single",
+  TEAM_MEMBER_RESTORE_BULK: "team_member.restore.bulk",
+  TEAM_MEMBER_DUPLICATE_SINGLE: "team_member.duplicate.single",
+  TEAM_MEMBER_DUPLICATE_BULK: "team_member.duplicate.bulk",
+
   // --- role_mapping (admin) ---
   ROLE_MAPPING_READ_ALL: "role_mapping.read.all",
   ROLE_MAPPING_READ_SINGLE: "role_mapping.read.single",
@@ -682,6 +714,21 @@ export const Permission = {
   AVALON_VAULT_ENTRY_CREATE_SINGLE: "avalon.vault_entry.create.single",
   AVALON_VAULT_ENTRY_UPDATE_SINGLE: "avalon.vault_entry.update.single",
   AVALON_VAULT_ENTRY_DELETE_SINGLE: "avalon.vault_entry.delete.single",
+  // --- bedivere.security_anomaly (security detection taxonomy — arch-security-detection-alerting-breach-response) ---
+  BEDIVERE_SECURITY_ANOMALY_READ_ALL: "bedivere.security_anomaly.read.all",
+  BEDIVERE_SECURITY_ANOMALY_READ_SINGLE: "bedivere.security_anomaly.read.single",
+  BEDIVERE_SECURITY_ANOMALY_READ_AUDIT: "bedivere.security_anomaly.read.audit",
+  BEDIVERE_SECURITY_ANOMALY_EXPORT: "bedivere.security_anomaly.export",
+  BEDIVERE_SECURITY_ANOMALY_CREATE_SINGLE: "bedivere.security_anomaly.create.single",
+  BEDIVERE_SECURITY_ANOMALY_CREATE_BULK: "bedivere.security_anomaly.create.bulk",
+  BEDIVERE_SECURITY_ANOMALY_UPDATE_SINGLE: "bedivere.security_anomaly.update.single",
+  BEDIVERE_SECURITY_ANOMALY_UPDATE_BULK: "bedivere.security_anomaly.update.bulk",
+  BEDIVERE_SECURITY_ANOMALY_DELETE_SINGLE: "bedivere.security_anomaly.delete.single",
+  BEDIVERE_SECURITY_ANOMALY_DELETE_BULK: "bedivere.security_anomaly.delete.bulk",
+  BEDIVERE_SECURITY_ANOMALY_RESTORE_SINGLE: "bedivere.security_anomaly.restore.single",
+  BEDIVERE_SECURITY_ANOMALY_RESTORE_BULK: "bedivere.security_anomaly.restore.bulk",
+  BEDIVERE_SECURITY_ANOMALY_DUPLICATE_SINGLE: "bedivere.security_anomaly.duplicate.single",
+  BEDIVERE_SECURITY_ANOMALY_DUPLICATE_BULK: "bedivere.security_anomaly.duplicate.bulk",
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, mock } from "bun:test";
 import { extJsonParse, extJsonStringify } from "../../json/ext-json.js";
 import { openEnvelope, sealEnvelope } from "../../nats/message-envelope.js";
 import {
@@ -13,6 +13,25 @@ import {
 import { readLicensingSummary, summarizeLicensingManifest } from "../licensing-summary.js";
 import { SERVICE_SUBJECTS } from "../service-lifecycle-subjects.js";
 import { ServiceRegistrar } from "../service-registrar.js";
+
+// The static module export is intercepted so per-test reply batches keep
+// working regardless of which reach-path the registrar uses (pre-R.50 this
+// intercepted the beacon subscription; the mechanism is extinct, the
+// interception stays as harness hygiene).
+let activeNatsMock: {
+  subscribe: (...args: never[]) => unknown;
+  getConnection: (...args: never[]) => unknown;
+  publishEphemeralLossy: (...args: never[]) => unknown;
+  isConnected: () => boolean;
+} | null = null;
+mock.module("../../nats/nats-client.js", () => ({
+  NatsClient: {
+    subscribe: (...args: never[]) => activeNatsMock?.subscribe(...args),
+    getConnection: (...args: never[]) => activeNatsMock?.getConnection(...args),
+    publishEphemeralLossy: (...args: never[]) => activeNatsMock?.publishEphemeralLossy(...args),
+    isConnected: () => activeNatsMock?.isConnected() ?? false,
+  },
+}));
 
 const REG_TEST_GENERATION = 7;
 const REG_TEST_KEY = await deriveMessageKey(MESSAGE_KEY_PART_A, "test-partb-material", REG_TEST_GENERATION);
@@ -241,6 +260,7 @@ describe("ServiceRegistrar licensing payload", () => {
   beforeEach(async () => {
     await wireRegProvider();
     nats = makeNatsMock();
+    activeNatsMock = nats as never;
   });
 
   it("includes the exact snake_case licensing summary in service.register when configured", async () => {

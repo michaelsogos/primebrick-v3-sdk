@@ -122,7 +122,7 @@ The `AuthUser` type is the result of all auth verification — regardless of mod
 | `roles` | `string[]` | Normalized role names from the IDP |
 | `permissions` | `Set<string>` | Flattened permissions derived from roles |
 | `isAdmin` | `boolean` | Bypasses all permission checks (admin role) |
-| `isSystem` | `boolean` | System API key — bypasses RBAC, actor = `"system"` |
+| `isSystem` | `boolean` | Machine identity (system API key / synthetic process) — passes a permissioned route only where the route declares `_system_process`, or through its own granted permissions, actor = `"system"` |
 | `idp_org` | `string \| null` | IDP organization |
 | `idp_username` | `string \| null` | IDP username |
 | `raw_access_token` | `string \| undefined` | Raw token (STANDALONE only, for proxy forwarding) |
@@ -170,12 +170,13 @@ exists in the BE repo.
 ## RBAC
 
 RBAC evaluates whether an authenticated user has the permissions required by an
-endpoint. The `Permission` constant defines all known permissions. Three
+endpoint. The `Permission` constant defines all known permissions. Four
 sentinels are handled specially:
 
 - `Permission.PUBLIC` — endpoint reachable without authentication
 - `Permission.AUTHENTICATED_USER` — any authenticated caller passes
 - `Permission.AUTHENTICATED_ADMIN` — only callers with `isAdmin === true` pass (admin-only operations, e.g. admin change-password)
+- `Permission.SYSTEM_PROCESS` — machine-identity callers (`isSystem === true`) pass. The ONLY machine door: a system identity is denied on every permissioned route that does not declare it. Inert for user callers — it never contributes to a user evaluation, and a sentinel-only list denies users entirely
 
 ```ts
 import { enforceHttpRbac, Permission } from "@primebrick/sdk";
@@ -188,8 +189,14 @@ enforceHttpRbac(user, [Permission.CUSTOMER_CREATE_SINGLE], "all");
 // AND semantics — user needs ALL listed permissions
 ```
 
-Admin users (`isAdmin=true`) and system API keys (`isSystem=true`) bypass all
-permission checks. Wildcard patterns in role mappings (e.g. `customer.read.*`)
+Admin users (`isAdmin=true`) bypass all permission checks. Machine identities
+(`isSystem=true`) do NOT: they pass only where the route declares
+`Permission.SYSTEM_PROCESS`, or through permissions they actually hold — a
+system API key carrying the wildcard grant `*` still matches everything, but
+that power lives in the grant, never in the flag. The synthetic process
+identity (`systemAuthUser`) carries no user permissions at all, so it passes
+exclusively through explicitly declared sentinel doors (today:
+`herald.send.email` — the auth-lane emails). Wildcard patterns in role mappings (e.g. `customer.read.*`)
 are supported via `matchesWildcard()`.
 
 For NATS™ subscribers, use `enforceNatsRbac()` — same logic, semantic separation.

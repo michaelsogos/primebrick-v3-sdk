@@ -81,6 +81,7 @@ export {
 export {
   validateNavDeclaration,
   accessNamespace,
+  effectiveModuleCode,
   entityPaths,
   PAGE_ROUTE_KINDS,
   SINGULAR_NAV_ALLOWLIST,
@@ -111,6 +112,7 @@ export {
   type GenerateDocsContext,
   type GeneratedDoc,
 } from "./docs-pack/build-docs-pack.js";
+export { computeDocsPackHash } from "./docs-pack/pack-hash.js";
 export { docsPackRouteHandler, DOCS_PACK_ROUTE } from "./docs-pack/serve-docs-pack.js";
 export { fetchDocsPack } from "./docs-pack/docs-pack-client.js";
 export {
@@ -196,6 +198,7 @@ export {
   type ServiceHeartbeatPayload,
   type ServiceRegisterPayload,
   type ServiceUnregisterPayload,
+  type ServiceDocsPackAnnouncePayload,
   type ServiceStalePayload,
   type ServiceHealthCheck,
   type LicensingSummary,
@@ -207,7 +210,15 @@ export { GracefulShutdown, type CleanupFn } from "./lifecycle/graceful-shutdown.
 export { setProcessInterval } from "./lifecycle/process-registry.js";
 
 // NATS
-export { NatsClient, msgHeader, buildMsgHeaders } from "./nats/nats-client.js";
+export {
+  NatsClient,
+  msgHeader,
+  buildMsgHeaders,
+  MESH_RETENTION_FLOOR_SECS,
+  MESH_RETENTION_CAP_SECS,
+  WORK_STREAM_DEFAULT_MAX_AGE_SECS,
+  assertWithinMeshRetentionEnvelope,
+} from "./nats/nats-client.js";
 export {
   MessageKeyProvider,
   setMessageKeyProvider,
@@ -629,7 +640,7 @@ export { InternalKmsProvider, FleCustodyUnsealedError } from "./kms/internal-kms
 export type { MeshRootStore } from "./kms/internal-kms-provider.js";
 export { RedisMeshRootStore, KMS_MESH_RENDEZVOUS_KEY } from "./kms/redis-mesh-root-store.js";
 export { MeshDekCustody, FleKeyDestroyedError } from "./kms/dek-custody.js";
-export { syncMeshFromInfra, anchorExistsPg, type MeshSyncPorts, type MeshSyncOutcome } from "./kms/mesh-client-sync.js";
+export { syncMeshFromInfra, anchorExistsPg, maxAnchorGenerationPg, type MeshSyncPorts, type MeshSyncOutcome } from "./kms/mesh-client-sync.js";
 export { parseWrappedBlob, buildWrappedBlob, WrappedBlobFormatError } from "./kms/mesh-blob-format.js";
 export { encodeMeshWindow, decodeMeshWindow } from "./kms/mesh-payload.js";
 export { sweepCryptoKeys, type SweepPorts, type SweepOutcome } from "./kms/sweep-crypto-keys.js";
