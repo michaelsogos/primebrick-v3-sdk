@@ -436,6 +436,17 @@ export async function createMicroservice(
   // 0. Async console bridge — timestamps + trace_id on every log line
   //    from the very first message. Safe under vitest (auto-skipped).
   installConsoleBridge();
+  // Lane-instancing (drive R7.1f, user-ratified D1/D2 2026-12-23): a dev
+  // lane runs its own service instances beside the shared fleet. The lane
+  // container carries PRIMEBRICK_LANE=<lane>; the service code composes to
+  // `<name>-<lane>` HERE, once, before any consumption — registration,
+  // logging, telemetry, heartbeat all inherit the lane identity downstream.
+  // The gateway routes /svc/<name>-<lane> by exact code with zero gateway
+  // changes (lancelot proxy-service.ts findAllByCode). Absent the env the
+  // behavior is byte-identical to before — production never sets it.
+  if (process.env.PRIMEBRICK_LANE) {
+    options = { ...options, serviceName: `${options.serviceName}_${process.env.PRIMEBRICK_LANE}` };
+  }
   logger.info(`Starting ${options.serviceName} microservice...`, { tags: ["core"] });
 
   // 1. Environment validation — loud preflight: a missing .env file or
@@ -652,7 +663,16 @@ export async function createMicroservice(
   // A `service_code` config row survives only as a drift tripwire: when it
   // disagrees with the static identity, boot fails loudly.
   const selfIdentity = detectPackageIdentity();
-  const serviceCode = resolveServiceCode(selfIdentity, configLoader.get("service_code"));
+  const baseServiceCode = resolveServiceCode(selfIdentity, configLoader.get("service_code"));
+  // Lane-instancing (drive R7.1f): the lane suffix applies to the resolved
+  // service CODE as well — registration, heartbeat, nav module_code, every
+  // downstream consumer carries the lane identity. Applied AFTER the drift
+  // tripwire on purpose: the config row speaks about the artifact's static
+  // identity, while the lane suffix is runtime instance identity — the two
+  // facts never drift against each other.
+  const serviceCode = process.env.PRIMEBRICK_LANE
+    ? `${baseServiceCode}_${process.env.PRIMEBRICK_LANE}`
+    : baseServiceCode;
   setCurrentServiceCode(serviceCode);
 
   // Entity-nav derivation + builtin nav mount — the SAME entity decls
