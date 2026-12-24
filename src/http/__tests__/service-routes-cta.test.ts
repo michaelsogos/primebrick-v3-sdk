@@ -109,6 +109,17 @@ const opRoutes: RpcRoute[] = [
     permissions: ["p"],
     handler: async () => ({}),
   },
+  {
+    method: "POST",
+    path: "/api/v1/actions/new-schedule-folder",
+    entity_op: {
+      entity: "job_schedule",
+      op: "new_folder",
+      cta: { placement: "entity", icon: "folder-plus" },
+    },
+    permissions: ["p"],
+    handler: async () => ({}),
+  },
 ];
 
 describe("entity_op → served meta CTA synthesis", () => {
@@ -151,6 +162,32 @@ describe("entity_op → served meta CTA synthesis", () => {
     });
     // icon absent → key present but undefined — the FE must not render a placeholder
     expect(disarm!.icon).toBeUndefined();
+  });
+
+  it("placement \"entity\" synthesizes into entity_custom_actions — never row, never bulk (R10 channel)", async () => {
+    const h = makeServiceRoutes({
+      schemas: ["test"],
+      info: { title: "T", version: "0.0.0" },
+      entities: [entityDecl()],
+      rpc: [opRoutes],
+    });
+    const meta = await servedMeta(h, "job_schedule");
+    const table = meta.table as {
+      row_custom_actions: Record<string, unknown>[];
+      bulk_custom_actions: Record<string, unknown>[];
+      entity_custom_actions: Record<string, unknown>[];
+    };
+    const entityCta = table.entity_custom_actions.find((c) => c.action_name === "new_folder");
+    expect(entityCta).toMatchObject({
+      translation_key: "chancellor.jobs.actions.new_folder",
+      icon: "folder-plus",
+      required_permission: ["p"],
+    });
+    // the scope channels never absorb an entity-placement op — one gesture, one channel
+    expect(table.row_custom_actions.some((c) => c.action_name === "new_folder")).toBe(false);
+    expect(table.bulk_custom_actions.some((c) => c.action_name === "new_folder")).toBe(false);
+    // selection machinery is meaningless at entity scope — never synthesized
+    expect(entityCta!.requires_selection).toBeUndefined();
   });
 
   it("defaults: row placement, row_key = meta.uid, translation_key = <ns>.actions.<op>", async () => {

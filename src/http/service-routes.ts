@@ -42,7 +42,7 @@ import {
   type RpcRouterDeps,
   type RouteHandler,
 } from "./rpc-router.js";
-import { validateActionChrome, resolveDisplayTemplate, type BulkCustomAction, type RowCustomAction } from "@primebrick/core";
+import { validateActionChrome, resolveDisplayTemplate, type BulkCustomAction, type EntityCustomAction, type RowCustomAction } from "@primebrick/core";
 import { builtinEntityDecls, builtinRpcRoutes } from "./builtin-entities.js";
 import { deriveFieldsecurityDeclaration, type FieldsecurityDeclaration } from "../service/fieldsecurity-declaration.js";
 
@@ -203,6 +203,7 @@ export function makeServiceRoutes(input: ServiceRoutesInput): ServiceRoutesHandl
     const chrome = [
       ...(decl.meta?.table?.row_custom_actions ?? []),
       ...(decl.meta?.table?.bulk_custom_actions ?? []),
+      ...(decl.meta?.table?.entity_custom_actions ?? []),
     ];
     for (const cta of chrome) {
       if (!declaredOps.has(cta.action_name)) {
@@ -249,6 +250,7 @@ export function makeServiceRoutes(input: ServiceRoutesInput): ServiceRoutesHandl
     const uid = meta.uid ?? "uuid";
     const row: RowCustomAction[] = [];
     const bulk: BulkCustomAction[] = [];
+    const entityLevel: EntityCustomAction[] = [];
     for (const op of ops) {
       // `crud_action` routes merge INTO the standard action entry —
       // they never synthesize a custom CTA (no doppia CTA).
@@ -262,7 +264,18 @@ export function makeServiceRoutes(input: ServiceRoutesInput): ServiceRoutesHandl
       // can never smuggle an invalid color or a divergent semantic pair.
       const chromeErr = validateActionChrome(cta.icon, cta.color, cta.variant);
       if (chromeErr) throw new Error(`entity_op "${decl.entityName}.${op.op}" cta: ${chromeErr}`);
-      if (placement === "row") {
+      if (placement === "entity") {
+        entityLevel.push({
+          action_name: op.op,
+          translation_key,
+          icon: cta.icon,
+          color: cta.color,
+          variant: cta.variant,
+          required_permission,
+          require_step_up: cta.require_step_up ?? !!bound?.route.mfa,
+          confirm_key: cta.confirm_key,
+        });
+      } else if (placement === "row") {
         row.push({
           action_name: op.op,
           translation_key,
@@ -294,6 +307,7 @@ export function makeServiceRoutes(input: ServiceRoutesInput): ServiceRoutesHandl
         ...meta.table,
         row_custom_actions: mergeCtas(row, meta.table?.row_custom_actions),
         bulk_custom_actions: mergeCtas(bulk, meta.table?.bulk_custom_actions),
+        entity_custom_actions: mergeCtas(entityLevel, meta.table?.entity_custom_actions),
       },
     };
   }

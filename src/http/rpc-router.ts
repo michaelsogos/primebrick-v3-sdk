@@ -248,9 +248,12 @@ export interface RpcRoute<
  *   - `requires_selection`  → `false` for `*_all` bulk ops
  */
 export interface EntityOpCta {
-  /** `row` = per-record menu CTA; `bulk` = selection toolbar CTA.
+  /** `row` = per-record menu CTA; `bulk` = selection toolbar CTA;
+   *  `entity` = entity-level CTA in the FIRST table toolbar beside the
+   *  create CTA — selection-independent by construction (e.g. `new_folder`
+   *  on a file explorer). Synthesizes into `meta.table.entity_custom_actions`.
    *  Default: `*_all` ops are `bulk`, everything else `row`. */
-  placement?: "row" | "bulk";
+  placement?: "row" | "bulk" | "entity";
   /** Row→body binding — the op's request body receives
    *  `{[row_key]: row[row_key]}`. Default: entity meta `uid` (usually
    *  `uuid`). Declare when the op binds a different field (e.g.
