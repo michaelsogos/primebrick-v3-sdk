@@ -53,6 +53,10 @@ export interface SharedConfig {
   security_rate_limit_behind_reverse_proxy?: boolean;
   /** Comma-separated trusted proxy IPs/CIDRs for rightmost-XFF keying. */
   security_rate_limit_trusted_proxies?: string;
+  /** Mass-export detection threshold (rows) — BE-owned config row
+   *  `security_mass_export_threshold`; the export chokepoint reports a
+   *  MASS_EXPORT anomaly when a completed export exceeds it. */
+  security_mass_export_threshold?: number;
   // Future: s3_url?, feature_flags?, etc.
 }
 
