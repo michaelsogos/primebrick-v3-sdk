@@ -33,6 +33,7 @@
  * Usage:
  *   bun tools/gitflow.ts audit
  *   bun tools/gitflow.ts finish            # closes the open feature/release/hotfix
+ *   bun tools/gitflow.ts integrate         # merges the base INTO the work branch (conflicts resolved in the feature), then pushes
  *   bun tools/gitflow.ts install-hooks     # wires core.hooksPath → the shared
  *                                          # governed hooks (pre-commit blocks
  *                                          # direct commits on main/develop)
@@ -279,8 +280,93 @@ function finish(name?: string): number {
   return audit();
 }
 
+/**
+ * integrate — the governed base-into-branch resync (SmartGit "Integrate
+ * Develop", user directive 2026-12-25): merge the base INTO the open work
+ * branch so conflicts are resolved in the feature, never in the base.
+ *
+ * Sequence (idempotent — a conflict-interrupted run is resumed by simply
+ * re-running after the resolution commit):
+ *   fetch origin → refuse a dirty tree → merge origin/<base> into the work
+ *   branch → on conflict: the merge stays in progress, the lane resolves by
+ *   hand (that judgment is the point of the operation — never auto-resolved)
+ *   → on a clean merge: push the work branch (commit ⇒ push).
+ *
+ * The merge source is origin/<base>, never the local base ref: the local
+ * base legitimately lags behind in parallel-lanes operation and the truth
+ * of "what the fleet has already landed" lives on origin.
+ */
+function integrate(name?: string): number {
+  const open = localBranches().filter((b) => WIP.test(b));
+  if (open.length === 0) die("no open feature/release/hotfix branch — nothing to integrate into");
+  const br = name
+    ? open.find((b) => b === name || b === `feature/${name}` || b === `release/${name}` || b === `hotfix/${name}`)
+    : open.length === 1
+      ? open[0]
+      : undefined;
+  if (!br) die(`ambiguous: open branches are ${open.join(", ")} — pass the name explicitly`);
+  const kind = br.split("/")[0];
+  const base = BASE[kind];
+  const baseRef = `origin/${base}`;
+
+  // The integration truth is what origin carries — fetch first, always.
+  if (git(["fetch", "origin", base]).code !== 0) die(`fetch origin ${base} failed — cannot integrate against a stale truth`);
+  if (!exists(baseRef)) die(`${baseRef} not found after fetch — the base branch must exist on origin`);
+
+  // Mid-merge state machine: a previous conflicted integrate left MERGE_HEAD.
+  // Resolution is the lane's judgment — once committed, re-running completes
+  // the governed path (push). An unmerged in-progress state is reported,
+  // never touched.
+  // MERGE_HEAD resolution is the universal check — correct in worktrees too,
+  // where .git is a pointer file and filesystem probes lie by construction.
+  const mergeInProgress = git(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).code === 0;
+  if (mergeInProgress) {
+    const unmerged = lines(git(["diff", "--name-only", "--diff-filter=U"]).out);
+    if (unmerged.length > 0) {
+      die(
+        `merge in progress with ${unmerged.length} unresolved conflict(s): ${unmerged.slice(0, 5).join(", ")} — ` +
+          `resolve them IN THE FEATURE (edit, git add), commit the resolution, then re-run integrate to push. ` +
+          `Never resolve in the base. To abandon: git merge --abort`,
+      );
+    }
+    die("merge in progress, conflicts resolved but uncommitted — commit the resolution, then re-run integrate to push");
+  }
+
+  const cur = current();
+  if (cur !== br && git(["checkout", br]).code !== 0) die(`cannot checkout ${br}`);
+  if (git(["status", "--porcelain"]).out.trim()) die("uncommitted changes — commit or stash first");
+
+  if (isAncestorRef(baseRef, br)) {
+    console.log(`gitflow: ${br} already contains ${baseRef} — nothing to integrate`);
+  } else {
+    const m = git(["merge", "--no-ff", baseRef, "-m", `Merge branch '${base}' into ${br}`]);
+    if (m.code !== 0) {
+      // The merge is LEFT IN PROGRESS by design: conflict resolution is the
+      // lane's judgment, exercised in the feature branch — never auto-ours,
+      // never auto-theirs, never aborted away.
+      console.log(`gitflow: conflicts integrating ${baseRef} into ${br} — merge left in progress.`);
+      console.log(`  resolve the conflicted files, git add them, commit, then re-run: bun tools/gitflow.ts integrate`);
+      console.log(`  to abandon the integration entirely: git merge --abort`);
+      return 1;
+    }
+    console.log(`gitflow: integrated ${baseRef} into ${br}`);
+  }
+
+  // Push the integrated branch — commit ⇒ push is not optional, and an
+  // integrated-but-unpushed branch is invisible to the other lanes.
+  if (!remoteBranches().includes(br)) {
+    if (git(["push", "-u", "origin", br]).code !== 0) die(`push ${br} failed`);
+  } else if (git(["push", "origin", br]).code !== 0) die(`push ${br} failed`);
+  console.log(`gitflow: ${br} pushed — integration complete`);
+  return 0;
+}
+function isAncestorRef(a: string, b: string): boolean {
+  return git(["merge-base", "--is-ancestor", a, b]).code === 0;
+}
+
 const cmd = process.argv[2];
 if (cmd === "audit") process.exit(audit());
 if (cmd === "finish") process.exit(finish(process.argv[3]));
+if (cmd === "integrate") process.exit(integrate(process.argv[3]));
 if (cmd === "install-hooks") process.exit(installHooks());
-die("usage: gitflow audit | gitflow finish [branch] | gitflow install-hooks");
+die("usage: gitflow audit | gitflow finish [branch] | gitflow integrate [branch] | gitflow install-hooks");
