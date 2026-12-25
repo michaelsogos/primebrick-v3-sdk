@@ -84,6 +84,19 @@ Templates resolve by convention at `templates/<entity>_export_template.{xlsx,htm
 Declaring `permissions.export` without `meta` throws at router construction —
 export columns cannot exist without meta.
 
+**Mass-export detection lives at this chokepoint.** `streamEntityExport`
+measures every export against the governed threshold
+(`security_mass_export_threshold` — SharedConfig hot-reloaded, default 250
+rows, tunable per installation; absent/invalid config fails open-visibly with
+a `mass_export_config_unavailable` security_event, same doctrine as rate-limit).
+Crossing it publishes a
+`MASS_EXPORT` anomaly report fire-and-forget to `bedivere.anomaly.report`
+(service_code, actor uuid, client ip, entity key, exact row count, duration)
+— the export itself is **never blocked, delayed or truncated**: detection is
+observability, never interference. Integers cross the bus as bigint per the
+ext-json wire truth — the detector converts at the boundary before comparing.
+See the bedivere brick page for the intake side.
+
 `EntityServiceLike` is a structural interface — the SDK cannot import
 `@primebrick/dal-pg` (dependency direction is dal → sdk), so dal-pg's
 `makeEntityService` output satisfies it without any coupling.
