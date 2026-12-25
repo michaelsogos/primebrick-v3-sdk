@@ -57,6 +57,11 @@ export interface SharedConfig {
    *  `security_mass_export_threshold`; the export chokepoint reports a
    *  MASS_EXPORT anomaly when a completed export exceeds it. */
   security_mass_export_threshold?: number;
+  /** Anomaly-intake dedup cooldown (minutes) — bedivere machine door:
+   *  a same-key (type/ip/actor/subject) report inside the cooldown is
+   *  absorbed, never duplicated. Ratified default 60 when the row is
+   *  absent. */
+  security_anomaly_dedup_minutes?: number;
   // Future: s3_url?, feature_flags?, etc.
 }
 
