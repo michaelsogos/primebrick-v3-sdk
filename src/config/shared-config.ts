@@ -133,11 +133,13 @@ export async function subscribeSharedConfig(
         permissions: [],
         verify: verify ?? serviceLaneVerify,
         handler: async () => {
-          try {
-            return getConfig();
-          } catch {
-            return {};
-          }
+          // Failure must propagate as failure, never as empty success: a
+          // throwing getConfig produces the route's error envelope, so the
+          // consumer's fetch fails cleanly and the consumer keeps its last
+          // known-good config (the config.changed wipe doctrine). Masking
+          // the throw into `{}` here would make owner-side failure
+          // indistinguishable from a genuinely empty configuration.
+          return getConfig();
         },
       },
     ],
@@ -148,20 +150,27 @@ export async function subscribeSharedConfig(
 /**
  * Microservice side: fetch the shared config from the BE via NATS request/reply.
  *
- * Best-effort: returns an empty object if the BE doesn't respond or times out.
- * The caller should check individual fields (e.g. `result.redis_url`) rather than
- * assuming the whole object is populated.
+ * TRI-STATE contract: the return value distinguishes failure from truth.
+ *  - a resolved object (even an empty one) is DOWNLOADED TRUTH — the BE
+ *    answered and this is what it carries, deletions included;
+ *  - `null` is FAILURE — timeout, no responder, transport error, error
+ *    envelope or an absent payload: nothing was downloaded, and the caller
+ *    MUST NOT treat it as configuration. The correct consumer reaction is
+ *    to keep the last known-good config (the `config.changed` wipe debt —
+ *    a failed fetch is indistinguishable from an empty config if both
+ *    collapse to `{}`, and the total-replacement holder then silently
+ *    drops every security/telemetry/cache key until the next restart).
  *
  * @param nats The NatsClient class (uses the singleton connection)
- * @returns The SharedConfig object (fields may be undefined if not configured)
+ * @returns The SharedConfig object on success, `null` on any failure
  *
  * Example:
  *   const shared = await fetchSharedConfig(NatsClient);
- *   if (shared.redis_url) { /* connect to Redis *\/ }
+ *   if (shared === null) { /* keep last known-good, degrade visibly *\/ }
  */
 export async function fetchSharedConfig(
   nats: typeof NatsClient,
-): Promise<SharedConfig> {
+): Promise<SharedConfig | null> {
   try {
     const response = await callNats<SharedConfig>(
       SHARED_CONFIG_SUBJECT,
@@ -169,9 +178,12 @@ export async function fetchSharedConfig(
       {},
       { timeoutMs: SHARED_CONFIG_TIMEOUT_MS },
     );
-    return response ?? {};
+    // An absent/non-object payload is not configuration truth either — the
+    // healthy responder always answers with an object (possibly empty).
+    if (response === null || response === undefined || typeof response !== "object") return null;
+    return response;
   } catch {
-    return {};
+    return null;
   }
 }
 

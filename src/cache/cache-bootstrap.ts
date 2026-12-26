@@ -53,7 +53,12 @@ export async function initCacheFromSharedConfig(
   logger: CacheLogger,
   prefetched?: SharedConfig,
 ): Promise<CacheBootstrapResult> {
-  const sharedConfig = prefetched ?? (await fetchSharedConfig(nats));
+  // Tri-state fetch: `null` is failure, never configuration — the cache
+  // bootstrap degrades to no-cache exactly as it does for a genuinely
+  // absent redis_url row (best-effort doctrine unchanged). The healing
+  // path lives in the config-plane reconcile, which re-runs this bootstrap
+  // once a successful refresh brings redis_url back.
+  const sharedConfig = prefetched ?? (await fetchSharedConfig(nats)) ?? {};
 
   if (!sharedConfig.redis_url) {
     logger.warn("redis_url not received from BE — cache disabled (best-effort)", { tags: ["cache"] });

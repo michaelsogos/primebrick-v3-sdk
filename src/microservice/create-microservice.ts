@@ -801,10 +801,16 @@ export async function createMicroservice(
     // microservice that starts concurrently can hit the race where no
     // responder exists yet. Retry briefly before degrading to no-config.
     let shared = await fetchSharedConfig(NatsClient);
-    for (let attempt = 0; attempt < 4 && !shared.redis_url && !shared.telemetry; attempt++) {
+    for (let attempt = 0; attempt < 4 && !shared?.redis_url && !shared?.telemetry; attempt++) {
       await new Promise((r) => setTimeout(r, 2000));
       shared = await fetchSharedConfig(NatsClient);
     }
+    // Tri-state fetch: `null` is failure, never configuration. The boot
+    // degrades to no-config exactly as before — but the adaptive reconcile
+    // wired below heals it autonomously within a minute, never requiring
+    // a restart or a config write (the measured 29h detection outage).
+    const bootConfigDegraded = shared === null;
+    shared ??= {};
     // Deployment-shaped override: a service-local `redis_url` row in the
     // service's OWN config_entries wins over the BE-shared global. The
     // dev-hybrid topology is the driver — the BE's loopback truth is correct
@@ -846,32 +852,96 @@ export async function createMicroservice(
     );
     setSdkCachePort(cachePort, redisInfo);
 
-    // Hot-reload: BE broadcasts config.changed on config writes.
-    await subscribeConfigChanged(NatsClient, async () => {
+    // Config-plane refresh — ONE implementation shared by the broadcast
+    // fast-path (config.changed) and the adaptive reconcile below. The
+    // broadcast is a hint, never the truth: it travels publishEphemeralLossy
+    // by contract, the same doctrine the vault rotation hints and the KMS
+    // mesh self-heal watchdog declare — a service that misses the hint must
+    // heal independently. Returns whether the shared fetch succeeded (the
+    // reconcile cadence driver). A failed fetch NEVER touches the holder:
+    // the last known-good configuration survives (the config.changed wipe
+    // debt — a total replacement built on a failed download silently drops
+    // every security/telemetry/cache key until the next restart), and the
+    // degradation is visible as a structured security_event.
+    const refreshConfigPlanes = async (): Promise<boolean> => {
+      // Local config_entries may also have changed — reload the cache and
+      // re-resolve auth config so gateway/secret changes take effect
+      // without a restart. A local reload failure must not block the shared
+      // plane's healing: the planes are independent, each degrades visibly.
       try {
-        // Local config_entries may also have changed — reload the cache and
-        // re-resolve auth config so gateway/secret changes take effect
-        // without a restart.
         await configLoader.load();
         invalidateAuthConfig();
         await loadAuthConfig();
-        const fresh = await fetchSharedConfig(NatsClient);
-        const localRedisOverride = configLoader.get("redis_url");
-        const freshEffective = localRedisOverride ? { ...fresh, redis_url: localRedisOverride } : fresh;
-        setSharedConfig(freshEffective);
-        applyTelemetry(freshEffective.telemetry);
-        // If redis_url was missed at startup (BE race) or has been added
-        // since, bring the cache online without a restart.
-        if (!cachePort && freshEffective.redis_url) {
-          const boot = await initCacheFromSharedConfig(NatsClient, console, freshEffective);
-          cachePort = boot.cachePort;
-          redisInfo = boot.redisInfo;
-          setSdkCachePort(cachePort, redisInfo);
-        }
+      } catch (err) {
+        logger.error("failed to reload local/auth config", { tags: ["core"], error: err });
+      }
+      const fresh = await fetchSharedConfig(NatsClient);
+      if (fresh === null) {
+        logger.warn("shared config refresh failed — keeping last known-good configuration", {
+          tags: ["core"],
+          security_event: "shared_config_refresh_failed",
+        });
+        return false;
+      }
+      const localRedisOverride = configLoader.get("redis_url");
+      const freshEffective = localRedisOverride ? { ...fresh, redis_url: localRedisOverride } : fresh;
+      setSharedConfig(freshEffective);
+      applyTelemetry(freshEffective.telemetry);
+      // If redis_url was missed at startup (BE race) or has been added
+      // since, bring the cache online without a restart.
+      if (!cachePort && freshEffective.redis_url) {
+        const boot = await initCacheFromSharedConfig(NatsClient, console, freshEffective);
+        cachePort = boot.cachePort;
+        redisInfo = boot.redisInfo;
+        setSdkCachePort(cachePort, redisInfo);
+      }
+      return true;
+    };
+
+    // Hot-reload: BE broadcasts config.changed on config writes.
+    await subscribeConfigChanged(NatsClient, async () => {
+      try {
+        await refreshConfigPlanes();
       } catch (err) {
         logger.error("failed to apply config.changed", { tags: ["core"], error: err });
       }
     });
+
+    // Adaptive reconcile — the healing channel independent of the lossy
+    // broadcast, the same anatomy as the KMS mesh self-heal watchdog
+    // (mesh-client-sync.ts): loss-while-alive heals within one interval
+    // instead of waiting for a hint that may never come. Degraded probes
+    // fast (30s — a boot-race degradation heals inside a minute), healthy
+    // settles slow (5min — aligned with the detection sweep cadence). The
+    // timer is unref'd: it never holds the process open.
+    const CONFIG_RECONCILE_HEALTHY_MS = 5 * 60_000;
+    const CONFIG_RECONCILE_DEGRADED_MS = 30_000;
+    let reconcileInFlight = false;
+    const scheduleConfigReconcile = (degraded: boolean): void => {
+      const timer = setTimeout(
+        () => {
+          void (async () => {
+            if (reconcileInFlight) {
+              scheduleConfigReconcile(degraded);
+              return;
+            }
+            reconcileInFlight = true;
+            let ok = false;
+            try {
+              ok = await refreshConfigPlanes();
+            } catch (err) {
+              logger.error("config reconcile failed", { tags: ["core"], error: err });
+            } finally {
+              reconcileInFlight = false;
+              scheduleConfigReconcile(!ok);
+            }
+          })();
+        },
+        degraded ? CONFIG_RECONCILE_DEGRADED_MS : CONFIG_RECONCILE_HEALTHY_MS,
+      );
+      timer.unref();
+    };
+    scheduleConfigReconcile(bootConfigDegraded);
   } catch (error) {
     logger.error("init failed (non-fatal)", { tags: ["core"], error: error });
   }

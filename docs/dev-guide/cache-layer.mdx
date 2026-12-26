@@ -155,12 +155,28 @@ populated.
   MS->>MS: log "[cache] Redis connected (v7.4.0)"
 `} />
 
-### Timeout and best-effort behavior
+### Timeout, failure and the tri-state contract
 
-The NATS request has a 5-second timeout. If the BE doesn't respond (e.g. BE is
-still starting up, or NATS is flaky), `fetchSharedConfig` returns an empty
-object `{}`. The microservice continues without Redis — all cache calls are
-no-ops. The system is fully valid without Redis.
+The NATS request has a 5-second timeout. `fetchSharedConfig` is **tri-state**:
+a resolved object — even an empty one — is downloaded truth (the BE answered;
+deletions included), while `null` means the download failed (timeout, no
+responder, transport error) and carries no information at all. The distinction
+exists because the config holder is a total replacement: if failure were
+indistinguishable from an empty config, one flaky download would silently wipe
+every shared key — security thresholds, rate-limit budgets, telemetry — until
+the next restart (the `config.changed` wipe incident class).
+
+Consumers therefore never treat `null` as configuration. The microservice
+shell does it for you: a failed refresh keeps the last known-good config and
+logs a structured `security_event: shared_config_refresh_failed`, and an
+adaptive reconcile re-fetches independently of the `config.changed` broadcast
+(which is lossy by contract) — every 30s while degraded, every 5 minutes when
+healthy. A service that boots during a BE outage heals itself within about a
+minute, no restart needed.
+
+The cache bootstrap degrades exactly as before: no `redis_url` — whether
+because the fetch failed or the row genuinely doesn't exist — means cache
+disabled, all cache calls no-ops. The system is fully valid without Redis.
 
 ### Direct API (advanced)
 
@@ -171,7 +187,7 @@ SDK exposes the building blocks:
 import { fetchSharedConfig, createRedisClient, RedisCachePort, getRedisInfo } from "@primebrick/sdk";
 
 const shared = await fetchSharedConfig(NatsClient);
-if (shared.redis_url) {
+if (shared?.redis_url) {
   const redis = await createRedisClient(shared.redis_url);
   const cachePort = new RedisCachePort(redis);
   const info = await getRedisInfo(redis);
