@@ -59,11 +59,15 @@ export const AI_OPENAPI_SPEC = buildOpenApiSpec({
 });
 ```
 
-Every service owns one `src/openapi.ts` (or `openapi-route.ts`) following
-this exact shape — the same const then feeds two consumers:
+Bricks declare routes once with `makeServiceRoutes`; the resulting
+`handler.spec` is the single spec object and feeds three consumers:
 
-1. **`makeOpenApiHandler`** → served live at `/api/v1/openapi.json`
-2. **`buildDocsPack({ openapi })`** → serialized into `dist/docs-pack/openapi.json`,
+1. **Runtime** → served live at `/api/v1/openapi.json`
+2. **`emitServiceDocs({ spec })`** → committed as `docs/openapi.json` in the
+   brick directory (drift-checked in check mode). The docs site steals that
+   artifact into its API Catalog, so the published catalog is the same object
+   the service serves, released with the brick.
+3. **`buildDocsPack({ openapi })`** → serialized into `dist/docs-pack/openapi.json`,
    shipped to the AI KB — so the assistant answers API questions from the
    service's own runtime spec, not from a stale extracted file
 

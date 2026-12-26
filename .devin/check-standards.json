@@ -30,7 +30,9 @@
         "docs-pack/build-docs-pack.ts",
         "docs-pack/serve-docs-pack.ts",
         "microservice/create-microservice.ts",
-        "nats/__tests__/message-codec.test.ts"
+        "nats/__tests__/message-codec.test.ts",
+        "docs-gen/emit.ts",
+        "docs-gen/__tests__/emit-openapi-artifact.test.ts"
       ]
     },
     "no-fnf-nats-publish": {

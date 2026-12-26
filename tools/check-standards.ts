@@ -249,6 +249,10 @@ interface Rule {
   allowPaths?: RegExp;
   /** srcDir-relative path prefixes the rule is restricted to (absent = all). */
   appliesTo?: RegExp;
+  /** line-level negative discriminator — a MATCHING line never fires the
+   *  rule even when `pattern` matches (sanctioned platform shapes that share
+   *  the surface syntax with the banned one, e.g. governed `svc.query`). */
+  unless?: RegExp;
   /** scan test files too, even without `--tests` (wire contracts hold in tests). */
   alsoTests?: boolean;
 }
@@ -272,7 +276,7 @@ const LINE_RULES: Rule[] = [
   { id: "error-detail-stringify", pattern: /(?:detail|message|error_detail|extra)\s*[:=]\s*[^\n;]*\b(?:JSON\.stringify|extJsonStringify)|\b(?:new\s+\w*Error|sendRfcError|replyError)\s*\([^)\n]*\b(?:JSON\.stringify|extJsonStringify)/, hint: "never serialize into error detail/message/extra — detail is human text; structured payloads go in `extra` as native objects" },
   { id: "pg-import", pattern: /(?:from\s+["']pg["']|require\(\s*["']pg["']\s*\))/, hint: "driver access only via dal-pg" },
   { id: "pg-pool", pattern: /\bnew\s+Pool\s*\(/, hint: "pools are owned by the Dal gateway" },
-  { id: "raw-query", pattern: /\.query\s*\(/, hint: "raw SQL — use Repository/entity DSL" },
+  { id: "raw-query", pattern: /\.query\s*\(/, unless: /\bsvc(?:For\s*\([^()]*\))?\.query\s*\(|^\s*query\s*:/, hint: "raw SQL — use Repository/entity DSL (`svc.query`/`svcFor(…).query` IS the governed code-authored read door, never raw SQL)" },
   { id: "getPool", pattern: /\.getPool\s*\(\s*\)|\bgetPool\s*\(\s*\)/, hint: "use dal.* proxies (sanctioned: migration tooling only)" },
   { id: "withClient", pattern: /\bwithClient\b/, hint: "use dal.transaction(repo => …)" },
   { id: "upsert", pattern: /\.upsert(?:Many)?\s*\(/, hint: "upsert removed — find → add | update(version)" },
@@ -1256,6 +1260,7 @@ function checkFile(file: string, srcDir: string, rules: Set<RuleId>, i18nNamespa
 
     for (const rule of activeLineRules) {
       if (!rule.pattern.test(line)) continue;
+      if (rule.unless?.test(line)) continue;
       if (isExempted(exempt, rule.id)) {
         if (!NO_EXEMPT_RULES.has(rule.id)) continue;
         flagGovernanceExempt(rule.id);
