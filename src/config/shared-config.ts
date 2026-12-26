@@ -53,6 +53,34 @@ export interface SharedConfig {
   security_rate_limit_behind_reverse_proxy?: boolean;
   /** Comma-separated trusted proxy IPs/CIDRs for rightmost-XFF keying. */
   security_rate_limit_trusted_proxies?: string;
+  /** Authed class-global per-user budget points per window (Surface-2). */
+  security_rate_limit_authed_user_points?: number;
+  /** Authed class-global per-user window in seconds. */
+  security_rate_limit_authed_user_duration_sec?: number;
+  /** Authed fixed block in seconds — never escalates. */
+  security_rate_limit_authed_user_block_sec?: number;
+  /** Authed enforcement switch — false = shadow (count+record would-blocks, never block). */
+  security_rate_limit_authed_enforce?: boolean;
+  /** Internal per-api-key budget points per window. */
+  security_rate_limit_internal_key_points?: number;
+  /** Internal per-api-key window in seconds. */
+  security_rate_limit_internal_key_duration_sec?: number;
+  /** Internal fixed block in seconds — never escalates. */
+  security_rate_limit_internal_key_block_sec?: number;
+  /** Internal enforcement switch — false = shadow. */
+  security_rate_limit_internal_enforce?: boolean;
+  /** Webhook per-source bucket points per window. */
+  security_rate_limit_webhook_user_points?: number;
+  /** Webhook per-source window in seconds. */
+  security_rate_limit_webhook_user_duration_sec?: number;
+  /** Webhook per-source fixed block in seconds. */
+  security_rate_limit_webhook_user_block_sec?: number;
+  /** Webhook IP-bucket points per window. */
+  security_rate_limit_webhook_ip_points?: number;
+  /** Webhook IP-bucket window in seconds. */
+  security_rate_limit_webhook_ip_duration_sec?: number;
+  /** Webhook enforcement switch — false = shadow. */
+  security_rate_limit_webhook_enforce?: boolean;
   /** Mass-export detection threshold (rows) — BE-owned config row
    *  `security_mass_export_threshold`; the export chokepoint reports a
    *  MASS_EXPORT anomaly when a completed export exceeds it. */

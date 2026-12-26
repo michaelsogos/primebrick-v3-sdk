@@ -364,13 +364,28 @@ describe.skipIf(!REDIS_UP)("S1 RED — auth-public traffic rate limiting", () =>
     expect(() => makeRpcRouter([{ ...baseRoute, traffic: { class: "exempt", exempt_reason: "health probe" } }])).not.toThrow();
     expect(() => makeRpcRouter([{ ...baseRoute, traffic: { class: "authed", user_key: userKeyFromBody } }])).toThrow(/user_key/);
     expect(() => makeRpcRouter([{ ...baseRoute, traffic: { class: "bogus" as never } }])).toThrow(/traffic class/);
+    // webhook is a pre-auth class: user_key/ip_only legal by the same honesty
+    // rules as auth-public — body-capable routes must declare one explicitly.
+    expect(() => makeRpcRouter([{ ...baseRoute, traffic: { class: "webhook" } }])).toThrow(/user_key|ip_only/);
+    expect(() => makeRpcRouter([{ ...baseRoute, traffic: { class: "webhook", user_key: userKeyFromBody } }])).not.toThrow();
+    expect(() => makeRpcRouter([{ ...baseRoute, traffic: { class: "webhook", ip_only: true } }])).not.toThrow();
+    // limit_key — legal on consuming classes with a slug shape, never on exempt.
+    expect(() => makeRpcRouter([{ ...baseRoute, traffic: { class: "auth-public", ip_only: true, limit_key: "export" } }])).not.toThrow();
+    expect(() => makeRpcRouter([{ ...baseRoute, traffic: { class: "auth-public", ip_only: true, limit_key: "Bad Key!" } }])).toThrow(/limit_key/);
+    expect(() => makeRpcRouter([{ ...baseRoute, traffic: { class: "exempt", exempt_reason: "probe", limit_key: "export" } }])).toThrow(/exempt/);
   });
 
-  it("10. classes derive from auth by default and Phase-1 enforcement applies only to auth-public", async () => {
+  it("10. classes derive from auth by default; pre-auth classes enforce pre-auth, post-auth never consume unauthenticated", async () => {
     setSharedConfig(trafficConfig({
       security_rate_limit_auth_public_user_points: 20,
       security_rate_limit_auth_public_ip_points: 2,
       security_rate_limit_ip_escalation_steps_sec: [1],
+      security_rate_limit_webhook_user_points: 100,
+      security_rate_limit_webhook_user_duration_sec: 30,
+      security_rate_limit_webhook_user_block_sec: 2,
+      security_rate_limit_webhook_ip_points: 2,
+      security_rate_limit_webhook_ip_duration_sec: 30,
+      security_rate_limit_webhook_enforce: true,
     }));
     const publicPath = routePath("derived-public");
     const authedPath = routePath("derived-authed");
@@ -381,14 +396,15 @@ describe.skipIf(!REDIS_UP)("S1 RED — auth-public traffic rate limiting", () =>
       { method: "GET", path: publicPath, auth: "public", handler: async () => ({ ok: true }) },
       { method: "POST", path: authedPath, permissions: ["traffic.test"], body: (raw) => raw, handler: async () => ({ ok: true }) },
       { method: "POST", path: internalPath, auth: "api_key", permissions: ["traffic.test"], body: (raw) => raw, handler: async () => ({ ok: true }) },
-      { method: "POST", path: webhookPath, auth: "public", traffic: { class: "webhook" }, body: (raw) => raw, handler: async () => ({ ok: true }) },
+      { method: "POST", path: webhookPath, auth: "public", traffic: { class: "webhook", ip_only: true }, body: (raw) => raw, handler: async () => ({ ok: true }) },
     ], {
       apiKeyPort: { async findByHash() { return null; } },
     });
 
-    expect(warn).toHaveBeenCalledWith(
+    // Surface-2 is live: the Phase-1 deferral warning must NOT exist anymore.
+    expect(warn).not.toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ security_event: "rate_limit_class_enforcement_deferred", traffic_class: "authed" }),
+      expect.objectContaining({ security_event: "rate_limit_class_enforcement_deferred" }),
     );
 
     const ip = nextIp();
@@ -396,6 +412,8 @@ describe.skipIf(!REDIS_UP)("S1 RED — auth-public traffic rate limiting", () =>
     expect((await get(publicPath, ip)).status).toBe(200);
     expect((await get(publicPath, ip)).status).toBe(429);
 
+    // Unauthenticated spam on post-auth surfaces never reaches the consume —
+    // 401s are volumetrics for the infrastructure layer, not user budgets.
     const authedStatuses = [];
     for (let i = 0; i < 5; i += 1) {
       authedStatuses.push((await post(authedPath, { email: `authed-${RUN}@example.test` }, ip)).status);
@@ -408,11 +426,11 @@ describe.skipIf(!REDIS_UP)("S1 RED — auth-public traffic rate limiting", () =>
     }
     expect(internalStatuses).toEqual([401, 401, 401, 401, 401]);
 
-    const webhookStatuses = [];
-    for (let i = 0; i < 5; i += 1) {
-      webhookStatuses.push((await post(webhookPath, { email: `webhook-${RUN}@example.test` }, ip)).status);
-    }
-    expect(webhookStatuses).toEqual([200, 200, 200, 200, 200]);
+    // webhook consumes pre-auth with its own rows — ip_only keying here.
+    const webhookIp = nextIp();
+    expect((await post(webhookPath, { email: `webhook-${RUN}@example.test` }, webhookIp)).status).toBe(200);
+    expect((await post(webhookPath, { email: `webhook-${RUN}@example.test` }, webhookIp)).status).toBe(200);
+    expect((await post(webhookPath, { email: `webhook-${RUN}@example.test` }, webhookIp)).status).toBe(429);
   });
 
   it("11. DN3 ignores XFF unless behind_reverse_proxy is true and the socket IP is trusted", async () => {

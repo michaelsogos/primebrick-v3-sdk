@@ -343,7 +343,7 @@ describe("wildcard :param* routes", () => {
   it("matches zero or more trailing segments", async () => {
     const router = makeRpcRouter([{
       method: "POST", path: "/hook/:code/:intent*", auth: "public",
-      traffic: { class: "webhook" },
+      traffic: { class: "webhook", user_key: (ctx) => ctx.params.code ?? null },
       rawBody: true,
       handler: async ({ params, body }) => ({ code: params.code, intent: params.intent ?? "", body }),
     }]);

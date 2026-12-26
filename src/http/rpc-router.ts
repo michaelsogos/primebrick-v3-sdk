@@ -43,7 +43,7 @@ import {
 import {
   deriveTrafficIpKey,
   makeRedisTrafficPort,
-  readSecurityRateLimitConfig,
+  readTrafficProxyConfig,
   TrafficConfigError,
   type TrafficClass,
   type TrafficConsumeInput,
@@ -116,15 +116,25 @@ export interface RpcRouteTraffic {
   class?: TrafficClass;
   /** Extracts the credential identifier from the request envelope (body,
    *  headers, cookies, query, path params).
-   *  Required on credential-bearing auth-public routes unless `ip_only` is explicit. */
+   *  Legal on pre-auth classes only (`auth-public`, `webhook`) — post-auth
+   *  classes key on the proven session identity, never on extractor output.
+   *  Required on credential-bearing body-capable pre-auth routes unless
+   *  `ip_only` is explicit. */
   user_key?: (ctx: TrafficKeyContext) => string | null | undefined;
-  /** Visible declaration that this auth-public route is intentionally keyed only by IP. */
+  /** Visible declaration that this pre-auth route is intentionally keyed only by IP. */
   ip_only?: boolean;
+  /** Route-override selector (`[a-z0-9_]+`) — the route consumes an ADDITIONAL
+   *  pattern-keyed budget configured by `security_rate_limit_route_<key>_*`
+   *  rows, on top of the always-consumed class budget. Missing rows degrade
+   *  to class-budget-only with a visible security event. */
+  limit_key?: string;
   /** Success-reward suppression. Default true: a 2xx with an extracted user_key
    *  resets the account bucket (forgives typos before the final success).
    *  Set false on routes that embed the outcome in the BODY — anti-enumeration
    *  designs answering 200 {"verified":false} — where status-based reward would
-   *  forgive every failed brute-force attempt and erase the budget. */
+   *  forgive every failed brute-force attempt and erase the budget.
+   *  Reward exists only on `auth-public` — post-auth classes never refund:
+   *  every legitimate request is a 2xx, a reward would erase the budget. */
   success_reward?: boolean;
   /** Required auditable reason when `class` is `exempt`. */
   exempt_reason?: string;
@@ -495,19 +505,22 @@ function validateTrafficDeclaration(route: RpcRoute): void {
     if (!traffic?.exempt_reason) {
       throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares traffic class "exempt" without exempt_reason.`);
     }
-    if (traffic.user_key || traffic.ip_only) {
-      throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares exempt traffic with user_key/ip_only — invalid combination.`);
+    if (traffic.user_key || traffic.ip_only || traffic.limit_key) {
+      throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares exempt traffic with user_key/ip_only/limit_key — invalid combination.`);
     }
     return;
   }
   if (traffic?.exempt_reason) {
     throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares exempt_reason but traffic class is "${trafficClass}".`);
   }
-  if (trafficClass === "auth-public") {
+  if (traffic?.limit_key !== undefined && !/^[a-z0-9][a-z0-9_]*$/.test(traffic.limit_key)) {
+    throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares limit_key "${traffic.limit_key}" — must match [a-z0-9][a-z0-9_]*.`);
+  }
+  if (trafficClass === "auth-public" || trafficClass === "webhook") {
     const bodyCapable = route.method === "POST" || route.method === "PUT" || route.method === "PATCH" || route.method === "DELETE";
     if (!traffic?.user_key && traffic?.ip_only !== true && bodyCapable) {
       throw new Error(
-        `makeRpcRouter: route ${route.method} ${route.path} is auth-public and body-capable; it must declare ` +
+        `makeRpcRouter: route ${route.method} ${route.path} is ${trafficClass} and body-capable; it must declare ` +
           `traffic.user_key for credential keying or traffic.ip_only explicitly.`,
       );
     }
@@ -517,7 +530,7 @@ function validateTrafficDeclaration(route: RpcRoute): void {
     return;
   }
   if (traffic?.user_key || traffic?.ip_only) {
-    throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares user_key/ip_only outside auth-public — invalid combination.`);
+    throw new Error(`makeRpcRouter: route ${route.method} ${route.path} declares user_key/ip_only outside pre-auth classes (auth-public, webhook) — invalid combination.`);
   }
 }
 
@@ -531,21 +544,26 @@ async function readBodyAndRearm(req: IncomingMessage): Promise<string> {
   return bodyCopy.toString("utf-8");
 }
 
-const deferredTrafficClassesLogged = new Set<TrafficClass>();
 const userKeyExtractorErrorsLogged = new Set<string>();
-
-function logDeferredTrafficClass(route: RpcRoute, trafficClass: TrafficClass): void {
-  if (trafficClass === "auth-public" || trafficClass === "exempt" || deferredTrafficClassesLogged.has(trafficClass)) return;
-  deferredTrafficClassesLogged.add(trafficClass);
-  logger.warn("traffic rate-limit class derived but enforcement is deferred in Phase 1", {
-    security_event: "rate_limit_class_enforcement_deferred",
-    traffic_class: trafficClass,
-    route_pattern: `${route.method} ${route.path}`,
-  });
-}
+const trafficConsumeFailureLogged = new Set<string>();
 
 function trafficFailureSecurityEvent(error: unknown): string {
   return error instanceof TrafficConfigError ? "rate_limit_config_unavailable" : "rate_limit_store_unavailable";
+}
+
+/** Fail-open degradation is visible but bounded: one log line per
+ *  (class, event, route) per process — a missing row must never turn
+ *  the traffic itself into a log flood. */
+function logTrafficConsumeFailure(error: unknown, trafficClass: TrafficClass, routePattern: string): void {
+  const securityEvent = trafficFailureSecurityEvent(error);
+  const dedupeKey = `${trafficClass}:${securityEvent}:${routePattern}`;
+  if (trafficConsumeFailureLogged.has(dedupeKey)) return;
+  trafficConsumeFailureLogged.add(dedupeKey);
+  logger.warn("traffic rate-limit check failed; request allowed fail-open", {
+    security_event: securityEvent,
+    traffic_class: trafficClass,
+    route_pattern: routePattern,
+  });
 }
 
 // ─── Factory ────────────────────────────────────────────────────────────────
@@ -583,7 +601,6 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
       );
     }
     validateTrafficDeclaration(route);
-    logDeferredTrafficClass(route, deriveTrafficClass(route));
     return { route, ...compilePath(route.path) };
   });
 
@@ -616,9 +633,23 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
     const { route, regex, paramNames } = match;
     const auth = route.auth ?? "user";
     const trafficClass = deriveTrafficClass(route);
+    const routePattern = `${route.method} ${route.path}`;
     let trafficInput: TrafficConsumeInput | null = null;
 
+    const sendRateLimited = (retryAfterSec: number): void => {
+      res.setHeader("Retry-After", String(retryAfterSec));
+      sendRfcError(res, 429, "Too Many Requests", "Rate limit exceeded", {
+        internal_code: "rate_limited",
+        instance: path,
+        severity: "MEDIUM",
+      });
+    };
+
     const rewardTrafficOnSuccess = async (): Promise<void> => {
+      // Reward is an auth-public-only mechanism: it forgives credential typos
+      // before the final success. Post-auth classes never refund — every
+      // legitimate request is a 2xx, a refund would erase the budget itself.
+      if (trafficClass !== "auth-public") return;
       if (route.traffic?.success_reward === false) return;
       if (!trafficInput?.user_key || res.statusCode < 200 || res.statusCode >= 300 || !res.writableEnded) return;
       try {
@@ -627,14 +658,14 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
         logger.warn("traffic rate-limit reward failed; continuing fail-open", {
           security_event: trafficFailureSecurityEvent(error),
           traffic_class: trafficClass,
-          route_pattern: `${route.method} ${route.path}`,
+          route_pattern: routePattern,
         });
       }
     };
 
     try {
 
-      if (trafficClass === "auth-public") {
+      if (trafficClass === "auth-public" || trafficClass === "webhook") {
         try {
           let user_key: string | null = null;
           if (route.traffic?.user_key) {
@@ -688,30 +719,22 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
               }
             }
           }
-          const trafficConfig = readSecurityRateLimitConfig();
-          const ipKey = deriveTrafficIpKey(req, trafficConfig);
+          const proxyConfig = readTrafficProxyConfig();
+          const ipKey = deriveTrafficIpKey(req, proxyConfig);
           trafficInput = {
             traffic_class: trafficClass,
-            route_pattern: `${route.method} ${route.path}`,
+            route_pattern: routePattern,
             ip_key: ipKey.ip_key,
             user_key,
+            limit_key: route.traffic?.limit_key,
           };
           const verdict = await resolveTrafficPort().consume(trafficInput);
           if (!verdict.allowed) {
-            res.setHeader("Retry-After", String(verdict.retry_after_sec));
-            sendRfcError(res, 429, "Too Many Requests", "Rate limit exceeded", {
-              internal_code: "rate_limited",
-              instance: path,
-              severity: "MEDIUM",
-            });
+            sendRateLimited(verdict.retry_after_sec);
             return true;
           }
         } catch (error) {
-          logger.warn("traffic rate-limit check failed; request allowed fail-open", {
-            security_event: trafficFailureSecurityEvent(error),
-            traffic_class: trafficClass,
-            route_pattern: `${route.method} ${route.path}`,
-          });
+          logTrafficConsumeFailure(error, trafficClass, routePattern);
         }
       }
 
@@ -742,6 +765,31 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
           return true;
         }
         user = await verifyApiKey(new HttpHeaderProvider(req), port);
+      }
+
+      // ── Surface-2 post-auth traffic enforcement ──
+      // Post-auth classes key on the PROVEN session identity — never on
+      // extractor output — so consumption must happen after auth resolution.
+      // It runs before RBAC on purpose: a compromised principal hammering
+      // endpoints it cannot even read is exactly the volume this budget
+      // exists to cap. System keys never consume: they ARE the platform.
+      if ((trafficClass === "authed" || trafficClass === "internal") && user && !(trafficClass === "internal" && user.isSystem)) {
+        try {
+          trafficInput = {
+            traffic_class: trafficClass,
+            route_pattern: routePattern,
+            ip_key: req.socket.remoteAddress ?? "unknown",
+            user_key: user.id,
+            limit_key: route.traffic?.limit_key,
+          };
+          const verdict = await resolveTrafficPort().consume(trafficInput);
+          if (!verdict.allowed) {
+            sendRateLimited(verdict.retry_after_sec);
+            return true;
+          }
+        } catch (error) {
+          logTrafficConsumeFailure(error, trafficClass, routePattern);
+        }
       }
 
       // Mirror the authenticated user into AsyncLocalStorage so services /
