@@ -729,6 +729,17 @@ export const Permission = {
   BEDIVERE_SECURITY_ANOMALY_RESTORE_BULK: "bedivere.security_anomaly.restore.bulk",
   BEDIVERE_SECURITY_ANOMALY_DUPLICATE_SINGLE: "bedivere.security_anomaly.duplicate.single",
   BEDIVERE_SECURITY_ANOMALY_DUPLICATE_BULK: "bedivere.security_anomaly.duplicate.bulk",
+  // --- bedivere.compliance_artifact (conformity custody — arch-compliance-center-document-generation P6, ratifiche D1-A/D2-A 2026-12-26) ---
+  // read-set only by design: custody rows are machine-written immutable archive
+  // records — no human create/update/delete route exists, so no write grant
+  // may ever be exercisable. The download action gates on READ_SINGLE.
+  BEDIVERE_COMPLIANCE_ARTIFACT_READ_ALL: "bedivere.compliance_artifact.read.all",
+  BEDIVERE_COMPLIANCE_ARTIFACT_READ_SINGLE: "bedivere.compliance_artifact.read.single",
+  BEDIVERE_COMPLIANCE_ARTIFACT_READ_AUDIT: "bedivere.compliance_artifact.read.audit",
+  BEDIVERE_COMPLIANCE_ARTIFACT_EXPORT: "bedivere.compliance_artifact.export",
+  // --- bedivere.service_registry_ref (fleet census projection feeding the conformity privacy posture — read-only) ---
+  BEDIVERE_SERVICE_REGISTRY_REF_READ_ALL: "bedivere.service_registry_ref.read.all",
+  BEDIVERE_SERVICE_REGISTRY_REF_READ_SINGLE: "bedivere.service_registry_ref.read.single",
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
