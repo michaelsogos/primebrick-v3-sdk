@@ -52,6 +52,7 @@ import {
   type EntityExportConfig,
   type EntityExportQuery,
 } from "./entity-export.js";
+import { derivePullMetaFrame, writeEntityPullStream } from "../export/pull-stream.js";
 import { withMassExportDetection, filterKeysOf } from "./mass-export-detection.js";
 import { entityFieldValidator, assertDerivedEntityFields } from "./entity-field-validator.js";
 import { deriveCheckExistsGroups, validateCheckExistsFilters } from "./check-exists.js";
@@ -885,6 +886,55 @@ export function makeEntityRouter<TEntity = unknown>(
       );
     },
   });
+
+  // P8 — the machine-to-machine pull door (architettura documentale ratificata
+  // utente 2026-12-27): Blaise pulls the rows DIRECTLY from the owner, never
+  // through NATS, never through the database. The requester's serialized user
+  // context travels in the signed internal headers — the exact same transport
+  // truth as gateway-proxied user traffic — so the stream is evaluated AS that
+  // user: RBAC enforces `{entity}.export` on it through the ordinary route
+  // machinery, and the FLE column filter is the identical rule of the export
+  // path. Rows leave as NDJSON pull frames (`writeEntityPullStream`), unbounded
+  // by design, never staged, never buffered.
+  if (config.permissions.export && config.meta) {
+    const exportPerms = opPermissions(config, "export");
+    if (exportPerms) {
+      routes.push({
+        method: "POST",
+        path: `${base}/internal/stream`,
+        auth: "user",
+        traffic: { class: "internal" },
+        permissions: exportPerms as string[],
+        body: (raw) => raw as EntityExportQuery,
+        handler: async (ctx) => {
+          const q = ((ctx.body as EntityExportQuery | undefined) ?? {}) as EntityExportQuery;
+          if (q.file_type !== "csv" && q.file_type !== "xlsx" && q.file_type !== "html") {
+            throw new ValidationError("Body field 'file_type' must be csv|xlsx|html");
+          }
+          const rawPullPerms = ctx.user?.permissions ?? new Set<string>();
+          const pullPerms = new Set<string>([...rawPullPerms].filter((pp) => pp !== "*"));
+          const pullMeta = {
+            ...config.meta!,
+            columns: (config.meta!.columns ?? []).filter((c) => {
+              if (c.secured !== true) return true;
+              return isPermissionGranted(pullPerms, `fieldsecurity.${config.entityName}.${c.key}.export`);
+            }),
+          };
+          const { metaFrame } = await derivePullMetaFrame(
+            {
+              entityName: config.entityName,
+              meta: pullMeta as typeof config.meta & object,
+              export: config.export,
+            },
+            q,
+          );
+          ctx.res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+          await writeEntityPullStream(ctx.res, metaFrame, service.stream(q));
+          ctx.res.end();
+        },
+      });
+    }
+  }
 
   push("create", {
     method: "POST",
