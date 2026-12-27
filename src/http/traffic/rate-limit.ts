@@ -62,6 +62,15 @@ return {level, block_ms}
 `;
 
 function finitePositive(value: unknown, name: string, integer = false): number {
+  // ext-json wire truth (ratified 2026-12-24 boundary doctrine, precedent
+  // mass-export-detection.ts): integers crossing the NATS fabric arrive as
+  // native bigint — the SharedConfig plane is such a boundary. Convert with
+  // Number() at the boundary, never compare raw — without this every reader
+  // here threw TrafficConfigError on every consume in every microservice
+  // (rate_limit_config_unavailable, measured live on crm 2026-12-27) while
+  // the same rows enforced correctly inside lancelot, where they never
+  // cross the wire.
+  if (typeof value === "bigint") value = Number(value);
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || (integer && !Number.isInteger(value))) {
     throw new TrafficConfigError(`${name} must be a positive ${integer ? "integer" : "number"}`);
   }
