@@ -47,12 +47,12 @@ interface ChainRepo {
 
 const DEFAULT_REPOS: ChainRepo[] = [
   { name: "core", path: join(WORKSPACE, "primebrick-v3-core") },
-  { name: "dal", path: join(WORKSPACE, "primebrick-dal-v3") },
+  { name: "dal", path: join(WORKSPACE, "primebrick-v3-dal") },
   { name: "sdk", path: join(WORKSPACE, "primebrick-v3-sdk") },
   { name: "ui", path: join(WORKSPACE, "primebrick-v3-ui") },
-  { name: "us", path: join(WORKSPACE, "primebrick-us-v3") },
-  { name: "be", path: join(WORKSPACE, "primebrick-be-v3") },
-  { name: "fe", path: join(WORKSPACE, "primebrick-fe-v3") },
+  { name: "us", path: join(WORKSPACE, "primebrick-v3-microservices") },
+  // No "be": backend standalone is deprecated, Lancelot lives in microservices.
+  { name: "fe", path: join(WORKSPACE, "primebrick-v3-frontend") },
 ];
 
 const WIP = /^(?:feature|release|hotfix|arch)\/.+$/;
