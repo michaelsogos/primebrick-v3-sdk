@@ -737,6 +737,11 @@ export const Permission = {
   BEDIVERE_COMPLIANCE_ARTIFACT_READ_SINGLE: "bedivere.compliance_artifact.read.single",
   BEDIVERE_COMPLIANCE_ARTIFACT_READ_AUDIT: "bedivere.compliance_artifact.read.audit",
   BEDIVERE_COMPLIANCE_ARTIFACT_EXPORT: "bedivere.compliance_artifact.export",
+  // --- bedivere action permissions (Category-2 verbs — avalon.upload precedent) ---
+  // deposit_scan: the measurement-apparatus intake of the living-VPAT pipeline
+  // (P7) — an authenticated operator/test-harness deposits scan truth; the
+  // archive rows stay machine-written downstream, never human-created.
+  BEDIVERE_DEPOSIT_SCAN: "bedivere.deposit_scan",
   // --- bedivere.service_registry_ref (fleet census projection feeding the conformity privacy posture — read-only) ---
   BEDIVERE_SERVICE_REGISTRY_REF_READ_ALL: "bedivere.service_registry_ref.read.all",
   BEDIVERE_SERVICE_REGISTRY_REF_READ_SINGLE: "bedivere.service_registry_ref.read.single",
