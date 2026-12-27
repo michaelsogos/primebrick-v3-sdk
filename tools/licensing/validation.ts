@@ -21,6 +21,12 @@ export const PERMISSIVE_LICENSE_IDS = [
   'BSD',
   'BlueOak-1.0.0',
   'CC0-1.0',
+  // CC-BY-4.0 curated 2026-12-27 (iam-lane, fleet-build unblock): attribution-only,
+  // no copyleft — obligation identical in practice to MIT/Apache (notice + license
+  // text), satisfied by construction via the generated THIRD-PARTY-NOTICES.
+  // Trigger case: caniuse-lite, a DATA package transitive of the vite/browserslist
+  // chain shipped by every commercial frontend build in the industry.
+  'CC-BY-4.0',
   'Unlicense',
   '0BSD',
   'MIT-0',
