@@ -47,12 +47,16 @@ import { extJsonStringify } from "../json/ext-json.js";
 import type { AuthUser } from "../auth/types.js";
 import { isPermissionGranted } from "../auth/permissions.js";
 import { STANDARD_OPS, validateActionChrome, resolveDisplayTemplate, type ActionColor, type ActionVariant, type EntityMeta } from "@primebrick/core";
-import {
-  streamEntityExport,
-  type EntityExportConfig,
-  type EntityExportQuery,
-} from "./entity-export.js";
+import { type EntityExportConfig, type EntityExportQuery } from "./entity-export.js";
 import { derivePullMetaFrame, writeEntityPullStream } from "../export/pull-stream.js";
+import { NatsClient } from "../nats/nats-client.js";
+import { systemAuthUser } from "../auth/session-context.js";
+import { buildNatsAuthHeaders } from "../auth/verify-nats.js";
+import { getAuthConfig } from "../auth/auth-config-cache.js";
+import { currentServiceCode } from "../service/service-identity.js";
+import { newUuidV7 } from "../service/uuid-v7.js";
+import { joinPath } from "../path/path-utils.js";
+import { readFileBytes } from "../fs-bun/fs-bun.js";
 import { withMassExportDetection, filterKeysOf } from "./mass-export-detection.js";
 import { entityFieldValidator, assertDerivedEntityFields } from "./entity-field-validator.js";
 import { deriveCheckExistsGroups, validateCheckExistsFilters } from "./check-exists.js";
@@ -827,63 +831,90 @@ export function makeEntityRouter<TEntity = unknown>(
     },
   });
 
+  // P8 — the async document-generation channel (architettura ratificata
+  // utente 2026-12-27): the click NEVER streams bytes synchronously. The
+  // owner evaluates the exact same RBAC guard, mints the generation identity,
+  // captures the requester's serialized identity VERBATIM (point-in-time —
+  // the document answers the request AS MADE, the audit-honest semantics)
+  // and emits a metadata-only generation trigger. Blaise then pulls the rows
+  // back through the internal door below, evaluated AS the requester with
+  // the identical row/field security. The 202 ack lands only AFTER the
+  // JetStream publish ack — durably queued, never optimistically claimed.
+  // The synchronous GET export is dead by design: bytes never flow in the
+  // request/response round-trip again.
+  // Tombstone (P8): the synchronous GET export is contract-dead. Without an
+  // explicit registration the path would fall into the `:uuid` route and die
+  // as a misleading malformed-uuid 400 — the death of a contract must be
+  // stated, never leaked through routing internals. 405 with the pointer to
+  // the async channel is the honest lifecycle answer.
+  if (config.permissions.export) {
+    routes.push({
+      method: "GET",
+      path: `${base}/export`,
+      auth: "user",
+      permissions: opPermissions(config, "export") as string[],
+      handler: async () => {
+        return {
+          _control: "response",
+          status: 405,
+          body: {
+            type: "https://primebrick.io/errors/export-channel-migrated",
+            title: "Export channel migrated",
+            status: 405,
+            detail:
+              "The synchronous export stream is dead by design (P8 document-generation architecture): POST this same path — the export is generated asynchronously and delivered into your Downloads drive with a mail notification.",
+            internal_code: "EXPORT_CHANNEL_MIGRATED",
+          },
+        };
+      },
+    });
+  }
+
   push("export", {
-    method: "GET",
+    method: "POST",
     path: `${base}/export`,
+    body: (raw) => {
+      const validate = config.schemas?.exportQuery;
+      return validate ? runValidator(validate, raw) : (raw as EntityExportQuery);
+    },
     handler: async (ctx) => {
       await runGuard("export", ctx);
-      const parsed = parseBracketQuery(ctx.query);
-      const q = config.schemas?.exportQuery
-        ? runValidator(config.schemas.exportQuery, parsed)
-        : (parsed as EntityExportQuery);
+      const q = ((ctx.body as EntityExportQuery | undefined) ?? {}) as EntityExportQuery;
       if (q.file_type !== "csv" && q.file_type !== "xlsx" && q.file_type !== "html") {
-        throw new ValidationError("Query param 'file_type' must be csv|xlsx|html");
+        throw new ValidationError("Body field 'file_type' must be csv|xlsx|html");
       }
-      // piece 8.5 export guard: secured columns the caller is not granted
-      // for are absent ENTIRELY — never a header, never a cell, never a
-      // ciphertext leak. Column-level contract (unlike row-level stripping
-      // in get/list): the export shape itself excludes them.
-      const rawPerms = ctx.user?.permissions ?? new Set<string>();
-      const perms = new Set<string>([...rawPerms].filter((pp) => pp !== "*"));
-      // piece 8.5 verbatim: the leaf is `fieldsecurity.{entity}.{col}.export`
-      // — DATA ACCESS in the export channel, orthogonal to `.read` (the
-      // display channel). Neither implies the other: read-only viewers never
-      // exfiltrate, export-only viewers (unusual but legal) extract without
-      // display. The entity-level ACTION permission (`{entity}.export`)
-      // was already evaluated by runGuard above.
-      const exportMeta = {
-        ...config.meta!,
-        columns: (config.meta!.columns ?? []).filter((c) => {
-          if (c.secured !== true) return true;
-          return isPermissionGranted(perms, `fieldsecurity.${config.entityName}.${c.key}.export`);
-        }),
+      const userHeaders: Record<string, string> = {};
+      for (const [k, v] of Object.entries((ctx.req.headers ?? {}) as Record<string, string | string[] | undefined>)) {
+        if (k.startsWith("x-user-") && typeof v === "string") userHeaders[k] = v;
+      }
+      const serviceCode = currentServiceCode();
+      // v7 by contract: dal-pg entities validate uuid v7 at the write boundary —
+      // a v4 here is rejected by the accepting brick (measured live).
+      const generationUuid = newUuidV7();
+      const descriptor: Record<string, unknown> = {
+        kind: "entity_export",
+        service: serviceCode,
+        entity: config.entityName,
+        file_type: q.file_type,
+        user_headers: userHeaders,
       };
-      await streamEntityExport(
-        {
-          entityName: config.entityName,
-          meta: exportMeta as typeof config.meta & object,
-          // security-lane mass-export detection (R-D10 ratified): the row
-          // stream is counted transparently WHILE it flows — a completed
-          // export over the installation threshold reports a MASS_EXPORT
-          // anomaly to bedivere. Never blocks, never throws into the stream,
-          // zero cost for services that never export.
-          stream: (qq) =>
-            withMassExportDetection(service.stream(qq), {
-              entityName: config.entityName,
-              fileType: q.file_type as string,
-              actor: ctx.user?.id ?? null,
-              // same IP extraction precedent as lancelot credentialed routes
-              ip:
-                (ctx.req.headers as Record<string, string | undefined>)["x-forwarded-for"] ??
-                ctx.req.socket?.remoteAddress ??
-                null,
-              filterKeys: filterKeysOf(q as Record<string, unknown>),
-            }),
-          export: config.export,
-        },
-        q,
-        ctx.res,
-      );
+      const { file_type: _ft, locale, timezone, ...filters } = q as Record<string, unknown>;
+      if (Object.keys(filters).length > 0) descriptor.filters = filters;
+      if (typeof locale === "string") descriptor.locale = locale;
+      if (typeof timezone === "string") descriptor.timezone = timezone;
+      const trigger = {
+        generation_uuid: generationUuid,
+        template_code: "entity-export",
+        payload: descriptor,
+        requester_user_uuid: ctx.user?.id ?? null,
+      };
+      const authHeaders = buildNatsAuthHeaders(systemAuthUser(`system:${serviceCode}`), getAuthConfig());
+      await NatsClient.publish("blaise.generate.document", trigger, authHeaders);
+      return {
+        _control: "response",
+        status: 202,
+        body: { generation_uuid: generationUuid },
+      };
     },
   });
 
@@ -929,8 +960,55 @@ export function makeEntityRouter<TEntity = unknown>(
             q,
           );
           ctx.res.writeHead(200, { "Content-Type": "application/x-ndjson" });
-          await writeEntityPullStream(ctx.res, metaFrame, service.stream(q));
+          await writeEntityPullStream(
+            ctx.res,
+            metaFrame,
+            withMassExportDetection(service.stream(q), {
+              entityName: config.entityName,
+              fileType: q.file_type as string,
+              actor: ctx.user?.id ?? null,
+              ip:
+                (ctx.req.headers as Record<string, string | undefined>)["x-forwarded-for"] ??
+                ctx.req.socket?.remoteAddress ??
+                null,
+              filterKeys: filterKeysOf(q as Record<string, unknown>),
+            }),
+          );
           ctx.res.end();
+        },
+      });
+
+      // P8 — export layout template door: the template is OWNER truth
+      // (`templates/<entity>_export_template.<ext>` convention, per-entity
+      // overrides in config.export.templates). Blaise pulls the bytes over
+      // the same signed machine-to-machine channel as the rows — never in
+      // the generation payload (metadata-only contract), never through
+      // avalon for this transit, edits go live at the next render. Same
+      // RBAC surface as the pull: the template only exists to serve an
+      // export, so the export permission is the honest gate.
+      routes.push({
+        method: "POST",
+        path: `${base}/internal/export-template`,
+        auth: "user",
+        traffic: { class: "internal" },
+        permissions: exportPerms as string[],
+        body: (raw) => raw as { file_type?: string },
+        handler: async (ctx) => {
+          const ft = (ctx.body as { file_type?: string } | undefined)?.file_type;
+          const ext = ft === "html" ? "html" : "xlsx";
+          const templatePath =
+            config.export?.templates?.[ext as "xlsx" | "html"] ??
+            joinPath(process.cwd(), "templates", `${config.entityName}_export_template.${ext}`);
+          let bytes: Uint8Array;
+          try {
+            bytes = await readFileBytes(templatePath);
+          } catch {
+            throw new Error(
+              `export template missing: ${templatePath} — the brick declares export for '${config.entityName}' but carries no layout template`,
+            );
+          }
+          ctx.res.writeHead(200, { "Content-Type": "application/octet-stream" });
+          ctx.res.end(Buffer.from(bytes));
         },
       });
     }
