@@ -402,9 +402,29 @@ export {
   type EntityExportQuery,
 } from "./http/entity-export.js";
 export {
+  withMassExportDetection,
+  reportMassExport,
+  massExportThreshold,
+  filterKeysOf,
+  ANOMALY_REPORT_SUBJECT,
+  type MassExportAnomalyReport,
+  type MassExportDetectionContext,
+  type AnomalySeverity,
+} from "./http/mass-export-detection.js";
+export {
   exportDataWithTemplate,
   exportDataWithTemplateToStream,
 } from "./export/index.js";
+export {
+  derivePullMetaFrame,
+  writeEntityPullStream,
+  consumeEntityPull,
+  type PullMetaFrame,
+  type PullRowFrame,
+  type PullEndFrame,
+  type PullFrame,
+  type ConsumedPull,
+} from "./export/pull-stream.js";
 export type {
   ExportConfig,
   ExportFieldMetadata,

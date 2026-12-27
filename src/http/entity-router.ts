@@ -52,6 +52,8 @@ import {
   type EntityExportConfig,
   type EntityExportQuery,
 } from "./entity-export.js";
+import { derivePullMetaFrame, writeEntityPullStream } from "../export/pull-stream.js";
+import { withMassExportDetection, filterKeysOf } from "./mass-export-detection.js";
 import { entityFieldValidator, assertDerivedEntityFields } from "./entity-field-validator.js";
 import { deriveCheckExistsGroups, validateCheckExistsFilters } from "./check-exists.js";
 import {
@@ -860,7 +862,23 @@ export function makeEntityRouter<TEntity = unknown>(
         {
           entityName: config.entityName,
           meta: exportMeta as typeof config.meta & object,
-          stream: (qq) => service.stream(qq),
+          // security-lane mass-export detection (R-D10 ratified): the row
+          // stream is counted transparently WHILE it flows — a completed
+          // export over the installation threshold reports a MASS_EXPORT
+          // anomaly to bedivere. Never blocks, never throws into the stream,
+          // zero cost for services that never export.
+          stream: (qq) =>
+            withMassExportDetection(service.stream(qq), {
+              entityName: config.entityName,
+              fileType: q.file_type as string,
+              actor: ctx.user?.id ?? null,
+              // same IP extraction precedent as lancelot credentialed routes
+              ip:
+                (ctx.req.headers as Record<string, string | undefined>)["x-forwarded-for"] ??
+                ctx.req.socket?.remoteAddress ??
+                null,
+              filterKeys: filterKeysOf(q as Record<string, unknown>),
+            }),
           export: config.export,
         },
         q,
@@ -868,6 +886,55 @@ export function makeEntityRouter<TEntity = unknown>(
       );
     },
   });
+
+  // P8 — the machine-to-machine pull door (architettura documentale ratificata
+  // utente 2026-12-27): Blaise pulls the rows DIRECTLY from the owner, never
+  // through NATS, never through the database. The requester's serialized user
+  // context travels in the signed internal headers — the exact same transport
+  // truth as gateway-proxied user traffic — so the stream is evaluated AS that
+  // user: RBAC enforces `{entity}.export` on it through the ordinary route
+  // machinery, and the FLE column filter is the identical rule of the export
+  // path. Rows leave as NDJSON pull frames (`writeEntityPullStream`), unbounded
+  // by design, never staged, never buffered.
+  if (config.permissions.export && config.meta) {
+    const exportPerms = opPermissions(config, "export");
+    if (exportPerms) {
+      routes.push({
+        method: "POST",
+        path: `${base}/internal/stream`,
+        auth: "user",
+        traffic: { class: "internal" },
+        permissions: exportPerms as string[],
+        body: (raw) => raw as EntityExportQuery,
+        handler: async (ctx) => {
+          const q = ((ctx.body as EntityExportQuery | undefined) ?? {}) as EntityExportQuery;
+          if (q.file_type !== "csv" && q.file_type !== "xlsx" && q.file_type !== "html") {
+            throw new ValidationError("Body field 'file_type' must be csv|xlsx|html");
+          }
+          const rawPullPerms = ctx.user?.permissions ?? new Set<string>();
+          const pullPerms = new Set<string>([...rawPullPerms].filter((pp) => pp !== "*"));
+          const pullMeta = {
+            ...config.meta!,
+            columns: (config.meta!.columns ?? []).filter((c) => {
+              if (c.secured !== true) return true;
+              return isPermissionGranted(pullPerms, `fieldsecurity.${config.entityName}.${c.key}.export`);
+            }),
+          };
+          const { metaFrame } = await derivePullMetaFrame(
+            {
+              entityName: config.entityName,
+              meta: pullMeta as typeof config.meta & object,
+              export: config.export,
+            },
+            q,
+          );
+          ctx.res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+          await writeEntityPullStream(ctx.res, metaFrame, service.stream(q));
+          ctx.res.end();
+        },
+      });
+    }
+  }
 
   push("create", {
     method: "POST",
