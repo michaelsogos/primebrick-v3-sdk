@@ -52,6 +52,7 @@ import {
   type EntityExportConfig,
   type EntityExportQuery,
 } from "./entity-export.js";
+import { withMassExportDetection, filterKeysOf } from "./mass-export-detection.js";
 import { entityFieldValidator, assertDerivedEntityFields } from "./entity-field-validator.js";
 import { deriveCheckExistsGroups, validateCheckExistsFilters } from "./check-exists.js";
 import {
@@ -860,7 +861,23 @@ export function makeEntityRouter<TEntity = unknown>(
         {
           entityName: config.entityName,
           meta: exportMeta as typeof config.meta & object,
-          stream: (qq) => service.stream(qq),
+          // security-lane mass-export detection (R-D10 ratified): the row
+          // stream is counted transparently WHILE it flows — a completed
+          // export over the installation threshold reports a MASS_EXPORT
+          // anomaly to bedivere. Never blocks, never throws into the stream,
+          // zero cost for services that never export.
+          stream: (qq) =>
+            withMassExportDetection(service.stream(qq), {
+              entityName: config.entityName,
+              fileType: q.file_type as string,
+              actor: ctx.user?.id ?? null,
+              // same IP extraction precedent as lancelot credentialed routes
+              ip:
+                (ctx.req.headers as Record<string, string | undefined>)["x-forwarded-for"] ??
+                ctx.req.socket?.remoteAddress ??
+                null,
+              filterKeys: filterKeysOf(q as Record<string, unknown>),
+            }),
           export: config.export,
         },
         q,
