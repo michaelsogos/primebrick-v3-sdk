@@ -402,6 +402,16 @@ export {
   type EntityExportQuery,
 } from "./http/entity-export.js";
 export {
+  withMassExportDetection,
+  reportMassExport,
+  massExportThreshold,
+  filterKeysOf,
+  ANOMALY_REPORT_SUBJECT,
+  type MassExportAnomalyReport,
+  type MassExportDetectionContext,
+  type AnomalySeverity,
+} from "./http/mass-export-detection.js";
+export {
   exportDataWithTemplate,
   exportDataWithTemplateToStream,
 } from "./export/index.js";

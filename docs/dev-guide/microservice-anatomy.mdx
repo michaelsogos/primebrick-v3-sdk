@@ -72,6 +72,26 @@ Pub/sub is the default; JetStream only where durability/replay matters.
 NATS request/reply is **deprecated** — governed correlation routes
 (`makeNatsRequestRoute`) replaced it.
 
+## The config plane — hints and self-healing
+
+Shared configuration (security thresholds, rate-limit budgets, telemetry,
+`redis_url`) lives in the BE and reaches every service through two channels
+with different roles:
+
+| Channel | Role | Failure semantics |
+|---|---|---|
+| `config.get` request | the **truth** — a resolved object is downloaded configuration (even empty: deletions propagate), a failure is `null` and carries nothing | tri-state, see [cache-layer](./cache-layer.mdx) |
+| `config.changed` broadcast | a **hint** — fire-and-forget, lossy by contract (`publishEphemeralLossy`): a service down or restarting when it fires misses it forever | no delivery guarantee |
+
+Because the hint can be lost, the shell never depends on it: an **adaptive
+reconcile** re-fetches the config plane on its own clock — every 30 seconds
+while the last fetch failed, every 5 minutes when healthy (the same anatomy
+as the KMS mesh self-heal watchdog). A refresh that fails never touches the
+holder: the last known-good configuration survives and the degradation is
+visible as `security_event: shared_config_refresh_failed`. Concretely: a
+service that boots during a BE outage, or misses a broadcast entirely, heals
+itself within about a minute — no restart, no config write required.
+
 ## What the service must declare
 
 Required: `serviceName`, `schemas`, `envSchema`, `initDal`, `dalClose`,
