@@ -30,7 +30,7 @@ mock.module("../../nats/nats-client.js", () => ({
 
 import { fetchSharedConfig } from "../shared-config.js";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- minimal NATS stub: the subject under test only needs the client shape, never a live connection
 const NATS = {} as any;
 
 describe("fetchSharedConfig — tri-state contract", () => {
