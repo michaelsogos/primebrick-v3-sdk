@@ -314,22 +314,58 @@ function resolveStreamMaxAgeSecs<TReq>(streamName: string, route: NatsRoute<TReq
   return streamRetentionDeclarations.get(streamName) ?? WORK_STREAM_DEFAULT_MAX_AGE_SECS;
 }
 
+// Per-stream registration mutex — the union-merge below is a read-modify-write
+// and concurrent registrations (the brick boot fires separate makeNatsRoutes
+// batches without awaiting them: herald's send+notify is the measured case)
+// otherwise lose subjects to last-writer-wins whenever the stream is absent
+// or partial. The race is dormant in steady state (existing full capture set
+// makes every union identical) and lethal exactly on cold boot or post-wipe —
+// measured live 2026-12-28: HERALD stream reborn with herald.notify only,
+// herald.send.email lost until manual repair. Serializing makes intra-process
+// convergence deterministic; the verify-retry loop inside covers the
+// cross-process case (replica boots in production).
+const streamMergeTails = new Map<string, Promise<unknown>>();
+
+async function withStreamMergeLock<T>(streamName: string, fn: () => Promise<T>): Promise<T> {
+  const prev = streamMergeTails.get(streamName) ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  streamMergeTails.set(streamName, run.catch(() => {}));
+  return run;
+}
+
 async function subscribeDurableRoute<TReq>(route: NatsRoute<TReq>, deps: NatsRouterDeps): Promise<void> {
   const streamName = deps.serviceCode.toUpperCase().replace(/[^A-Z0-9]/g, "_");
   const maxAgeSecs = resolveStreamMaxAgeSecs(streamName, route);
   // Union-merge with any existing capture set — a service registering
   // durable routes in multiple makeNatsRoutes batches must not shrink
-  // the stream's subjects to the latest batch.
-  let subjects = [route.subject];
-  try {
-    const jsm = await jetstreamManager(await NatsClient.getConnection());
-    const info = await jsm.streams.info(streamName);
-    const existing = (info.config.subjects ?? []).filter((s) => s !== route.subject);
-    subjects = [...existing, route.subject];
-  } catch {
-    // Stream absent — first durable route creates it with this subject.
-  }
-  await NatsClient.ensureStream(streamName, subjects, { retention: "workqueue", syncSubjects: true, maxAgeSecs });
+  // the stream's subjects to the latest batch. Under the per-stream lock,
+  // with verify-after-write: unions are monotonic and commutative, so the
+  // convergent retry terminates even under cross-process races.
+  await withStreamMergeLock(streamName, async () => {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      let subjects = [route.subject];
+      try {
+        const jsm = await NatsClient.getJetStreamManager();
+        const info = await jsm.streams.info(streamName);
+        const existing = (info.config.subjects ?? []).filter((s) => s !== route.subject);
+        subjects = [...existing, route.subject];
+      } catch {
+        // Stream absent — first durable route creates it with this subject.
+      }
+      await NatsClient.ensureStream(streamName, subjects, { retention: "workqueue", syncSubjects: true, maxAgeSecs });
+      try {
+        const jsm = await NatsClient.getJetStreamManager();
+        const verify = await jsm.streams.info(streamName);
+        if ((verify.config.subjects ?? []).includes(route.subject)) return;
+      } catch {
+        // verify read failed — fall through to retry
+      }
+      await new Promise((r) => setTimeout(r, 150 + Math.random() * 300 * (attempt + 1)));
+    }
+    throw new Error(
+      `JetStream stream "${streamName}" does not capture "${route.subject}" after 6 convergence rounds — the registration cannot be trusted`,
+    );
+  });
 
   const durableName = `${deps.serviceCode}-${route.subject.replace(/[^a-zA-Z0-9]/g, "_")}`;
   await NatsClient.jetstreamSubscribe<TReq>({

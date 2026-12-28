@@ -748,8 +748,19 @@ export class NatsClient {
           break;
         }
         if (errCode === 10059) {
-          logger.warn(`JetStream stream "${opts.stream}" not found — retrying in 5s`, { tags: ["nats"], attempt });
-          await new Promise((r) => setTimeout(r, 5000));
+          // Backoff discipline (S8): the retry MUST be infinite — zero-instance
+          // doctrine means the ingress brick owning the stream may be asleep
+          // and wake later — but the fixed-5s loop turned a legitimately-absent
+          // stream into a log flood (720 warns/hour per subscription, measured
+          // drowning herald's real errors 2026-12-28). Exponential backoff
+          // capped at 60s with jitter; warns only for the first attempts and
+          // then sparsely — the condition stays visible, the noise dies.
+          const backoffMs = Math.min(60_000, 5_000 * 2 ** Math.min(attempt - 1, 4));
+          const jitteredMs = Math.round(backoffMs * (0.8 + Math.random() * 0.4));
+          if (attempt <= 3 || attempt % 10 === 0) {
+            logger.warn(`JetStream stream "${opts.stream}" not found — retrying in ${Math.round(jitteredMs / 1000)}s`, { tags: ["nats"], attempt });
+          }
+          await new Promise((r) => setTimeout(r, jitteredMs));
           continue;
         }
         throw error;
