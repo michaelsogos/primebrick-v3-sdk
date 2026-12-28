@@ -227,6 +227,58 @@ async function main(): Promise<number> {
     repos = JSON.parse(readFileSync(cfg, "utf8"));
   }
 
+  // ── drift guard (W-ALARM.3, user-ratified 2026-12-28: blocco assoluto +
+  // flag): a TS reference library never releases while a contract surface is
+  // awaiting cross-language alignment. Python/rs/cs releases are NEVER
+  // blocked — the train must never obstruct the alignment itself. The guard
+  // runs before everything else: it is chain-level, cheap, and absolute.
+  // SURFACE_ALERTS_PATH overrides the registry location (testability seam).
+  {
+    const { evaluateDriftGuard } = await import("./lib/drift-guard.ts");
+    const alertsPath =
+      process.env.SURFACE_ALERTS_PATH ?? join(WORKSPACE, "primebrick-v3-fabric-spec", "registry", "surface-alerts.json");
+    const releasingTsReference = repos.some((r) => ["core", "dal", "sdk", "ui"].includes(r.name));
+    if (releasingTsReference) {
+      if (!existsSync(alertsPath)) {
+        die(
+          `release-chain: drift guard cannot verify conformance state — ${alertsPath} missing.\n` +
+            `The fabric-spec checkout (or its develop currency) is broken on this machine. ` +
+            `Restore it and rerun — releasing a TS reference library without the drift verdict is never silent.`,
+        );
+      }
+      const alerts = JSON.parse(readFileSync(alertsPath, "utf8"));
+      const verdict = evaluateDriftGuard({ alerts, repoNames: repos.map((r) => r.name) });
+      if (verdict.engaged && verdict.openSurfaces.length > 0) {
+        if (!args.includes("--force-drift-acknowledged")) {
+          const detail = alerts.alerts
+            .filter((a: { status: string }) => a.status === "awaiting-alignment")
+            .map(
+              (a: { surface: string; first_detected_at: string; cases_added: string[] }) =>
+                `  ${a.surface} — awaiting-alignment since ${a.first_detected_at}` +
+                (a.cases_added.length ? `, ${a.cases_added.length} new canonical cases` : ""),
+            )
+            .join("\n");
+          die(
+            `release-chain: DRIFT GUARD dead-stop — ${verdict.openSurfaces.length} contract surface(s) awaiting cross-language alignment:\n\n${detail}\n\n` +
+              `The ratified product axiom: a surface released for TypeScript is released for python too. ` +
+              `Align the py/cs/rs lanes (or ratify not-owed in fabric-spec registry/expectations.json), let the matrix re-measure green, then rerun. ` +
+              `The human override is --force-drift-acknowledged — an act ledgered in the registry itself, never silent.`,
+          );
+        }
+        const { writeFileSync } = await import("node:fs");
+        alerts.overrides.push({
+          at: new Date().toISOString(),
+          actor: process.env.USERNAME ?? process.env.USER ?? "unknown",
+          note: `--force-drift-acknowledged release-chain run over ${verdict.openSurfaces.length} open surface(s): ${verdict.openSurfaces.join(", ")}`,
+        });
+        writeFileSync(alertsPath, `${JSON.stringify(alerts, null, 2)}\n`);
+        console.log(
+          `release-chain: ⚠ drift guard OVERRIDDEN by --force-drift-acknowledged — ${verdict.openSurfaces.length} open surface(s), the override is ledgered in ${alertsPath} (commit it with the next fabric-spec work)`,
+        );
+      }
+    }
+  }
+
   // ── preflight: everything is verified BEFORE anything is touched
   const plans: RepoPlan[] = [];
   const problems: string[] = [];
