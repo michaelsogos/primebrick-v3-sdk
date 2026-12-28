@@ -84,3 +84,55 @@ export const INSTANCE_PIN_HEADER = "x-pb-instance-pin";
 /** Instance-pin values live in the same token grammar getInstanceId()
  *  produces — anything else can never match a live replica. */
 export const INSTANCE_PIN_RE = /^[a-z0-9-]+$/;
+
+/**
+ * The pin-chain affinity of THIS replica (arch-dynamic-port-fabric S7,
+ * D7.2): the trailing dash-suffix of the instance identity — the lane
+ * slug by devstack construction (`crm-compliance` → `compliance`).
+ *
+ * LAST-dash split: brick names may carry dashes themselves, and the one
+ * thing affinity must guarantee is cross-brick consistency inside the
+ * same lane (`my-brick-drivex` and `crm-drivex` must derive the SAME
+ * affinity or the chain breaks). Identity without any dash carries no
+ * affinity — the UAT/production default world stays unpinned by
+ * construction, exactly like before.
+ */
+export function getInstanceAffinity(): string | null {
+  const id = getInstanceId();
+  const idx = id.lastIndexOf("-");
+  if (idx < 0 || idx === id.length - 1) return null;
+  return id.slice(idx + 1);
+}
+
+/**
+ * The affinity-pin shadow subject for a canonical subject
+ * (`pin.af.<affinity>.<subject>`). Affinity-pinned traffic shares the
+ * exact-pin transport doctrine: ephemeral core NATS by construction, no
+ * platform stream ever captures `pin.>` — persistence never leaks.
+ * The `af` namespace token can never collide with an instance id:
+ * instance identities are single NATS tokens (no dots), so the second
+ * position of a pin subject is unambiguous by grammar.
+ */
+export function pinAffinitySubjectFor(subject: string, affinity: string): string {
+  return `pin.af.${affinity}.${subject}`;
+}
+
+/** Inverse of pinAffinitySubjectFor — null when the subject is not an
+ *  affinity-pin shadow. */
+export function parsePinAffinitySubject(subject: string): { affinity: string; canonical: string } | null {
+  if (!subject.startsWith("pin.af.")) return null;
+  const rest = subject.slice("pin.af.".length);
+  const dot = rest.indexOf(".");
+  if (dot <= 0) return null;
+  return { affinity: rest.slice(0, dot), canonical: rest.slice(dot + 1) };
+}
+
+/**
+ * The pin-chain propagation header (S7, D7.4): stamped on outbound NATS
+ * messages while the chain context is active so downstream hops continue
+ * the chain even when a mid-chain hop fell back to the canonical subject
+ * (the affinity twin of that brick does not exist — honest fallback).
+ * Transport-level routing metadata, never sensitive identity — cleartext
+ * by the codec's own classification, same as INSTANCE_PIN_HEADER.
+ */
+export const AFFINITY_PIN_HEADER = "x-pb-pin-affinity";

@@ -675,3 +675,5 @@ export { bootVaultSecrets, migrateAndEnforceDeclarations, VAULT_ROTATED_SUBJECT 
 export type { VaultSecretDeclaration, VaultBootDeps, VaultBootNatsPort } from "./microservice/vault-boot.js";
 
 export * from "./service/instance-identity.js";
+export { runWithPinChain, isPinChainActive } from "./service/pin-context.js";
+export { censusHasAffinityInstance, meshCensusSnapshot, startMeshCensus } from "./service/mesh-census.js";

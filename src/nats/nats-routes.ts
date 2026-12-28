@@ -31,7 +31,9 @@ import {
 import { internalIdentityHeaders } from "../http/internal-client.js";
 import { extJsonParse, extJsonStringify } from "../json/ext-json.js";
 import { verifyNatsMessage } from "../auth/verify-nats.js";
-import { pinSubjectFor } from "../service/instance-identity.js";
+import { pinSubjectFor, pinAffinitySubjectFor, getInstanceAffinity, AFFINITY_PIN_HEADER } from "../service/instance-identity.js";
+import { runWithPinChain } from "../service/pin-context.js";
+import { msgHeader } from "./msg-headers.js";
 import { enforceNatsRbac, RbacDeniedError } from "../auth/rbac-enforce.js";
 import { AuthError } from "../auth/verify.js";
 import { toValidationError, ValidationError } from "../http/rpc-router.js";
@@ -348,12 +350,20 @@ async function subscribeDurableRoute<TReq>(route: NatsRoute<TReq>, deps: NatsRou
     // payload is immutable. Terminal, not a nak-loop.
     isTerminal: (err) => err instanceof ValidationError,
     handler: async (data, jmsg) => {
-      const request = runContract(route, data);
-      return await route.handler({
-        user: jmsg.authUser,
-        request,
-        msg: { subject: jmsg.subject, headers: jmsg.headers } as unknown as Msg,
-      });
+      // Pin-chain capture on the durable plane (S7): a durable stream never
+      // captures `pin.>` by construction, so the ONLY continuation trigger
+      // here is the affinity continuation header — the fallback-hop case.
+      const continuesChain = msgHeader(jmsg.headers as never, AFFINITY_PIN_HEADER) !== null;
+      const dispatch = async () => {
+        const request = runContract(route, data);
+        return await route.handler({
+          user: jmsg.authUser,
+          request,
+          msg: { subject: jmsg.subject, headers: jmsg.headers } as unknown as Msg,
+        });
+      };
+      if (continuesChain) return await runWithPinChain(dispatch);
+      return await dispatch();
     },
   });
   logger.info(`Subscribed to ${route.subject} (durable, stream ${streamName})`, { tags: ["nats-sub"] });
@@ -392,6 +402,15 @@ export async function makeNatsRoutes<TReq = unknown>(
     // while the shared fabric keeps production semantics for everything else.
     const processCore = async (msg: Msg): Promise<void> => {
       const t0 = performance.now();
+      // Pin-chain capture (S7, D7.4): the chain context is established when
+      // the message arrives on ANY pin shadow subject (exact or affinity)
+      // OR carries the affinity continuation header — the fallback-hop case,
+      // where a mid-chain publish went canonical because that brick has no
+      // affinity twin but downstream hops must still attempt theirs.
+      // Presence, never value: the affinity a brick propagates is its own.
+      const continuesChain =
+        msg.subject.startsWith("pin.") || msgHeader(msg.headers, AFFINITY_PIN_HEADER) !== null;
+      const dispatch = async (): Promise<void> => {
       try {
         const inbound = await decodeInboundMessage(msg.data, msg.headers);
         const view = messageWithInboundView(msg, inbound);
@@ -425,12 +444,34 @@ export async function makeNatsRoutes<TReq = unknown>(
           logger.error(`${route.subject} handler error`, { tags: ["nats-routes"], error: err });
         }
       }
+      };
+      if (continuesChain) await runWithPinChain(dispatch);
+      else await dispatch();
     };
     const pinShadow = dedupedSubscribe(nc, pinSubjectFor(route.subject), undefined);
     subs.push(pinShadow);
     (async () => {
       for await (const msg of pinShadow) await processCore(msg);
     })();
+
+    // Affinity-pin shadow (S7, D7.7): replicas carrying an affinity also
+    // subscribe `pin.af.<affinity>.<subject>` — same governance chain, core
+    // NATS only, WITH a queue group keyed affinity+service so parallel
+    // same-affinity replicas share the work exactly like canonical ones
+    // (lanes run single-instance by devstack construction; the correct
+    // shape costs nothing and never relies on that).
+    const affinity = getInstanceAffinity();
+    if (affinity) {
+      const affinityShadow = dedupedSubscribe(
+        nc,
+        pinAffinitySubjectFor(route.subject, affinity),
+        `pin-af-${affinity}-${deps.serviceCode ?? "svc"}`,
+      );
+      subs.push(affinityShadow);
+      (async () => {
+        for await (const msg of affinityShadow) await processCore(msg);
+      })();
+    }
 
     if (route.durable) {
       // Durable handles self-register in the lifecycle registry (hot-reload
@@ -487,6 +528,10 @@ export async function makeNatsRequestRoute<TReq = unknown, TRes = unknown>(
         }
       };
       const t0 = performance.now();
+      // Pin-chain capture — same construction as makeNatsRoutes (S7, D7.4).
+      const continuesChain =
+        msg.subject.startsWith("pin.") || msgHeader(msg.headers, AFFINITY_PIN_HEADER) !== null;
+      const dispatch = async (): Promise<void> => {
       try {
         const inbound = await decodeInboundMessage(msg.data, msg.headers);
         const view = messageWithInboundView(msg, inbound);
@@ -523,12 +568,29 @@ export async function makeNatsRequestRoute<TReq = unknown, TRes = unknown>(
           replyError("INTERNAL_ERROR", err instanceof Error ? err.message : String(err));
         }
       }
+      };
+      if (continuesChain) await runWithPinChain(dispatch);
+      else await dispatch();
     };
     const pinShadow = dedupedSubscribe(nc, pinSubjectFor(route.subject), undefined);
     subs.push(pinShadow);
     (async () => {
       for await (const msg of pinShadow) await processCore(msg);
     })();
+
+    // Affinity-pin shadow — same construction as makeNatsRoutes (S7, D7.7).
+    const affinity = getInstanceAffinity();
+    if (affinity) {
+      const affinityShadow = dedupedSubscribe(
+        nc,
+        pinAffinitySubjectFor(route.subject, affinity),
+        `pin-af-${affinity}-${deps.serviceCode ?? "svc"}`,
+      );
+      subs.push(affinityShadow);
+      (async () => {
+        for await (const msg of affinityShadow) await processCore(msg);
+      })();
+    }
 
     const queue = route.queue === null ? undefined : (route.queue ?? deps.serviceCode);
     const sub = dedupedSubscribe(nc, route.subject, queue);
