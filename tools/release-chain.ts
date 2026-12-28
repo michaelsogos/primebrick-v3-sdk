@@ -45,9 +45,14 @@ interface ChainRepo {
   path: string;
 }
 
+// path = the physical machine checkout, NOT the GitHub repo name: three
+// checkouts on this fleet predate the uniform naming (dal/us/fe) and are
+// entrenched across lane copies, fabric-spec fixtures and us-v3 scripts —
+// renaming them now would break linked worktrees of active lanes. The
+// chain serves this machine: it reads the layout that exists.
 const DEFAULT_REPOS: ChainRepo[] = [
   { name: "core", path: join(WORKSPACE, "primebrick-v3-core") },
-  { name: "dal", path: join(WORKSPACE, "primebrick-v3-dal") },
+  { name: "dal", path: join(WORKSPACE, "primebrick-dal-v3") },
   { name: "sdk", path: join(WORKSPACE, "primebrick-v3-sdk") },
   // python libraries (W-REL.1, 2026-12-28) — after the TS libraries they
   // mirror, in internal dependency order core-py → dal-py → sdk-py. Their
@@ -57,9 +62,9 @@ const DEFAULT_REPOS: ChainRepo[] = [
   { name: "dal-py", path: join(WORKSPACE, "primebrick-v3-dal-py") },
   { name: "sdk-py", path: join(WORKSPACE, "primebrick-v3-sdk-py") },
   { name: "ui", path: join(WORKSPACE, "primebrick-v3-ui") },
-  { name: "us", path: join(WORKSPACE, "primebrick-v3-microservices") },
+  { name: "us", path: join(WORKSPACE, "primebrick-us-v3") },
   // No "be": backend standalone is deprecated, Lancelot lives in microservices.
-  { name: "fe", path: join(WORKSPACE, "primebrick-v3-frontend") },
+  { name: "fe", path: join(WORKSPACE, "primebrick-fe-v3") },
 ];
 
 const WIP = /^(?:feature|release|hotfix|arch)\/.+$/;
