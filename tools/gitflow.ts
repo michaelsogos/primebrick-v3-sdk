@@ -194,8 +194,19 @@ function finish(name?: string): number {
     if (!version || !/^\d+\.\d+\.\d+$/.test(version))
       die(`${br}: branch name must carry an unprefixed semver — release/X.Y.Z (docs/gitflow.md)`);
     // git object paths are forward-slash by spec — normalize the Windows
-      // backslash trap defensively, a misconfigured repo must not fail closed
-      const versionFile = (git(["config", "primebrick.versionfile"]).out.trim() || "package.json").replace(/\\/g, "/");
+    // backslash trap defensively, a misconfigured repo must not fail closed.
+    // Resolution chain (2026-12-28, W-REL.1): explicit config wins; absent
+    // config the sentinel is DETECTED at the branch tip — package.json for
+    // TS repos, pyproject.toml for python ones. Per-clone human config was
+    // repeated-setup fragility: enforcement detects, never asks.
+    const configuredVersionFile = git(["config", "primebrick.versionfile"]).out.trim();
+    let versionFile = configuredVersionFile;
+    if (!versionFile) {
+      if (git(["cat-file", "-e", `${br}:package.json`]).code === 0) versionFile = "package.json";
+      else if (git(["cat-file", "-e", `${br}:pyproject.toml`]).code === 0) versionFile = "pyproject.toml";
+      else versionFile = "package.json"; // unreadable either way — the fail-closed error below stays honest
+    }
+    versionFile = versionFile.replace(/\\/g, "/");
     const raw = git(["show", `${br}:${versionFile}`]);
     if (raw.code !== 0) die(`${br}: cannot read ${versionFile} at branch tip`);
     // polyglot extraction (2026-12-17 — the governed close was impossible in
