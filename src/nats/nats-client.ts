@@ -16,6 +16,7 @@ import {
 } from "./message-codec.js";
 import { natsCarrier, extractNatsContext } from "../telemetry/otel.js";
 import { internalIdentityHeaders } from "../http/internal-client.js";
+import { resolvePinChainTarget, stampPinChainHeaders } from "./pin-chain.js";
 
 /**
  * The ratified mesh retention envelope (2026-11-26, WP-C): every mesh
@@ -335,6 +336,11 @@ export class NatsClient {
    */
   static async publishEphemeralLossy(subject: string, data: unknown, hdrs?: Record<string, string>): Promise<void> {
     const nc = await NatsClient.getConnection();
+    // Pin-chain propagation (S7): affinity rewrite first, continuation
+    // stamp always while the chain is active — one central resolution,
+    // zero call-site plumbing. Already-pinned subjects never re-pin.
+    subject = resolvePinChainTarget(subject) ?? subject;
+    hdrs = stampPinChainHeaders(hdrs);
     const outbound = await encodeOutboundMessage(data, hdrs);
     const natsHeaders = headers();
     for (const [key, value] of Object.entries(outbound.transportHeaders)) {
@@ -530,7 +536,20 @@ export class NatsClient {
     data: unknown,
     hdrs?: Record<string, string>,
   ): Promise<bigint> {
+    // Pin-chain propagation (S7, D7.5): when the affinity rewrite fires the
+    // delivery is pinned traffic — ephemeral core NATS BY CONSTRUCTION
+    // (no platform stream ever captures `pin.>`, so the durable primitive
+    // would fail closed with UncapturedSubjectError). The publish
+    // consciously degrades to the core primitive; the stream-sequence
+    // answer is 0n because ephemeral delivery carries no sequence — the
+    // honest answer, never a fabricated one.
+    const pinTarget = resolvePinChainTarget(subject);
+    if (pinTarget) {
+      await NatsClient.publishEphemeralLossy(pinTarget, data, hdrs);
+      return 0n;
+    }
     const js = NatsClient.getJetStream();
+    hdrs = stampPinChainHeaders(hdrs);
     const outbound = await encodeOutboundMessage(data, hdrs);
     const natsHeaders = headers();
     for (const [key, value] of Object.entries(outbound.transportHeaders)) {
