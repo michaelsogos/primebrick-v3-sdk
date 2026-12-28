@@ -1185,6 +1185,19 @@ export async function createMicroservice(
   }
   registrar.startHeartbeat();
 
+  // Mesh census (S7) — the passive heartbeat-fed census the pin-chain
+  // publish resolution reads. Wired HERE, universally: heartbeats are the
+  // mesh's own presence signal, the subscription is one cheap core-NATS
+  // fanout copy, and the brick never touches any database for it. Started
+  // after the heartbeat machinery because both live on the same governed
+  // connection and key material — decode ordering is boot ordering.
+  {
+    const { startMeshCensus } = await import("../service/mesh-census.js");
+    await startMeshCensus().catch((error) =>
+      logger.warn(`mesh census start failed (pin affinity resolution degrades to canonical): ${error?.message ?? error}`, { tags: ["core"] }),
+    );
+  }
+
   // 9. GracefulShutdown
   const shutdown = new GracefulShutdown(options.serviceName);
   shutdown.addCleanup(async () => { registrar.stopHeartbeat(); });

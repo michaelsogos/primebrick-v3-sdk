@@ -27,6 +27,8 @@ import { enforceHttpRbac } from "../auth/rbac-enforce.js";
 import { AuthError, type AuthPorts } from "../auth/verify.js";
 import { RbacDeniedError } from "../auth/rbac-enforce.js";
 import { runWithSession, type Session } from "../auth/session-context.js";
+import { runWithPinChain } from "../service/pin-context.js";
+import { INSTANCE_PIN_HEADER } from "../service/instance-identity.js";
 import type { ActionColor, ActionVariant } from "@primebrick/core";
 import type { AuthUser } from "../auth/types.js";
 import type { ApiKeyPort } from "../auth/ports/api-key-port.js";
@@ -799,7 +801,12 @@ export function makeRpcRouter(routes: RpcRoute[], deps: RpcRouterDeps = {}): Rou
       // DAL writes can call `requireActor()` for audit stamping — the same
       // contract the BE's auth.middleware establishes. `public` routes run
       // without a session by design: requireActor() correctly throws there.
-      const run = async () => dispatch();
+      // Pin-chain capture (S7, D7.4): the gateway routes pins exact-match,
+      // so a pin that reaches this brick IS this brick's identity — the
+      // value carries no information, the PRESENCE is the whole signal:
+      // every outbound publish inside this request continues the affinity.
+      const pinned = typeof req.headers[INSTANCE_PIN_HEADER] === "string";
+      const run = async () => (pinned ? runWithPinChain(dispatch) : dispatch());
       if (user) {
         const session: Session = {
           actor: user.id,
