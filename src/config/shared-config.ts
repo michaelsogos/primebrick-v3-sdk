@@ -90,6 +90,18 @@ export interface SharedConfig {
    *  absorbed, never duplicated. Ratified default 60 when the row is
    *  absent. */
   security_anomaly_dedup_minutes?: number;
+  /**
+   * Content version of the served snapshot — epoch milliseconds of the newest
+   * config_entries write (`max(updated_at)`, single DB clock, never skewed).
+   * The anti-regression contract (security-lane TASK 25, ratifica A+D): every
+   * write bumps the version; a consumer holding a versioned baseline MUST
+   * reject snapshots with an older or absent version, because they are
+   * positive proof of a stale serve (a divergent in-memory replica answering
+   * `config.get` in the shared queue). Absent on legacy responders — during
+   * fleet transition a versionless answer is acceptable only until the
+   * consumer's first versioned baseline exists.
+   */
+  config_version?: number;
   // Future: s3_url?, feature_flags?, etc.
 }
 
@@ -115,17 +127,30 @@ export const SHARED_CONFIG_SUBJECT = "config.get";
 export const CONFIG_CHANGED_SUBJECT = "config.changed";
 
 /**
+ * The `config.changed` broadcast payload. `keys` is the legacy vestigial
+ * hint (consumers re-fetch everything regardless); `config_version` is the
+ * content version of the write that triggered the broadcast — the consumer
+ * uses it as the convergence target for bounded retries against the
+ * serve-side lottery (a stale replica answering config.get is positive
+ * proof the fresh truth exists elsewhere in the queue).
+ */
+export interface ConfigChangedPayload {
+  keys?: string[];
+  config_version?: number;
+}
+
+/**
  * Microservice side: subscribe to `config.changed` broadcasts.
  * The handler fires on every notification — it should re-fetch the shared
  * config and apply changes (telemetry restart, logger options, etc.).
  */
 export async function subscribeConfigChanged(
   nats: typeof NatsClient,
-  handler: (payload: { keys?: string[] }) => Promise<void>,
+  handler: (payload: ConfigChangedPayload) => Promise<void>,
 ): Promise<void> {
   // Shield-gated broadcast: only registered clients may trigger a config
   // reload — a rogue publisher must not force config/auth refreshes.
-  await NatsClient.subscribe<{ keys?: string[] }>(CONFIG_CHANGED_SUBJECT, handler);
+  await NatsClient.subscribe<ConfigChangedPayload>(CONFIG_CHANGED_SUBJECT, handler);
 }
 
 /** Timeout for the NATS request (ms). If the BE doesn't respond, the caller continues without shared config. */

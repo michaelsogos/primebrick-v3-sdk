@@ -102,6 +102,7 @@ import {
   fetchSharedConfig,
   subscribeConfigChanged,
   setSharedConfig,
+  getSharedConfig,
   initCacheFromSharedConfig,
   setSdkCachePort,
   configureInternalClient,
@@ -883,6 +884,37 @@ export async function createMicroservice(
         });
         return false;
       }
+      // Anti-regression guard (security-lane TASK 25, ratifica A+D 2026-12-29):
+      // the holder is TOTAL REPLACEMENT, so applying a stale serve silently
+      // reverts every config family — measured in dev fleet: divergent
+      // in-memory replicas answering config.get in the shared queue made
+      // bricks oscillate for minutes. Once a versioned baseline exists, a
+      // snapshot carrying an older version — or no version at all — is
+      // positive proof of a stale serve: reject it, keep last known-good,
+      // and report degraded so the reconcile cadence speeds the healing.
+      // Equal version is accepted (idempotent — the serving replica agrees
+      // with our content). Before the first versioned baseline everything
+      // is accepted: boot in a legacy fleet must still converge, and the
+      // first versioned answer then wins monotonically.
+      // Wire-type normalization: ext-json decodes integral values as bigint
+      // (measured live 2026-12-29 — "Invalid mix of BigInt and other type in
+      // addition" killed the broadcast handler). The version is a NUMBER in
+      // the contract — coercion happens once at the deserialization boundary,
+      // never sprinkled at usage points.
+      const asVersionNumber = (v: unknown): number | undefined =>
+        typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : undefined;
+      fresh.config_version = asVersionNumber(fresh.config_version);
+      const currentVersion = asVersionNumber(getSharedConfig().config_version);
+      const freshVersion = fresh.config_version;
+      if (currentVersion !== undefined && (freshVersion === undefined || freshVersion < currentVersion)) {
+        logger.warn("stale shared config serve rejected — keeping newer configuration already applied", {
+          tags: ["core"],
+          security_event: "shared_config_stale_rejected",
+          current_version: currentVersion,
+          served_version: freshVersion ?? null,
+        });
+        return false;
+      }
       const localRedisOverride = configLoader.get("redis_url");
       const freshEffective = localRedisOverride ? { ...fresh, redis_url: localRedisOverride } : fresh;
       setSharedConfig(freshEffective);
@@ -898,12 +930,93 @@ export async function createMicroservice(
       return true;
     };
 
-    // Hot-reload: BE broadcasts config.changed on config writes.
-    await subscribeConfigChanged(NatsClient, async () => {
+    // Hot-reload: BE broadcasts config.changed on config writes. The
+    // broadcast is a hint to re-fetch — but config.get is served by a shared
+    // queue where replicas may hold divergent in-memory snapshots (measured
+    // in dev fleet, security-lane TASK 25): the first fetch can hit a stale
+    // replica. The brick KNOWS fresher truth exists (the broadcast itself,
+    // and its version when the publisher carries it), so it retries on a
+    // time budget: 20s at ~350ms cadence — measured need, not theory: in the
+    // mixed dev fleet (1 fresh serve in a 5-member lottery) an 8-attempt
+    // budget lost the lottery 17% of the time per write; 20s of retries
+    // pushes failure past 99.99% even there, while in a healthy homogeneous
+    // fleet the first attempt succeeds and the loop costs nothing. The
+    // target is the advertised version when present, otherwise "anything
+    // strictly newer than the pre-broadcast baseline" — correct because
+    // every config write bumps the global max(updated_at). Overlapping
+    // writes during the retry merge their advertised target, since versions
+    // are monotonic and content is total — converging to the highest covers
+    // them all. Legacy broadcasts (no version, versionless serves) degrade
+    // to baseline-establishment; the reconcile loop remains the final
+    // healing channel in every case.
+    let broadcastRefreshInFlight = false;
+    let overlapTarget: number | undefined;
+    await subscribeConfigChanged(NatsClient, async (payload) => {
+      const asNum = (v: unknown): number | undefined =>
+        typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : undefined;
+      const advertised = asNum(payload?.config_version);
+      if (broadcastRefreshInFlight) {
+        // A write landed while a previous convergence is still retrying —
+        // merge its version into the running target instead of dropping it:
+        // versions are monotonic and the snapshot is total, so converging
+        // to the highest advertised version covers both writes.
+        if (advertised !== undefined) {
+          overlapTarget = overlapTarget === undefined ? advertised : Math.max(overlapTarget, advertised);
+        }
+        return;
+      }
+      broadcastRefreshInFlight = true;
       try {
-        await refreshConfigPlanes();
-      } catch (err) {
-        logger.error("failed to apply config.changed", { tags: ["core"], error: err });
+        const baseline = asNum(getSharedConfig().config_version);
+        let target = advertised ?? (baseline !== undefined ? baseline + 1 : undefined);
+        const deadline = Date.now() + 20_000;
+        let converged = false;
+        let attempts = 0;
+        while (Date.now() < deadline) {
+          attempts++;
+          if (overlapTarget !== undefined) {
+            target = target === undefined ? overlapTarget : Math.max(target, overlapTarget);
+            overlapTarget = undefined;
+          }
+          try {
+            await refreshConfigPlanes();
+          } catch (err) {
+            logger.error("failed to apply config.changed", { tags: ["core"], error: err });
+          }
+          const now = typeof getSharedConfig().config_version === "bigint"
+            ? Number(getSharedConfig().config_version)
+            : getSharedConfig().config_version;
+          if (target !== undefined) {
+            // exact convergence proof: the applied snapshot carries a version
+            // at least as new as the write that triggered the broadcast.
+            if (now !== undefined && now >= target) { converged = true; break; }
+          } else {
+            // No version knowledge at all (legacy broadcast + no versioned
+            // baseline yet — the transition-fleet shape — note baseline is
+            // necessarily undefined here, or target would exist): the
+            // broadcast still guarantees a write happened, so the extra
+            // attempts are not wasted — the sound stop signal is the
+            // establishment of a versioned baseline itself, since a versioned
+            // serve in the self-healing fleet is the fresh truth modulo a
+            // milliseconds-wide reload race the next attempt closes.
+            if (now !== undefined) { converged = true; break; }
+          }
+          await new Promise((resolve) => setTimeout(resolve, 350));
+        }
+        if (converged) {
+          logger.info("config.changed applied — fresh configuration converged", {
+            tags: ["core"], attempts,
+            config_version: getSharedConfig().config_version as number | undefined,
+          });
+        } else {
+          logger.warn("config.changed convergence exhausted — the serve-side queue never answered fresh; relying on reconcile", {
+            tags: ["core"],
+            security_event: "config_changed_convergence_exhausted",
+            attempts, target_version: target ?? null,
+          });
+        }
+      } finally {
+        broadcastRefreshInFlight = false;
       }
     });
 
