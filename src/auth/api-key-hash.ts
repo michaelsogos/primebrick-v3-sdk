@@ -12,6 +12,7 @@
  */
 
 import { sha256HexWeb } from "../crypto/hmac-web.js";
+import { randomBytesWeb } from "../crypto/random-web.js";
 
 /**
  * Hash an API key string using SHA-256.
@@ -28,11 +29,14 @@ export async function hashApiKey(key: string): Promise<string> {
 
 /**
  * Generate a new random API key string.
- * Format: `pbk_<32 random hex chars>` (36 chars total, 8-char prefix for display).
+ * Format: `pbk_<48 random hex chars>` — 24 bytes of WebCrypto entropy,
+ * runtime-agnostic (the node:crypto purge doctrine, same as hashApiKey).
+ * The prefix exposed for display is the first 12 chars (`pbk_` + 8 hex):
+ * enough to recognize a key in a list, useless for authentication.
  */
 export function generateApiKey(): { key: string; prefix: string } {
-  // No caller exists today — the previous implementation used `require()`
-  // which crashes under ESM/Bun. Re-implement when the admin mint-key
-  // endpoint lands (WebCrypto `crypto.getRandomValues`, runtime-agnostic).
-  throw new Error("generateApiKey(): not implemented yet");
+  const bytes = randomBytesWeb(24);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const key = `pbk_${hex}`;
+  return { key, prefix: key.slice(0, 12) };
 }
