@@ -45,14 +45,26 @@ interface ChainRepo {
   path: string;
 }
 
+// path = the physical machine checkout, NOT the GitHub repo name: three
+// checkouts on this fleet predate the uniform naming (dal/us/fe) and are
+// entrenched across lane copies, fabric-spec fixtures and us-v3 scripts —
+// renaming them now would break linked worktrees of active lanes. The
+// chain serves this machine: it reads the layout that exists.
 const DEFAULT_REPOS: ChainRepo[] = [
   { name: "core", path: join(WORKSPACE, "primebrick-v3-core") },
-  { name: "dal", path: join(WORKSPACE, "primebrick-v3-dal") },
+  { name: "dal", path: join(WORKSPACE, "primebrick-dal-v3") },
   { name: "sdk", path: join(WORKSPACE, "primebrick-v3-sdk") },
+  // python libraries (W-REL.1, 2026-12-28) — after the TS libraries they
+  // mirror, in internal dependency order core-py → dal-py → sdk-py. Their
+  // first release (3.0.0) is manual per the chain's own first-release rule;
+  // entries here govern every subsequent train.
+  { name: "core-py", path: join(WORKSPACE, "primebrick-v3-core-py") },
+  { name: "dal-py", path: join(WORKSPACE, "primebrick-v3-dal-py") },
+  { name: "sdk-py", path: join(WORKSPACE, "primebrick-v3-sdk-py") },
   { name: "ui", path: join(WORKSPACE, "primebrick-v3-ui") },
-  { name: "us", path: join(WORKSPACE, "primebrick-v3-microservices") },
+  { name: "us", path: join(WORKSPACE, "primebrick-us-v3") },
   // No "be": backend standalone is deprecated, Lancelot lives in microservices.
-  { name: "fe", path: join(WORKSPACE, "primebrick-v3-frontend") },
+  { name: "fe", path: join(WORKSPACE, "primebrick-fe-v3") },
 ];
 
 const WIP = /^(?:feature|release|hotfix|arch)\/.+$/;
@@ -101,17 +113,32 @@ const bumpPatch = (v: string) => {
 };
 
 function versionFile(cwd: string): string {
-  return git(cwd, ["config", "primebrick.versionfile"]).out.trim() || "package.json";
+  // same resolution chain as gitflow.ts finish (2026-12-28, W-REL.1):
+  // explicit config wins, then detection — package.json for TS repos,
+  // pyproject.toml for python ones. Never per-clone human setup.
+  const configured = git(cwd, ["config", "primebrick.versionfile"]).out.trim();
+  if (configured) return configured;
+  if (existsSync(join(cwd, "package.json"))) return "package.json";
+  if (existsSync(join(cwd, "pyproject.toml"))) return "pyproject.toml";
+  return "package.json";
+}
+
+function parseVersionFile(file: string, content: string): string | null {
+  // polyglot sentinel parsing — the file extension picks the language,
+  // missing/unclear versions fail closed downstream, never guessed.
+  if (file.endsWith(".csproj")) return content.match(/<Version>([^<]+)<\/Version>/)?.[1]?.trim() ?? null;
+  if (file.endsWith("pyproject.toml")) return content.match(/^version\s*=\s*"([^"]+)"/m)?.[1]?.trim() ?? null;
+  try {
+    return JSON.parse(content).version ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function readVersionAt(cwd: string, ref: string, file: string): string | null {
   const raw = git(cwd, ["show", `${ref}:${file}`]);
   if (raw.code !== 0) return null;
-  try {
-    return JSON.parse(raw.out).version ?? null;
-  } catch {
-    return null;
-  }
+  return parseVersionFile(file, raw.out);
 }
 
 interface RepoPlan {
@@ -132,6 +159,19 @@ async function confirm(question: string): Promise<boolean> {
 }
 
 function buildRepo(cwd: string): { code: number; out: string } {
+  // python library repo (W-REL.1): no pnpm anywhere — the release
+  // verification is the repo's own documented contract (AGENTS.md):
+  // governance spec + compileall syntax enforcement. Conformance evidence
+  // is the local matrix by user doctrine — never a CI invention.
+  if (!existsSync(join(cwd, "package.json")) && existsSync(join(cwd, "pyproject.toml"))) {
+    const gov = shell("python specs/check_governance.py", cwd);
+    if (gov.code !== 0) return { code: gov.code, out: `governance spec FAILED:
+${gov.out.slice(-800)}` };
+    const comp = shell("python -m compileall -q src", cwd);
+    if (comp.code !== 0) return { code: comp.code, out: `compileall FAILED:
+${comp.out.slice(-800)}` };
+    return { code: 0, out: "python verify: governance green, compileall green" };
+  }
   // single-package repo: the root build. monorepo container (no root
   // package.json): every direct subdirectory carrying one is a service —
   // same discovery convention as scripts/version-sync.mjs.
@@ -190,6 +230,58 @@ async function main(): Promise<number> {
     const cfg = args[reposIdx + 1];
     if (!cfg || !existsSync(cfg)) die("--repos requires an existing json file");
     repos = JSON.parse(readFileSync(cfg, "utf8"));
+  }
+
+  // ── drift guard (W-ALARM.3, user-ratified 2026-12-28: blocco assoluto +
+  // flag): a TS reference library never releases while a contract surface is
+  // awaiting cross-language alignment. Python/rs/cs releases are NEVER
+  // blocked — the train must never obstruct the alignment itself. The guard
+  // runs before everything else: it is chain-level, cheap, and absolute.
+  // SURFACE_ALERTS_PATH overrides the registry location (testability seam).
+  {
+    const { evaluateDriftGuard } = await import("./lib/drift-guard.ts");
+    const alertsPath =
+      process.env.SURFACE_ALERTS_PATH ?? join(WORKSPACE, "primebrick-v3-fabric-spec", "registry", "surface-alerts.json");
+    const releasingTsReference = repos.some((r) => ["core", "dal", "sdk", "ui"].includes(r.name));
+    if (releasingTsReference) {
+      if (!existsSync(alertsPath)) {
+        die(
+          `release-chain: drift guard cannot verify conformance state — ${alertsPath} missing.\n` +
+            `The fabric-spec checkout (or its develop currency) is broken on this machine. ` +
+            `Restore it and rerun — releasing a TS reference library without the drift verdict is never silent.`,
+        );
+      }
+      const alerts = JSON.parse(readFileSync(alertsPath, "utf8"));
+      const verdict = evaluateDriftGuard({ alerts, repoNames: repos.map((r) => r.name) });
+      if (verdict.engaged && verdict.openSurfaces.length > 0) {
+        if (!args.includes("--force-drift-acknowledged")) {
+          const detail = alerts.alerts
+            .filter((a: { status: string }) => a.status === "awaiting-alignment")
+            .map(
+              (a: { surface: string; first_detected_at: string; cases_added: string[] }) =>
+                `  ${a.surface} — awaiting-alignment since ${a.first_detected_at}` +
+                (a.cases_added.length ? `, ${a.cases_added.length} new canonical cases` : ""),
+            )
+            .join("\n");
+          die(
+            `release-chain: DRIFT GUARD dead-stop — ${verdict.openSurfaces.length} contract surface(s) awaiting cross-language alignment:\n\n${detail}\n\n` +
+              `The ratified product axiom: a surface released for TypeScript is released for python too. ` +
+              `Align the py/cs/rs lanes (or ratify not-owed in fabric-spec registry/expectations.json), let the matrix re-measure green, then rerun. ` +
+              `The human override is --force-drift-acknowledged — an act ledgered in the registry itself, never silent.`,
+          );
+        }
+        const { writeFileSync } = await import("node:fs");
+        alerts.overrides.push({
+          at: new Date().toISOString(),
+          actor: process.env.USERNAME ?? process.env.USER ?? "unknown",
+          note: `--force-drift-acknowledged release-chain run over ${verdict.openSurfaces.length} open surface(s): ${verdict.openSurfaces.join(", ")}`,
+        });
+        writeFileSync(alertsPath, `${JSON.stringify(alerts, null, 2)}\n`);
+        console.log(
+          `release-chain: ⚠ drift guard OVERRIDDEN by --force-drift-acknowledged — ${verdict.openSurfaces.length} open surface(s), the override is ledgered in ${alertsPath} (commit it with the next fabric-spec work)`,
+        );
+      }
+    }
   }
 
   // ── preflight: everything is verified BEFORE anything is touched
@@ -287,12 +379,7 @@ async function main(): Promise<number> {
     if (sync.code !== 0) die(`${repo.name}: version sync failed:\n${sync.out.slice(-400)}`);
     const vf = versionFile(cwd);
     // the file on disk matters, not HEAD — the sync just rewrote it
-    let diskVersion: string | null = null;
-    try {
-      diskVersion = JSON.parse(readFileSync(join(cwd, vf), "utf8")).version ?? null;
-    } catch {
-      diskVersion = null;
-    }
+    const diskVersion: string | null = parseVersionFile(vf, readFileSync(join(cwd, vf), "utf8"));
     if (diskVersion !== next)
       die(`${repo.name}: ${vf} is ${diskVersion ?? "unreadable"} after version sync, expected ${next} — the repo's mechanism is broken, STOP`);
 

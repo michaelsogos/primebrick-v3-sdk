@@ -671,7 +671,10 @@ export { wireRotationSweep, type RotationSweepWiringPorts } from "./kms/rotation
 export { VaultSecrets, VaultSecretMissingError, vaultSubject } from "./vault/vault-secrets.js";
 export type { VaultSecretsDeps, VaultSqlExecutor, VaultDekResolver, VaultEntryRow } from "./vault/vault-secrets.js";
 export { setVaultSecrets, getVaultSecrets, peekVaultSecrets } from "./vault/vault-holder.js";
+export { newUuidV7 } from "./service/uuid-v7.js";
 export { bootVaultSecrets, migrateAndEnforceDeclarations, VAULT_ROTATED_SUBJECT } from "./microservice/vault-boot.js";
 export type { VaultSecretDeclaration, VaultBootDeps, VaultBootNatsPort } from "./microservice/vault-boot.js";
 
 export * from "./service/instance-identity.js";
+export { runWithPinChain, isPinChainActive } from "./service/pin-context.js";
+export { censusHasAffinityInstance, meshCensusSnapshot, startMeshCensus } from "./service/mesh-census.js";

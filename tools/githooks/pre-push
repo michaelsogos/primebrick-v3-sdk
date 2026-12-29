@@ -1,9 +1,11 @@
 #!/bin/sh
 # Primebrick governed pre-push — tag-version invariant + canonical branch refs.
-zero="0000000000000000000000000000000000000000"
+# null OID is hash-length dependent: 40 zeros in sha1 repos, 64 in sha256 —
+# matching only the sha1 form silently disabled the deletion skip in sha256
+# repos (measured 2026-12-28: tag deletion died inside the version logic).
 while read local_ref local_sha remote_ref remote_sha; do
   # ref deletions carry no local object — remediation stays possible
-  if [ "$local_sha" = "$zero" ]; then continue; fi
+  if echo "$local_sha" | grep -qE '^0+$'; then continue; fi
   case "$remote_ref" in
     refs/heads/main|refs/heads/develop|refs/heads/feature/*|refs/heads/release/*|refs/heads/hotfix/*)
       continue ;;

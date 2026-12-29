@@ -16,6 +16,7 @@ import {
 } from "./message-codec.js";
 import { natsCarrier, extractNatsContext } from "../telemetry/otel.js";
 import { internalIdentityHeaders } from "../http/internal-client.js";
+import { resolvePinChainTarget, stampPinChainHeaders } from "./pin-chain.js";
 
 /**
  * The ratified mesh retention envelope (2026-11-26, WP-C): every mesh
@@ -335,6 +336,11 @@ export class NatsClient {
    */
   static async publishEphemeralLossy(subject: string, data: unknown, hdrs?: Record<string, string>): Promise<void> {
     const nc = await NatsClient.getConnection();
+    // Pin-chain propagation (S7): affinity rewrite first, continuation
+    // stamp always while the chain is active — one central resolution,
+    // zero call-site plumbing. Already-pinned subjects never re-pin.
+    subject = resolvePinChainTarget(subject) ?? subject;
+    hdrs = stampPinChainHeaders(hdrs);
     const outbound = await encodeOutboundMessage(data, hdrs);
     const natsHeaders = headers();
     for (const [key, value] of Object.entries(outbound.transportHeaders)) {
@@ -530,7 +536,20 @@ export class NatsClient {
     data: unknown,
     hdrs?: Record<string, string>,
   ): Promise<bigint> {
+    // Pin-chain propagation (S7, D7.5): when the affinity rewrite fires the
+    // delivery is pinned traffic — ephemeral core NATS BY CONSTRUCTION
+    // (no platform stream ever captures `pin.>`, so the durable primitive
+    // would fail closed with UncapturedSubjectError). The publish
+    // consciously degrades to the core primitive; the stream-sequence
+    // answer is 0n because ephemeral delivery carries no sequence — the
+    // honest answer, never a fabricated one.
+    const pinTarget = resolvePinChainTarget(subject);
+    if (pinTarget) {
+      await NatsClient.publishEphemeralLossy(pinTarget, data, hdrs);
+      return 0n;
+    }
     const js = NatsClient.getJetStream();
+    hdrs = stampPinChainHeaders(hdrs);
     const outbound = await encodeOutboundMessage(data, hdrs);
     const natsHeaders = headers();
     for (const [key, value] of Object.entries(outbound.transportHeaders)) {
@@ -729,8 +748,19 @@ export class NatsClient {
           break;
         }
         if (errCode === 10059) {
-          logger.warn(`JetStream stream "${opts.stream}" not found — retrying in 5s`, { tags: ["nats"], attempt });
-          await new Promise((r) => setTimeout(r, 5000));
+          // Backoff discipline (S8): the retry MUST be infinite — zero-instance
+          // doctrine means the ingress brick owning the stream may be asleep
+          // and wake later — but the fixed-5s loop turned a legitimately-absent
+          // stream into a log flood (720 warns/hour per subscription, measured
+          // drowning herald's real errors 2026-12-28). Exponential backoff
+          // capped at 60s with jitter; warns only for the first attempts and
+          // then sparsely — the condition stays visible, the noise dies.
+          const backoffMs = Math.min(60_000, 5_000 * 2 ** Math.min(attempt - 1, 4));
+          const jitteredMs = Math.round(backoffMs * (0.8 + Math.random() * 0.4));
+          if (attempt <= 3 || attempt % 10 === 0) {
+            logger.warn(`JetStream stream "${opts.stream}" not found — retrying in ${Math.round(jitteredMs / 1000)}s`, { tags: ["nats"], attempt });
+          }
+          await new Promise((r) => setTimeout(r, jitteredMs));
           continue;
         }
         throw error;

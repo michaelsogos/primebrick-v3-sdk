@@ -50,7 +50,7 @@ try {
   execSync('npx typedoc', {
     cwd: projectRoot,
     stdio: 'inherit',
-    timeout: 120000,
+    timeout: 600000, // virtiofs re-read wall: sdk-sized trees exceed 120s through the mount (measured) — still a hang guard, no longer a self-inflicted wound
   });
   const outputFile = join(outputDir, 'api.json');
   if (existsSync(outputFile)) {
