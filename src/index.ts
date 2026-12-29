@@ -606,6 +606,7 @@ export {
 export {
   type SharedConfig,
   type TelemetrySharedConfig,
+  type ConfigChangedPayload,
   SHARED_CONFIG_SUBJECT,
   CONFIG_CHANGED_SUBJECT,
   subscribeSharedConfig,

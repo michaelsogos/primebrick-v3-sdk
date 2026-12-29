@@ -1645,6 +1645,20 @@ Collaboration fragment injected by `assembleMeta` at serve time.
 | enabled | `boolean` |  |
 | expose_editing_value | `boolean` |  |
 
+### `ConfigChangedPayload`
+
+The `config.changed` broadcast payload. `keys` is the legacy vestigial
+hint (consumers re-fetch everything regardless); `config_version` is the
+content version of the write that triggered the broadcast — the consumer
+uses it as the convergence target for bounded retries against the
+serve-side lottery (a stale replica answering config.get is positive
+proof the fresh truth exists elsewhere in the queue).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| keys | `string[]` |  |
+| config_version | `number` |  |
+
 ### `ConfigRepositoryPort`
 
 Port interface for reading config rows from a DB config table.
@@ -4204,6 +4218,15 @@ via the `config.changed` broadcast subject. |
  a same-key (type/ip/actor/subject) report inside the cooldown is
  absorbed, never duplicated. Ratified default 60 when the row is
  absent. |
+| config_version | `number` | Content version of the served snapshot — epoch milliseconds of the newest
+config_entries write (`max(updated_at)`, single DB clock, never skewed).
+The anti-regression contract (security-lane TASK 25, ratifica A+D): every
+write bumps the version; a consumer holding a versioned baseline MUST
+reject snapshots with an older or absent version, because they are
+positive proof of a stale serve (a divergent in-memory replica answering
+`config.get` in the shared queue). Absent on legacy responders — during
+fleet transition a versionless answer is acceptable only until the
+consumer's first versioned baseline exists. |
 
 ### `ShellEntityDecl`
 
@@ -11179,7 +11202,7 @@ config and apply changes (telemetry restart, logger options, etc.).
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | nats | `typeof NatsClient` |  |
-| handler | `(payload: { keys: string[] }) => Promise<void>` |  |
+| handler | `(payload: ConfigChangedPayload) => Promise<void>` |  |
 
 ### `subscribeSharedConfig(nats, getConfig, verify): Promise<void>`
 

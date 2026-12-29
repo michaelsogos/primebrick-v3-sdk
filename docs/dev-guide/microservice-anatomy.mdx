@@ -92,6 +92,34 @@ visible as `security_event: shared_config_refresh_failed`. Concretely: a
 service that boots during a BE outage, or misses a broadcast entirely, heals
 itself within about a minute — no restart, no config write required.
 
+### Versioned snapshots — the anti-regression contract
+
+`config.get` is served by a **shared queue**: any BE replica may answer, and
+replicas hold in-memory snapshots that can diverge (a write refreshes the
+replica that processed it; the others heal through their own broadcast-driven
+reload). Since applying a snapshot is a **total replacement** of the holder,
+a stale answer would silently revert every config family. The contract
+therefore carries a monotonic `config_version` (epoch-ms of the newest
+`config_entries` write, computed serve-side) in both the `config.get`
+response and the `config.changed` payload, and the shell enforces:
+
+- once a versioned baseline exists, a snapshot carrying an **older version —
+  or no version at all** — is rejected untouched: last known-good survives,
+  the rejection is visible as `security_event: shared_config_stale_rejected`,
+  and the reconcile cadence drops to 30 s until a fresh answer lands;
+- on broadcast the shell retries the fetch on a **20-second time budget**
+  (~350 ms cadence) until the applied version reaches the advertised target
+  (or any newer-than-baseline version for legacy versionless broadcasts).
+  Overlapping writes merge their targets — versions are monotonic and the
+  snapshot is total, so the highest covers them all. In a healthy fleet the
+  first attempt converges and the loop costs nothing; exhaustion is visible
+  as `security_event: config_changed_convergence_exhausted` and the
+  reconcile remains the final healing channel.
+
+Wire-type note: integral values decode as `bigint` over the ext-json mesh
+transport — the version is normalized to `number` once at the
+deserialization boundary, never at usage points.
+
 ## What the service must declare
 
 Required: `serviceName`, `schemas`, `envSchema`, `initDal`, `dalClose`,
