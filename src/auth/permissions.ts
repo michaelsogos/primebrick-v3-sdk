@@ -745,6 +745,16 @@ export const Permission = {
   // --- bedivere.service_registry_ref (fleet census projection feeding the conformity privacy posture — read-only) ---
   BEDIVERE_SERVICE_REGISTRY_REF_READ_ALL: "bedivere.service_registry_ref.read.all",
   BEDIVERE_SERVICE_REGISTRY_REF_READ_SINGLE: "bedivere.service_registry_ref.read.single",
+  // --- bedivere.rate_limit_measurement + rate_limit_recommendation (continuous rate-limit measurement machinery — arch-security-detection-alerting-breach-response frame canonico) ---
+  // read-set only by design, compliance_artifact precedent: the measurement series
+  // and the recommendation rows are machine-written by the bedivere.rate_limit_measurement
+  // system job — no human write path exists, so no write grant may ever be exercisable.
+  BEDIVERE_RATE_LIMIT_MEASUREMENT_READ_ALL: "bedivere.rate_limit_measurement.read.all",
+  BEDIVERE_RATE_LIMIT_MEASUREMENT_READ_SINGLE: "bedivere.rate_limit_measurement.read.single",
+  BEDIVERE_RATE_LIMIT_MEASUREMENT_READ_AUDIT: "bedivere.rate_limit_measurement.read.audit",
+  BEDIVERE_RATE_LIMIT_RECOMMENDATION_READ_ALL: "bedivere.rate_limit_recommendation.read.all",
+  BEDIVERE_RATE_LIMIT_RECOMMENDATION_READ_SINGLE: "bedivere.rate_limit_recommendation.read.single",
+  BEDIVERE_RATE_LIMIT_RECOMMENDATION_READ_AUDIT: "bedivere.rate_limit_recommendation.read.audit",
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
