@@ -20,6 +20,38 @@ while read local_ref local_sha remote_ref remote_sha; do
     *) continue ;;
   esac
   tag="${remote_ref#refs/tags/}"
+  # Go module physics (GO-W01b, additive — non-Go repos byte-identical below):
+  # a commit carrying go.mod publishes through the Go module protocol, which
+  # REQUIRES v-prefixed semver tags — bare X.Y.Z is meaningless to the go
+  # toolchain and would never resolve. The VERSION sentinel carries the bare
+  # form; the comparison strips the prefix. Enforcement at construction:
+  # the wrong shape dies here, never at the first consumer's go get.
+  if git cat-file -e "$local_sha:go.mod" 2>/dev/null; then
+    if ! echo "$tag" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+      echo "" >&2
+      echo "gitflow: *** PUSH BLOCKED — tag '$tag' in a Go module repo must be v-prefixed semver vX.Y.Z ***" >&2
+      echo "" >&2
+      exit 1
+    fi
+    bare="${tag#v}"
+    versionfile=$(git config primebrick.versionfile 2>/dev/null)
+    if [ -z "$versionfile" ]; then versionfile="VERSION"; fi
+    versionfile=$(printf '%s' "$versionfile" | tr '\\' '/')
+    pkg_version=$(git show "$local_sha:$versionfile" 2>/dev/null | tr -d '[:space:]')
+    if [ -z "$pkg_version" ]; then
+      echo "" >&2
+      echo "gitflow: *** PUSH BLOCKED — cannot read version from '$versionfile' at tag '$tag' ***" >&2
+      echo "" >&2
+      exit 1
+    fi
+    if [ "$pkg_version" != "$bare" ]; then
+      echo "" >&2
+      echo "gitflow: *** PUSH BLOCKED — tag '$tag' but $versionfile is '$pkg_version' ***" >&2
+      echo "" >&2
+      exit 1
+    fi
+    continue
+  fi
   if ! echo "$tag" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
     echo "" >&2
     echo "gitflow: *** PUSH BLOCKED — tag '$tag' is not an unprefixed semver X.Y.Z ***" >&2
