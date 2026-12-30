@@ -2,8 +2,13 @@
  * API key verification — machine-to-machine auth with RBAC.
  *
  * API keys are first-class auth credentials mapped to permissions. The
- * `api_keys` table stores key_hash (SHA-256), permissions array, is_system
- * flag, is_active flag, and optional expires_at.
+ * `machine_profiles` table stores static_key_hash (SHA-256), permissions array,
+ * is_system flag, is_active flag, and optional expires_at.
+ *
+ * R3 actor grammar: the key identifies as `machine:<uuid>` — the namespaced
+ * actor family of the platform (system:<code>, machine:<uuid>) — never the
+ * legacy `apikey:` shape. Zero-row continuity: the table was never populated
+ * when the rename landed, so no audit row carries the old grammar.
  *
  * verifyApiKey() extracts the key from the Authorization header, hashes it,
  * looks up the record via ApiKeyPort, and returns an AuthUser with the
@@ -67,8 +72,8 @@ export async function verifyApiKey(
   // Build AuthUser from API key record
   if (record.is_system) {
     return {
-      id: "system",
-      idp_code: `apikey:${record.uuid}`,
+      id: `machine:${record.uuid}`,
+      idp_code: `machine:${record.uuid}`,
       email: null,
       name: record.name,
       roles: [],
@@ -81,8 +86,8 @@ export async function verifyApiKey(
   }
 
   return {
-    id: `apikey:${record.uuid}`,
-    idp_code: `apikey:${record.uuid}`,
+    id: `machine:${record.uuid}`,
+    idp_code: `machine:${record.uuid}`,
     email: null,
     name: record.name,
     roles: [],

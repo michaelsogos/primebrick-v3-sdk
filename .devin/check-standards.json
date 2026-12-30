@@ -26,13 +26,15 @@
     },
     "ext-json": {
       "allowPaths": [
-        "lifecycle/logger.ts",
+        "cli/__tests__/primebrick-brick.test.ts",
+        "cli/primebrick-brick.ts",
+        "docs-gen/__tests__/emit-openapi-artifact.test.ts",
+        "docs-gen/emit.ts",
         "docs-pack/build-docs-pack.ts",
         "docs-pack/serve-docs-pack.ts",
+        "lifecycle/logger.ts",
         "microservice/create-microservice.ts",
-        "nats/__tests__/message-codec.test.ts",
-        "docs-gen/emit.ts",
-        "docs-gen/__tests__/emit-openapi-artifact.test.ts"
+        "nats/__tests__/message-codec.test.ts"
       ]
     },
     "no-fnf-nats-publish": {
