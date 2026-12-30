@@ -197,6 +197,19 @@ passes it to the FE, which translates it using the current locale.
 
 Errors raised by @primebrick/decimal.
 
+### `Ed25519InputError`
+
+| Property | Type | Description |
+|----------|------|-------------|
+| code | `string` |  |
+
+#### `Ed25519InputError(code, message)`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| code | `string` |  |
+| message | `string` |  |
+
 ### `FieldCiphertextFormatError`
 
 Input claims the `enc:` shape but violates the format grammar.
@@ -8500,6 +8513,49 @@ grant.
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | lane | `"system" \| "user"` |  |
+
+### `ed25519FingerprintHex(pub): Promise<string>`
+
+The operator-facing fingerprint: lowercase hex SHA-256 of the raw
+ 32-byte public key — 64 chars, the string compared at install time (TOFU).
+ Throws Ed25519InputError ED25519_INVALID_PUBLIC_KEY_LENGTH on malformed input.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| pub | `Uint8Array` |  |
+
+### `ed25519PublicFromSeed(seed): Promise<Uint8Array<ArrayBufferLike>>`
+
+Derive the raw 32-byte public key from a raw 32-byte seed.
+ Throws Ed25519InputError ED25519_INVALID_SEED_LENGTH on malformed input.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| seed | `Uint8Array` |  |
+
+### `ed25519Sign(seed, message): Promise<Uint8Array<ArrayBufferLike>>`
+
+Sign message bytes with a raw 32-byte seed — deterministic RFC 8032,
+ same input always yields the same 64-byte signature.
+ Throws Ed25519InputError ED25519_INVALID_SEED_LENGTH on malformed input.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| seed | `Uint8Array` |  |
+| message | `Uint8Array` |  |
+
+### `ed25519Verify(pub, message, sig): Promise<boolean>`
+
+Verify a signature — boolean false on ANY mismatch (tampered message,
+ tampered signature, wrong key): verification failure is an ordinary
+ outcome, never an exception. Throws Ed25519InputError only on malformed
+ input lengths (pub != 32, sig != 64 bytes).
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| pub | `Uint8Array` |  |
+| message | `Uint8Array` |  |
+| sig | `Uint8Array` |  |
 
 ### `effectiveFormat(schema): string \| undefined`
 
