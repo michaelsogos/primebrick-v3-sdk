@@ -68,7 +68,9 @@ while read local_ref local_sha remote_ref remote_sha; do
     *.csproj)
       pkg_version=$(git show "$local_sha:$versionfile" 2>/dev/null | sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' | head -n 1 | tr -d '[:space:]')
       ;;
-    *pyproject.toml)
+    *pyproject.toml|*Cargo.toml)
+      # TOML shape is shared by pyproject and Cargo manifests alike —
+      # version = "X.Y.Z" at line start in the [package]/[project] head.
       pkg_version=$(git show "$local_sha:$versionfile" 2>/dev/null | sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
       ;;
     *)
