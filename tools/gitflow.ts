@@ -204,6 +204,7 @@ function finish(name?: string): number {
     if (!versionFile) {
       if (git(["cat-file", "-e", `${br}:package.json`]).code === 0) versionFile = "package.json";
       else if (git(["cat-file", "-e", `${br}:pyproject.toml`]).code === 0) versionFile = "pyproject.toml";
+      else if (git(["cat-file", "-e", `${br}:VERSION`]).code === 0) versionFile = "VERSION"; // Go-module sentinel (GO-W01b)
       else versionFile = "package.json"; // unreadable either way — the fail-closed error below stays honest
     }
     versionFile = versionFile.replace(/\\/g, "/");
@@ -216,6 +217,8 @@ function finish(name?: string): number {
     let pkgVersion: string | undefined;
     if (versionFile.endsWith(".csproj")) {
       pkgVersion = raw.out.match(/<Version>([^<]+)<\/Version>/)?.[1]?.trim();
+    } else if (versionFile === "VERSION") {
+      pkgVersion = raw.out.trim() || undefined; // bare semver, the whole file
     } else if (versionFile.endsWith("pyproject.toml")) {
       pkgVersion = raw.out.match(/^version\s*=\s*"([^"]+)"/m)?.[1]?.trim();
     } else {
@@ -232,6 +235,12 @@ function finish(name?: string): number {
           `run version:auto on the branch, commit the bump, retry`,
       );
   }
+
+  // Go module physics (GO-W01b): a branch tip carrying go.mod publishes
+  // through the Go module protocol — the tag MUST be v-prefixed or the
+  // toolchain will never resolve it. Everywhere else the bare form stands.
+  const isGoModule = git(["cat-file", "-e", `${br}:go.mod`]).code === 0;
+  const tagName = isGoModule && version ? `v${version}` : version;
 
   // ── idempotent sequence: every step detects whether it already ran, so a
   // finish that died mid-way (dirty tree, network, …) is simply re-run to
@@ -257,14 +266,14 @@ function finish(name?: string): number {
   // push base with tags, back-merge into develop. feature/arch: push develop.
   if (kind === "release" || kind === "hotfix") {
     const baseTip = git(["rev-parse", base]).out.trim();
-    if (exists(version!)) {
-      const peeled = git(["rev-parse", `${version}^{}`]).out.trim();
+    if (exists(tagName!)) {
+      const peeled = git(["rev-parse", `${tagName}^{}`]).out.trim();
       if (peeled !== baseTip)
         die(
-          `tag ${version} exists but points at ${peeled.slice(0, 8)} instead of the ${base} tip ${baseTip.slice(0, 8)} — ` +
+          `tag ${tagName} exists but points at ${peeled.slice(0, 8)} instead of the ${base} tip ${baseTip.slice(0, 8)} — ` +
             `tags are never moved silently; resolve manually`,
         );
-    } else if (git(["tag", version!, base]).code !== 0) die(`tag ${version} failed`);
+    } else if (git(["tag", tagName!, base]).code !== 0) die(`tag ${tagName} failed`);
     if (git(["push", "origin", base, "--tags"]).code !== 0) die("push main --tags failed");
 
     if (!isAncestor("main", "develop")) {
