@@ -451,6 +451,15 @@ export const Permission = {
   USER_PROFILE_DUPLICATE_SINGLE: "user_profile.duplicate.single",
   USER_PROFILE_DUPLICATE_BULK: "user_profile.duplicate.bulk",
 
+  // --- machine_profile (R3 — the machine identity plane; create/delete are
+  // NEVER entity-CRUD: provisioning is an orchestrated action, the grants
+  // below govern the registry read/update surface only) ---
+  MACHINE_PROFILE_READ_ALL: "machine_profile.read.all",
+  MACHINE_PROFILE_READ_SINGLE: "machine_profile.read.single",
+  MACHINE_PROFILE_READ_AUDIT: "machine_profile.read.audit",
+  MACHINE_PROFILE_CREATE_SINGLE: "machine_profile.create.single",
+  MACHINE_PROFILE_UPDATE_SINGLE: "machine_profile.update.single",
+
 
   // --- kms action permissions (Category-2 verbs — feature-field-security-fle
   // piece 11 ratified family galahad.rotate/initialize/recover/import — renamed in the T5 arthurian migration (service identity IS the permission namespace, herald.provider precedent); members

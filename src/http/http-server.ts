@@ -49,7 +49,7 @@ function sendRfcError(
   status: number,
   title: string,
   detail: string,
-  options?: { type?: string; internal_code?: string; instance?: string; severity?: string },
+  options?: { type?: string; internal_code?: string; instance?: string; severity?: string; extra?: Record<string, unknown> },
 ): void {
   const body = {
     type: options?.type ?? `https://primebrick.io/errors/${options?.internal_code ?? "error"}`,
@@ -59,6 +59,7 @@ function sendRfcError(
     instance: options?.instance,
     internal_code: options?.internal_code,
     severity: options?.severity,
+    extra: options?.extra,
   };
   const json = extJsonStringify(body);
   res.writeHead(status, { "Content-Type": "application/json" });
@@ -248,15 +249,32 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
         method: req.method,
       });
 
+      // RFC 7807-shaped errors (the ApiError contract — duck-typed because
+      // the class lives in consumer services, never importable here): the
+      // error IS the problem document. Its authored title/detail/severity/
+      // extra are the user-facing contract — the catch-all maps them through
+      // instead of degrading the title to the technical class name. The type
+      // stays canonically regenerated from internal_code: one uniform
+      // identity rule, zero wire drift from the shape clients already see.
+      const rfc = err as { title?: unknown; detail?: unknown; severity?: unknown; extra?: unknown };
       sendRfcError(
         res,
         status,
-        err instanceof Error ? err.name : "Internal Server Error",
-        err instanceof Error ? err.message : "An unexpected error occurred",
+        typeof rfc.title === "string" && rfc.title.length > 0
+          ? rfc.title
+          : err instanceof Error
+            ? err.name
+            : "Internal Server Error",
+        typeof rfc.detail === "string" && rfc.detail.length > 0
+          ? rfc.detail
+          : err instanceof Error
+            ? err.message
+            : "An unexpected error occurred",
         {
           internal_code: internalCode,
           instance: url.pathname,
-          severity: status >= 500 ? "HIGH" : "MEDIUM",
+          severity: typeof rfc.severity === "string" ? rfc.severity : status >= 500 ? "HIGH" : "MEDIUM",
+          extra: rfc.extra && typeof rfc.extra === "object" ? (rfc.extra as Record<string, unknown>) : undefined,
         },
       );
       }
