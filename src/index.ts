@@ -284,6 +284,34 @@ export {
   ed25519FingerprintHex,
   Ed25519InputError,
 } from "./crypto/ed25519-web.js";
+
+// Brick enrollment — wave-3 module certification (arch-module-certification.md
+// §9): runtime-key certification after proof. The plaintext core-NATS seam on
+// the hardcoded `service.enroll` subject is governed by construction — the
+// message codec is never involved because nothing secret ever transits.
+export {
+  ENROLL_SUBJECT,
+  ENROLL_QUEUE,
+  CERT_SIGNING_PURPOSE,
+  REGISTRY_SIGNING_PURPOSE,
+  generateRuntimeKeypair,
+  deriveBrickCertSeed,
+  deriveRegistrySignSeed,
+  artifactHashOfManifest,
+  verifyManifestSignature,
+  authorFingerprintOfManifest,
+  signCertificate,
+  verifyCertificateOffline,
+  signRowContent,
+  verifyRowContent,
+  enrollmentRequest,
+  enrollmentSubscribe,
+  type BrickManifestShape,
+  type EnrollmentRequest,
+  type EnrollmentResponse,
+  type EnrollmentRejectionCode,
+  type BrickRuntimeCertificate,
+} from "./brick/enrollment.js";
 export {
   ENTITY_EVENTS_FILTER,
   ENTITY_EVENTS_MAX_AGE_SECS,
