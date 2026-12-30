@@ -1,0 +1,140 @@
+---
+title: Brick Signing
+description: "Authoring-time provenance signatures — primebrick-brick keygen/sign/verify: the author key, the signed manifest over the artifact tree, and the fingerprint an admin compares at install time."
+---
+
+# Brick signing
+
+Every brick package carries a `brick-manifest.json` that binds the **author's
+ed25519 key** to every byte of the artifact tree — compiled backend, frontend
+assets, Dockerfile, license files. Any modification, deletion, or **addition**
+of a file after signing fails verification. This is the provenance contract
+behind brick certification: the installer never has to trust a channel, only
+a fingerprint the author published out-of-band.
+
+The `primebrick-brick` CLI ships inside the brick authoring dev-kit — it is
+never distributed standalone. Bricks themselves are docker containers, always;
+signing covers the assembled artifact tree, whatever form the packaging takes.
+
+## keygen — once in the authoring life
+
+```bash
+primebrick-brick keygen --key-id acme-author
+```
+
+```
+key_id:      acme-author
+public_key:  MCowBQYDK2VwAyEA2Cgen8mF3uZJkznmo8hzo+UIf++eRVNuG4n9HskqHhc=
+fingerprint: f857585f3a20a987f661441b68c4c0eb15e5d6f7e9932ab25b82d37b31a65be6
+custody:     written to ~/.primebrick/keys/acme-author.ed25519.pkcs8.b64
+```
+
+The private key is written to the **canonical custody home**
+(`~/.primebrick/keys/`) — outside every repository, outside the wipeable temp.
+It is never copied into an artifact and never committed. Running `keygen`
+again with the same `--key-id` is refused: overwriting a key would silently
+break every package ever signed with it. Pass `--force` only if you mean it.
+
+The **fingerprint** is the operator-facing string: the author publishes it on
+a channel she controls (project site, signed email). At install time the admin
+compares the fingerprint computed from the package against the published one —
+that comparison is the entire trust bootstrapping (TOFU).
+
+## sign — bind the key to every byte
+
+Assemble the package directory first (compiled artifacts, Dockerfile, docs,
+licenses — the tree exactly as it will ship), then:
+
+```bash
+primebrick-brick sign \
+  --dir ./dist-package \
+  --key-id acme-author \
+  --brick-code acme-crm \
+  --brick-name "Acme CRM" \
+  --brick-version 1.0.0 \
+  --author "Acme Ltd"
+```
+
+This writes `brick-manifest.json` into the tree root:
+
+```json
+{
+  "version": 1,
+  "brick": { "code": "acme-crm", "name": "Acme CRM", "version": "1.0.0", "author": "Acme Ltd" },
+  "key_id": "acme-author",
+  "algo": "sig:v1",
+  "issued_at": "2026-12-30T12:00:00.000Z",
+  "files": {
+    "Dockerfile": "<sha256-hex of the file bytes>",
+    "dist/backend/index.js": "<sha256-hex of the file bytes>"
+  },
+  "public_key": "MCowBQYDK2VwAyEA...",
+  "signature": "base64-ed25519-signature"
+}
+```
+
+Contract points that matter:
+
+- `files` covers **every file in the tree** — nested and hidden files
+  included, sha256 hex each. The only exclusion is `brick-manifest.json`
+  itself. Sign the assembled package directory, never the dev working tree:
+  what you sign is what ships.
+- `algo: "sig:v1"` pins the scheme with no agility: ed25519 (RFC 8032) over
+  the canonical JSON of everything except `signature`, sha256 file hashes.
+  Any future scheme change is a new `version`, never a parameter.
+- The signature covers `public_key` too — the key is bound to the payload
+  it signs; swapping the key breaks the signature.
+- The private key never travels: `sign` discovers it in the canonical home
+  from `--key-id` alone.
+
+## verify — the install-time mirror
+
+```bash
+primebrick-brick verify --dir ./dist-package
+```
+
+```
+verified:    acme-crm 1.0.0 by Acme Ltd
+files:       42 — every byte matches the signed manifest
+key_id:      acme-author
+fingerprint: f857585f3a20a987f661441b68c4c0eb15e5d6f7e9932ab25b82d37b31a65be6
+```
+
+Verification refuses (exit non-zero, every problem named) when:
+
+- a signed file's content changed — `hash mismatch: <path>`;
+- a signed file is missing — `missing file: <path>`;
+- an **extra file** appeared that was never signed —
+  `extra file: <path>` (a drop-in malicious file is tampering exactly like
+  a modified one);
+- the manifest itself was edited — `signature INVALID`.
+
+Authors use `verify` to check their own package before publishing; the same
+code path is what the platform runs at install time.
+
+## Programmatic verification — the ed25519 primitives
+
+The signature primitives are exported for services that verify signed
+artifacts at runtime (install-time checks, boot challenge-response). They are
+the TypeScript reference implementation of the `signature-ed25519` fabric
+contract — byte-exact across languages: a brick written in Python can verify
+what a TypeScript tool signed, bit for bit.
+
+```ts
+import { ed25519Verify, ed25519FingerprintHex } from "@primebrick/sdk";
+
+const rawPub = spkiBytes.subarray(spkiBytes.length - 32); // spki envelope tail
+const ok = await ed25519Verify(rawPub, messageBytes, signatureBytes);
+const fingerprint = await ed25519FingerprintHex(rawPub); // 64 lowercase hex chars
+```
+
+Verification failure is a boolean `false`, never an exception — exceptions
+(`Ed25519InputError`) are reserved for malformed input lengths. See the
+[API reference](./api-reference) for the full signatures.
+
+## Next steps
+
+- [Database migrations](./migrations) — the same signing pattern applied to
+  database patches (`primebrick-db sign`)
+- [API reference](./api-reference) — `ed25519Verify`, `ed25519Sign`,
+  `ed25519FingerprintHex`, `ed25519PublicFromSeed`

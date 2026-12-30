@@ -19,6 +19,9 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "primebrick-brick": "./dist/cli/primebrick-brick.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
