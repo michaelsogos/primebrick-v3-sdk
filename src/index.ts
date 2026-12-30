@@ -498,6 +498,8 @@ export {
   fetchTraced,
   natsCarrier,
   recordCarrier,
+  emitSecurityFinding,
+  type SecurityFindingSeverity,
   type TelemetryConfig,
 } from "./telemetry/otel.js";
 

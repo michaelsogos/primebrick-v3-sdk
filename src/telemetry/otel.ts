@@ -33,7 +33,7 @@ import {
 } from "@opentelemetry/sdk-trace-base";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
-import { LoggerProvider, BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
+import { LoggerProvider, BatchLogRecordProcessor, SimpleLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import type { MsgHdrs } from "@nats-io/transport-node";
 import { logger, setOtelLogSink, type LogLevel } from "../lifecycle/logger.js";
 
@@ -76,6 +76,7 @@ function registerGlobalsOnce(): void {
 
 let currentTracerProvider: BasicTracerProvider | null = null;
 let currentLoggerProvider: LoggerProvider | null = null;
+let currentFindingLoggerProvider: LoggerProvider | null = null;
 let restartChain: Promise<void> = Promise.resolve();
 let currentConfig: TelemetryConfig = { enabled: false };
 
@@ -94,6 +95,7 @@ function buildSampler(cfg: TelemetryConfig): Sampler {
 function buildPipeline(cfg: TelemetryConfig, serviceName: string, serviceVersion: string): {
   tracer: BasicTracerProvider;
   logs: LoggerProvider;
+  findingLogs: LoggerProvider;
 } {
   const resource = resourceFromAttributes({
     [ATTR_SERVICE_NAME]: serviceName,
@@ -126,7 +128,23 @@ function buildPipeline(cfg: TelemetryConfig, serviceName: string, serviceVersion
       : [],
   });
 
-  return { tracer, logs };
+  // Security findings travel on a DEDICATED non-batched pipeline: every
+  // finding is one OTLP export request of exactly one record. Downstream the
+  // collector relay file is line-based — one line per export request — and
+  // the SIEM decodes one event per line, so a finding must never share its
+  // line with operational records (multi-record lines decode ambiguously).
+  const findingLogs = new LoggerProvider({
+    resource,
+    processors: base
+      ? [
+          new SimpleLogRecordProcessor({
+            exporter: new OTLPLogExporter({ url: `${base}/v1/logs`, headers }),
+          }),
+        ]
+      : [],
+  });
+
+  return { tracer, logs, findingLogs };
 }
 
 async function registerInstrumentationsOnce(): Promise<void> {
@@ -171,6 +189,7 @@ export async function initTelemetry(
     const pipeline = buildPipeline(cfg, serviceName, serviceVersion);
     currentTracerProvider = pipeline.tracer;
     currentLoggerProvider = pipeline.logs;
+    currentFindingLoggerProvider = pipeline.findingLogs;
     proxyTracerProvider.setDelegate(pipeline.tracer);
     setOtelLogSink(otelLogSink);
     logger.info("OTel pipeline started", { tags: ["telemetry"], endpoint: cfg.otlp_endpoint ?? "none" });
@@ -198,18 +217,21 @@ export function restartTelemetry(
     const oldTracer = currentTracerProvider;
     const oldLogs = currentLoggerProvider;
     try {
+      const oldFindingLogs = currentFindingLoggerProvider;
       if (cfg.enabled) {
         const pipeline = buildPipeline(cfg, serviceName, serviceVersion);
         currentTracerProvider = pipeline.tracer;
         currentLoggerProvider = pipeline.logs;
+        currentFindingLoggerProvider = pipeline.findingLogs;
         proxyTracerProvider.setDelegate(pipeline.tracer);
       } else {
         currentTracerProvider = null;
         currentLoggerProvider = null;
+        currentFindingLoggerProvider = null;
         proxyTracerProvider.setDelegate(noopTracerProvider);
         setOtelLogSink(null);
       }
-      await Promise.allSettled([oldTracer?.shutdown(), oldLogs?.shutdown()]);
+      await Promise.allSettled([oldTracer?.shutdown(), oldLogs?.shutdown(), oldFindingLogs?.shutdown()]);
       logger.info("OTel pipeline restarted", { tags: ["telemetry"],
         enabled: cfg.enabled,
         endpoint: cfg.otlp_endpoint ?? "none",
@@ -232,9 +254,11 @@ export async function shutdownTelemetry(): Promise<void> {
   await Promise.allSettled([
     currentTracerProvider?.shutdown(),
     currentLoggerProvider?.shutdown(),
+    currentFindingLoggerProvider?.shutdown(),
   ]);
   currentTracerProvider = null;
   currentLoggerProvider = null;
+  currentFindingLoggerProvider = null;
 }
 
 // ─── OTel Logs bridge (SIEM) ────────────────────────────────────────────────
@@ -275,6 +299,75 @@ export const natsCarrier = {
     return out;
   },
 };
+
+// ─── Security finding emission (SIEM artifacts — TASK 6) ────────────────────
+
+/** Internal anomaly severity scale — the closed vocabulary of the security
+ *  taxonomy (bedivere security_anomalies). Duplicated here as a type-only
+ *  mirror: the SDK stays domain-free, the values are the wire contract. */
+export type SecurityFindingSeverity = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+
+/** OTel severityNumber mapping (spec scale 1-24: INFO 9-12, WARN 13-16,
+ *  ERROR 17-20, FATAL 21-24) — coarse but standard, never invented. */
+const FINDING_SEVERITY_NUMBER: Record<SecurityFindingSeverity, number> = {
+  LOW: 9,
+  MEDIUM: 13,
+  HIGH: 17,
+  CRITICAL: 21,
+};
+const FINDING_SEVERITY_TEXT: Record<SecurityFindingSeverity, string> = {
+  LOW: "INFO",
+  MEDIUM: "WARN",
+  HIGH: "ERROR",
+  CRITICAL: "FATAL",
+};
+
+let warnedInactiveFindingPipeline = false;
+
+/**
+ * Emit a security finding artifact into the OTLP logs pipeline — the SIEM
+ * emission primitive (arch-security-detection-alerting-breach-response TASK
+ * 6, R-D6/R-D9: emission standard-first, the boundary is the consumer's).
+ *
+ * The body is the pre-serialized OCSF Detection Finding JSON — it travels as
+ * the log record `body.stringValue`, the exact wire shape the downstream
+ * decoding chain consumes. Emission is DIRECT into the logger provider: it
+ * bypasses the operational logger on purpose — findings are machine
+ * artifacts for the SIEM plane, never console noise.
+ *
+ * Never throws, never blocks the detection path: with no active pipeline
+ * (telemetry disabled or no endpoint configured) the emit is a no-op and the
+ * degradation is visible exactly once per process — same doctrine as the
+ * mass-export threshold. The artifact stays internal-only in that case: the
+ * deployer who configures the OTLP endpoint receives the artifacts with zero
+ * re-instrumentation, as ratified.
+ */
+export function emitSecurityFinding(ocsfJsonBody: string, severity: SecurityFindingSeverity): void {
+  const provider = currentFindingLoggerProvider;
+  if (!provider) {
+    if (!warnedInactiveFindingPipeline) {
+      warnedInactiveFindingPipeline = true;
+      logger.warn(
+        "security finding emission inactive — OTel logs pipeline not configured (telemetry disabled or endpoint missing); artifacts stay internal-only",
+        { security_event: "security_finding_emission_inactive" },
+      );
+    }
+    return;
+  }
+  try {
+    provider.getLogger("primebrick.security").emit({
+      severityNumber: FINDING_SEVERITY_NUMBER[severity],
+      severityText: FINDING_SEVERITY_TEXT[severity],
+      body: ocsfJsonBody,
+      context: context.active(),
+    });
+  } catch (err) {
+    logger.warn("security finding emission failed — artifact stays internal-only", {
+      security_event: "security_finding_emission_failed",
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
 
 /** TextMapCarrier over plain Record<string,string> (e.g. fetch headers). */
 export const recordCarrier = {
