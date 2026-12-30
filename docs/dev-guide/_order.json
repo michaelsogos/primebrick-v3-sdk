@@ -14,6 +14,7 @@
     "vault-secrets",
     "migrations",
     "migration-degraded-drill",
+    "brick-signing",
     "translations",
     "currency",
     "nats-client",

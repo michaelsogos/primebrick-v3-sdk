@@ -273,6 +273,17 @@ export {
   FieldKeyDestroyedError,
   type FieldCryptoServiceDeps,
 } from "./crypto/field-crypto-service.js";
+// ed25519 signature primitives — the TypeScript reference implementation of
+// the `signature-ed25519` fabric contract (module certification program):
+// brick provenance signing, install-time verification, boot challenge-response.
+// Byte-exact across languages by contract — verify here what python/rust signed.
+export {
+  ed25519PublicFromSeed,
+  ed25519Sign,
+  ed25519Verify,
+  ed25519FingerprintHex,
+  Ed25519InputError,
+} from "./crypto/ed25519-web.js";
 export {
   ENTITY_EVENTS_FILTER,
   ENTITY_EVENTS_MAX_AGE_SECS,
