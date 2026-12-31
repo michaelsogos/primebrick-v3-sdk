@@ -16,6 +16,7 @@
  */
 import { readFileSync } from "node:fs";
 import { joinPath } from "../path/path-utils.js";
+import { extJsonParse } from "../json/ext-json.js";
 import { logger } from "../lifecycle/logger.js";
 import {
   generateRuntimeKeypair,
@@ -47,7 +48,7 @@ const MANIFEST_FILENAME = "brick-manifest.json";
 export function readBrickManifest(cwd: string): Record<string, unknown> | null {
   try {
     const raw = readFileSync(joinPath(cwd, MANIFEST_FILENAME), "utf8");
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const parsed = extJsonParse<Record<string, unknown>>(raw);
     if (typeof parsed !== "object" || parsed === null || typeof parsed.brick !== "object") return null;
     return parsed;
   } catch {
