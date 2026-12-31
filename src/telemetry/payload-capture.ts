@@ -20,6 +20,8 @@
  * by the time bytes reach the wire the secret is already gone.
  */
 
+import { extJsonParse, extJsonStringify } from "../json/ext-json.js";
+
 const SECRET_KEY_PATTERN = /password|secret|token|authorization|cookie|passphrase|api[-_]?key|client[-_]?secret/i;
 const REDACTED = "[redacted]";
 const TRUNCATED_MARKER = "…[truncated]";
@@ -90,8 +92,8 @@ export function preparePayloadForCapture(raw: string | undefined | null, overflo
   if (jsonShaped) {
     if (overflowed) return SKIPPED_OVERFLOW;
     try {
-      const parsed = JSON.parse(raw) as unknown;
-      const redacted = JSON.stringify(redactValue(parsed, ""));
+      const parsed = extJsonParse(raw) as unknown;
+      const redacted = extJsonStringify(redactValue(parsed, ""));
       // cap AFTER redaction: the output budget applies to the safe document,
       // never to bytes that could still carry secrets.
       return redacted.length > captureCapBytes ? redacted.slice(0, captureCapBytes) + TRUNCATED_MARKER : redacted;
