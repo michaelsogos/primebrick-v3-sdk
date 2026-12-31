@@ -48,7 +48,10 @@
  * carries the envelope format without a contract change.
  */
 
-import { randomBytesWeb, bytesToBase64url } from "../crypto/random-web.js";
+import { randomBytesWeb, bytesToBase64url, base64ToBytes } from "../crypto/random-web.js";
+import { aesGcmSeal, aesGcmOpen } from "../crypto/aes-gcm.js";
+import { buildWrappedBlob, parseWrappedBlob, isWrappedBlob } from "../kms/mesh-blob-format.js";
+import type { MeshRootStore } from "../kms/internal-kms-provider.js";
 import { NatsClient } from "../nats/nats-client.js";
 import { logger } from "../lifecycle/logger.js";
 
@@ -121,6 +124,65 @@ export const VAULT_SUBJECTS = {
 
 const TABLE = "secret_vault_generations";
 const CRYPTO_SCHEME_RAW = "raw-v1";
+const CRYPTO_SCHEME_WRAPPED = "wrapped:v1";
+
+/**
+ * Custody fail-closed violation (wave-5, FLE piece-11 ratified): a wrapped
+ * row cannot be opened — the mesh root generation that sealed it is absent
+ * from the local RAM view (never synced, retired, or the reader was wired
+ * without a mesh store at all). Machine-readable by class, never silent:
+ * consumers must stay unavailable and retry, never fall back to treating
+ * the wrapped blob as key material.
+ */
+export class VaultUnwrapUnavailableError extends Error {
+  constructor(detail: string) {
+    super(`VAULT_UNWRAP_UNAVAILABLE: ${detail}`);
+    this.name = "VaultUnwrapUnavailableError";
+  }
+}
+
+const WRAP_IV_BYTES = 12;
+
+/** Wrap one plaintext material string under the CURRENT mesh root generation.
+ *  Returns the self-describing blob, or null when no root exists in the local
+ *  mesh view (fresh install pre-genesis, sync not yet happened) — the caller
+ *  decides between skip-with-retry (graduated writer) and raw write (gate off). */
+async function wrapMaterialWithMesh(meshStore: MeshRootStore, plaintextMaterial: string): Promise<string | null> {
+  const generation = meshStore.currentGeneration();
+  if (generation === null) return null;
+  const root = meshStore.rootFor(generation);
+  if (!root) return null;
+  const iv = randomBytesWeb(WRAP_IV_BYTES);
+  const sealed = await aesGcmSeal(root, iv, new TextEncoder().encode(plaintextMaterial));
+  const payload = bytesToBase64url(Buffer.concat([Buffer.from(iv), Buffer.from(sealed)]));
+  return buildWrappedBlob(generation, payload);
+}
+
+/** Unwrap one self-describing blob — the inverse of wrapMaterialWithMesh.
+ *  Fail-closed typed: never returns garbage, never swallows. */
+async function unwrapMaterialWithMesh(meshStore: MeshRootStore, stored: string): Promise<string> {
+  let parsed;
+  try {
+    parsed = parseWrappedBlob(stored);
+  } catch (error) {
+    throw new VaultUnwrapUnavailableError(`malformed wrapped blob in vault row: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const root = meshStore.rootFor(parsed.generation);
+  if (!root) {
+    throw new VaultUnwrapUnavailableError(
+      `mesh root generation ${parsed.generation} absent from the local RAM view — sync missing or generation retired`,
+    );
+  }
+  const raw = base64ToBytes(parsed.payload);
+  const iv = raw.subarray(0, WRAP_IV_BYTES);
+  const sealed = raw.subarray(WRAP_IV_BYTES);
+  try {
+    const plaintext = await aesGcmOpen(root, iv, sealed);
+    return new TextDecoder().decode(plaintext);
+  } catch {
+    throw new VaultUnwrapUnavailableError(`GCM authentication failed on vault row sealed by mesh generation ${parsed.generation}`);
+  }
+}
 
 /**
  * Advisory lock identity — two-int form (namespace, resource). The namespace
@@ -170,6 +232,15 @@ export class SecretVault {
       /** Hint publisher — injectable for tests; defaults to the governed
        *  ephemeral broadcast. Metadata only, never material. */
       publishHint?: (ref: VaultSecretRef, meta: { generation: number; rotated_at: number }) => Promise<void>;
+      /** Local mesh RAM view (wave-5 custody) — required for wrapped writes
+       *  and migration. Absent = the writer behaves exactly as pre-wave
+       *  (raw-v1), which is also the graduation-off path. */
+      meshStore?: MeshRootStore;
+      /** Graduation gate — consulted freshly at every write decision, never
+       *  cached: the operator flip propagates without a restart. Absent or
+       *  false = raw writes (pre-wave behavior, byte-identical). True =
+       *  wrapped writes + migration/rewrap sweeps on every rotation pass. */
+      wrapGate?: () => Promise<boolean>;
     },
   ) {
     assertValidSchema(deps.schema);
@@ -203,6 +274,10 @@ export class SecretVault {
    */
   async rotateIfNeeded(policy: VaultEntryPolicy): Promise<{ rotated: boolean; generation: number | null }> {
     const { pool } = this.deps;
+    // Gate resolution BEFORE the critical section: the flip is an operator
+    // decision, not serialized state — a one-pass-stale read is harmless
+    // (the migration sweep converges the rows at the next cadence).
+    const wrapping = this.deps.meshStore !== undefined && this.deps.wrapGate !== undefined && (await this.deps.wrapGate());
     const client = await pool.connect();
     let rotated = false;
     let generation: number | null = null;
@@ -225,18 +300,45 @@ export class SecretVault {
       const due = currentGeneration === null || currentRotatedMs === null || Date.now() - currentRotatedMs >= policy.rotationMs;
       if (due) {
         const nextGeneration = (currentGeneration ?? 0) + 1;
-        // ON CONFLICT DO NOTHING + rowcount — defense in depth even against
-        // a writer bypassing the advisory lock: a lost race is detected,
-        // never silently overwritten.
-        const inserted = await client.query(
-          `INSERT INTO ${this.qualifiedTable} (scope, name, generation, material, rotated_at, crypto_scheme)
-           VALUES ($1, $2, $3, $4, now(), $5)
-           ON CONFLICT (scope, name, generation) DO NOTHING`,
-          [policy.ref.scope, policy.ref.name, nextGeneration, newMaterial(), CRYPTO_SCHEME_RAW],
-        );
-        if ((inserted.rowCount ?? 0) > 0) {
-          rotated = true;
-          generation = nextGeneration;
+        // wave-5 custody: gate-on writes wrap the material under the current
+        // mesh root BEFORE it ever touches the database — plaintext never
+        // persists in any form. Mesh unavailable (fresh install pre-genesis,
+        // sync gap) = skip-with-retry, never a raw fallback: the in-window
+        // rows keep the bus alive while the mesh converges.
+        const rawMaterial = newMaterial();
+        let storedMaterial = rawMaterial;
+        let scheme = CRYPTO_SCHEME_RAW;
+        let writeable = true;
+        if (wrapping) {
+          const blob = await wrapMaterialWithMesh(this.deps.meshStore!, rawMaterial);
+          if (blob) {
+            storedMaterial = blob;
+            scheme = CRYPTO_SCHEME_WRAPPED;
+          } else {
+            writeable = false;
+            logger.warn("secret vault rotation skipped — wrap gate on but no mesh root in local view; retry at next cadence", {
+              tags: ["secret-vault"],
+              scope: policy.ref.scope,
+              name: policy.ref.name,
+            });
+          }
+        }
+        if (writeable) {
+          // ON CONFLICT DO NOTHING + rowcount — defense in depth even against
+          // a writer bypassing the advisory lock: a lost race is detected,
+          // never silently overwritten.
+          const inserted = await client.query(
+            `INSERT INTO ${this.qualifiedTable} (scope, name, generation, material, rotated_at, crypto_scheme)
+             VALUES ($1, $2, $3, $4, now(), $5)
+             ON CONFLICT (scope, name, generation) DO NOTHING`,
+            [policy.ref.scope, policy.ref.name, nextGeneration, storedMaterial, scheme],
+          );
+          if ((inserted.rowCount ?? 0) > 0) {
+            rotated = true;
+            generation = nextGeneration;
+          } else {
+            generation = currentGeneration;
+          }
         } else {
           generation = currentGeneration;
         }
@@ -250,6 +352,13 @@ export class SecretVault {
          WHERE scope = $1 AND name = $2 AND rotated_at < now() - ($3 * interval '1 millisecond')`,
         [policy.ref.scope, policy.ref.name, policy.retentionMs],
       );
+      // wave-5 migration sweep — same pass, same lock: raw rows from the
+      // pre-wave world get rewrapped in place, and rows sealed under a mesh
+      // generation that is no longer current get re-sealed under the live
+      // one, so in-window rows never outlive the root that protects them.
+      if (wrapping) {
+        await this.migrateRowsTx(client, policy.ref);
+      }
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
@@ -277,6 +386,97 @@ export class SecretVault {
       });
     }
     return { rotated, generation };
+  }
+
+  /**
+   * Migration worker — tx-scoped, MUST run inside the owning advisory lock.
+   * Two row classes converge here:
+   *   1. raw-v1 plaintext rows (pre-wave writes or graduation-off writes) —
+   *      rewrapped under the current mesh root;
+   *   2. wrapped rows sealed under a mesh generation that is no longer
+   *      current — re-sealed under the live root, so the trim window of the
+   *      vault never outlives the mesh window that protects it.
+   * Rows sealed under an already-retired mesh generation are unopenable by
+   *   construction — logged loud and left for the trim, never silently dropped.
+   */
+  private async migrateRowsTx(client: SqlClientPort, ref: VaultSecretRef): Promise<number> {
+    const meshStore = this.deps.meshStore!;
+    const rows = await client.query(
+      `SELECT generation, material, crypto_scheme FROM ${this.qualifiedTable}
+       WHERE scope = $1 AND name = $2 ORDER BY generation`,
+      [ref.scope, ref.name],
+    );
+    const currentGen = meshStore.currentGeneration();
+    if (currentGen === null) return 0;
+    let migrated = 0;
+    for (const row of rows.rows) {
+      const generation = Number(row.generation);
+      const stored = String(row.material);
+      let plaintext: string | null = null;
+      let needsRewrap = false;
+      if (!isWrappedBlob(stored)) {
+        plaintext = stored;
+        needsRewrap = true;
+      } else {
+        let blobGen: number | null = null;
+        try {
+          blobGen = parseWrappedBlob(stored).generation;
+        } catch {
+          blobGen = null;
+        }
+        if (blobGen !== null && blobGen !== currentGen) {
+          try {
+            plaintext = await unwrapMaterialWithMesh(meshStore, stored);
+            needsRewrap = true;
+          } catch (error) {
+            logger.warn("secret vault migration: row sealed under retired/unavailable mesh root — left for trim, never silently dropped", {
+              tags: ["secret-vault"],
+              scope: ref.scope,
+              name: ref.name,
+              generation,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      }
+      if (!needsRewrap || plaintext === null) continue;
+      const blob = await wrapMaterialWithMesh(meshStore, plaintext);
+      if (!blob) break; // root vanished mid-pass — next cadence converges
+      const updated = await client.query(
+        `UPDATE ${this.qualifiedTable} SET material = $4, crypto_scheme = $5
+         WHERE scope = $1 AND name = $2 AND generation = $3`,
+        [ref.scope, ref.name, generation, blob, CRYPTO_SCHEME_WRAPPED],
+      );
+      if ((updated.rowCount ?? 0) > 0) migrated++;
+    }
+    if (migrated > 0) {
+      logger.info("secret vault migration sweep committed", { tags: ["secret-vault"], scope: ref.scope, name: ref.name, migrated });
+    }
+    return migrated;
+  }
+
+  /**
+   * Public migration entry — one self-contained pass over one ref, for boot
+   * wiring and operator-driven convergence. Inert by construction when the
+   * graduation gate is off or no mesh store is wired.
+   */
+  async migrateToWrapped(ref: VaultSecretRef): Promise<{ migrated: number }> {
+    if (!this.deps.meshStore || !this.deps.wrapGate) return { migrated: 0 };
+    if (!(await this.deps.wrapGate())) return { migrated: 0 };
+    const { pool } = this.deps;
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock($1, $2)", [LOCK_NAMESPACE, lockKeyOf(ref)]);
+      const migrated = await this.migrateRowsTx(client, ref);
+      await client.query("COMMIT");
+      return { migrated };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   /** Boot provisioning — ensure every owned ref has live material. */
@@ -331,16 +531,21 @@ export class SecretVault {
  */
 export class SecretVaultReader {
   private readonly qualifiedTable: string;
-  private readonly deps: { pool: SqlPoolPort; schema: string };
+  private readonly deps: { pool: SqlPoolPort; schema: string; meshStore?: MeshRootStore };
 
-  constructor(deps: { pool: SqlPoolPort; schema: string }) {
+  constructor(deps: { pool: SqlPoolPort; schema: string; meshStore?: MeshRootStore }) {
     assertValidSchema(deps.schema);
     this.deps = deps;
     this.qualifiedTable = `${deps.schema}.${TABLE}`;
   }
 
   /** null when the ref has no material yet (pre-boot or after a wipe — the
-   *  owning writer self-heals it; consumers stay unavailable and retry). */
+   *  owning writer self-heals it; consumers stay unavailable and retry).
+   *
+   *  wave-5 custody: rows are self-describing per record — `wrapped:v1`
+   *  blobs open through the wired mesh RAM view, raw rows pass through
+   *  unchanged (graduation window tolerance). A wrapped row without mesh
+   *  root material is a typed fail-closed violation, never silent garbage. */
   async readGenerations(ref: VaultSecretRef): Promise<VaultGenerations | null> {
     const result = await this.deps.pool.query(
       `SELECT generation, material FROM ${this.qualifiedTable}
@@ -351,7 +556,17 @@ export class SecretVaultReader {
     if (result.rows.length === 0) return null;
     const generations: Record<string, string> = {};
     for (const row of result.rows) {
-      generations[String(Number(row.generation))] = String(row.material);
+      const stored = String(row.material);
+      if (isWrappedBlob(stored)) {
+        if (!this.deps.meshStore) {
+          throw new VaultUnwrapUnavailableError(
+            `wrapped vault rows present for ${ref.scope}/${ref.name} but the reader has no mesh store wired — custody configuration defect`,
+          );
+        }
+        generations[String(Number(row.generation))] = await unwrapMaterialWithMesh(this.deps.meshStore, stored);
+      } else {
+        generations[String(Number(row.generation))] = stored;
+      }
     }
     return {
       generation: Number(result.rows[0].generation),

@@ -9,7 +9,8 @@
       "allowPaths": [
         "translations/translations-service.ts",
         "secrets/secret-vault.ts",
-        "microservice/vault-boot.ts"
+        "microservice/vault-boot.ts",
+        "microservice/create-microservice.ts"
       ]
     },
     "raw-sql": {
