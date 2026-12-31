@@ -35,8 +35,7 @@
         "docs-pack/serve-docs-pack.ts",
         "lifecycle/logger.ts",
         "microservice/create-microservice.ts",
-        "nats/__tests__/message-codec.test.ts",
-        "brick/runtime-identity.ts"
+        "nats/__tests__/message-codec.test.ts"
       ]
     },
     "no-fnf-nats-publish": {
