@@ -2,15 +2,19 @@
  * OpenTelemetry init/restart with hot-swap support.
  *
  * Key constraint: `@opentelemetry/api` globals (tracer provider, context
- * manager, propagator) can be registered ONLY ONCE. To support config
- * changes without restarting the process we register the globals once —
- * behind a `ProxyTracerProvider` whose delegate we swap on every restart.
+ * manager, propagator) can be registered ONLY ONCE. Hot-swap is implemented
+ * with an SDK-owned facade (`HotSwapTracerProvider`): consumers capture
+ * facade tracers once, the facade re-resolves the CURRENT pipeline on every
+ * startSpan — so pipeline rebuilds apply fleet-wide without process restarts
+ * and without orphaned tracers. (The otel-api ProxyTracerProvider pattern
+ * provably cannot do this — see the facade comment below for the measured
+ * anatomy.)
  *
  * - Context manager (AsyncLocalStorage) + W3C propagator are ALWAYS
  *   registered, even when telemetry is disabled: log correlation and
  *   `traceparent` propagation on NATS/HTTP must keep working.
- * - `telemetry_enabled=false` → delegate stays the built-in noop; zero
- *   exporter overhead.
+ * - `telemetry_enabled=false` → no pipeline; facade resolves to noop tracers,
+ *   zero exporter overhead.
  * - Auto-instrumentations are registered once, Node only (Bun's module
  *   system doesn't reliably support require-patching; Bun.serve/node:http
  *   are covered by our manual server span in `createHttpServer`).
@@ -19,11 +23,22 @@
  * rows, distributed via NATS `config.get` + `config.changed` broadcast).
  */
 
-import { context, propagation, trace, ProxyTracerProvider, type Context } from "@opentelemetry/api";
+import {
+  context,
+  propagation,
+  trace,
+  ProxyTracerProvider,
+  type Context,
+  type Span,
+  type SpanOptions,
+  type Tracer,
+  type TracerOptions,
+  type TracerProvider,
+} from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { W3CTraceContextPropagator, CompositePropagator, W3CBaggagePropagator } from "@opentelemetry/core";
 import { resourceFromAttributes } from "@opentelemetry/resources";
-import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from "@opentelemetry/semantic-conventions";
+import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION, ATTR_SERVICE_INSTANCE_ID } from "@opentelemetry/semantic-conventions";
 import { BasicTracerProvider, BatchSpanProcessor, type Sampler } from "@opentelemetry/sdk-trace-base";
 import {
   AlwaysOnSampler,
@@ -36,6 +51,7 @@ import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
 import { LoggerProvider, BatchLogRecordProcessor, SimpleLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import type { MsgHdrs } from "@nats-io/transport-node";
 import { logger, setOtelLogSink, type LogLevel } from "../lifecycle/logger.js";
+import { getInstanceId } from "../service/instance-identity.js";
 
 // ─── Config shape (stored in BE config_entries, shared via SharedConfig) ────
 
@@ -53,10 +69,75 @@ export interface TelemetryConfig {
 }
 
 // ─── One-time global registration ───────────────────────────────────────────
+//
+// Hot-swap tracer facade — the correct primitive that otel-api 1.9.1's
+// ProxyTracerProvider can never be (measured 2026-12-31, bytes verified in
+// the running containers): ProxyTracer caches its delegate FOREVER at first
+// resolution, ProxyTracerProvider.getTracer returns concrete delegate
+// tracers whenever a delegate is set, and setDelegate never propagates to
+// already-resolved tracers. Long-lived consumers (module-level natsTracer,
+// createHttpServer's captured tracer) therefore stay bound to the boot-time
+// pipeline — and restartTelemetry's shutdown of the retired provider orphans
+// them within minutes. Measured fleet-wide effect: bricks emitted spans only
+// in the boot→first-restart window; zero brick spans in 2h of steady state.
+//
+// The facade implements the standard Tracer interface and re-resolves the
+// CURRENT pipeline on every startSpan — consumers cache the facade forever,
+// the pipeline behind it can be rebuilt and shut down at any cadence.
+// In-flight spans still end on the provider that created them (correct OTel
+// semantics); only spans created in the sub-second window of a provider swap
+// can retire with the old pipeline — by design.
 
-const proxyTracerProvider = new ProxyTracerProvider();
-/** Empty proxy used as the "disabled" delegate — produces noop tracers. */
-const noopTracerProvider = new ProxyTracerProvider();
+let currentTracerProvider: BasicTracerProvider | null = null;
+let currentLoggerProvider: LoggerProvider | null = null;
+let currentFindingLoggerProvider: LoggerProvider | null = null;
+let restartChain: Promise<void> = Promise.resolve();
+let currentConfig: TelemetryConfig = { enabled: false };
+
+// A ProxyTracerProvider whose delegate is NEVER set: its tracers permanently
+// resolve to the api's internal noop — the correct disabled fallback without
+// recursion into the facade (which IS the global provider).
+const fallbackNoopTracer = new ProxyTracerProvider().getTracer("primebrick-sdk");
+
+class HotSwapTracer {
+  constructor(
+    private readonly tracerName: string,
+    private readonly tracerVersion?: string,
+    private readonly tracerOptions?: TracerOptions,
+  ) {}
+
+  private resolve(): Tracer {
+    // Fallback when no pipeline exists: a genuine NoopTracer — NEVER the
+    // global provider, which IS this facade (resolution would recurse).
+    const provider = currentTracerProvider;
+    if (provider) return provider.getTracer(this.tracerName, this.tracerVersion, this.tracerOptions);
+    return fallbackNoopTracer;
+  }
+
+  startSpan(name: string, options?: SpanOptions, ctx?: Context): Span {
+    return this.resolve().startSpan(name, options, ctx);
+  }
+
+  startActiveSpan(...args: unknown[]): unknown {
+    const tracer = this.resolve();
+    return Reflect.apply(tracer.startActiveSpan, tracer, args as never);
+  }
+}
+
+class HotSwapTracerProvider implements TracerProvider {
+  private readonly cache = new Map<string, Tracer>();
+
+  getTracer(name: string, version?: string, options?: TracerOptions): Tracer {
+    const key = `${name}\x00${version ?? ""}`;
+    let tracer = this.cache.get(key);
+    if (!tracer) {
+      tracer = new HotSwapTracer(name, version, options) as unknown as Tracer;
+      this.cache.set(key, tracer);
+    }
+    return tracer;
+  }
+}
+
 let globalsRegistered = false;
 let instrumentationsRegistered = false;
 
@@ -69,16 +150,8 @@ function registerGlobalsOnce(): void {
       propagators: [new W3CTraceContextPropagator(), new W3CBaggagePropagator()],
     }),
   );
-  trace.setGlobalTracerProvider(proxyTracerProvider);
+  trace.setGlobalTracerProvider(new HotSwapTracerProvider());
 }
-
-// ─── Current pipeline (swappable) ───────────────────────────────────────────
-
-let currentTracerProvider: BasicTracerProvider | null = null;
-let currentLoggerProvider: LoggerProvider | null = null;
-let currentFindingLoggerProvider: LoggerProvider | null = null;
-let restartChain: Promise<void> = Promise.resolve();
-let currentConfig: TelemetryConfig = { enabled: false };
 
 function buildSampler(cfg: TelemetryConfig): Sampler {
   const ratio = cfg.sampler_arg ?? 1;
@@ -97,9 +170,18 @@ function buildPipeline(cfg: TelemetryConfig, serviceName: string, serviceVersion
   logs: LoggerProvider;
   findingLogs: LoggerProvider;
 } {
+  // service.instance.id + host.name — the OTel semconv identity pair that
+  // makes replicas distinguishable downstream (traces/logs/metrics alike).
+  // getInstanceId() is the platform instance identity (instance-identity.ts):
+  // env-derived, synchronous, cached — available from the first instant of
+  // the process, identical to the identity the instance-pin architecture
+  // routes on. In containers HOSTNAME is the container identity by docker
+  // construction; bare hosts get a random-suffixed stable token.
   const resource = resourceFromAttributes({
     [ATTR_SERVICE_NAME]: serviceName,
     [ATTR_SERVICE_VERSION]: serviceVersion,
+    [ATTR_SERVICE_INSTANCE_ID]: getInstanceId(),
+    "host.name": process.env.HOSTNAME ?? process.env.COMPUTERNAME ?? "",
   });
 
   const base = cfg.otlp_endpoint?.replace(/\/+$/, "");
@@ -190,7 +272,6 @@ export async function initTelemetry(
     currentTracerProvider = pipeline.tracer;
     currentLoggerProvider = pipeline.logs;
     currentFindingLoggerProvider = pipeline.findingLogs;
-    proxyTracerProvider.setDelegate(pipeline.tracer);
     setOtelLogSink(otelLogSink);
     logger.info("OTel pipeline started", { tags: ["telemetry"], endpoint: cfg.otlp_endpoint ?? "none" });
   } catch (err) {
@@ -220,15 +301,15 @@ export function restartTelemetry(
       const oldFindingLogs = currentFindingLoggerProvider;
       if (cfg.enabled) {
         const pipeline = buildPipeline(cfg, serviceName, serviceVersion);
+        // The facade resolves currentTracerProvider at every startSpan —
+        // assignment IS the swap; no delegate propagation exists or is needed.
         currentTracerProvider = pipeline.tracer;
         currentLoggerProvider = pipeline.logs;
         currentFindingLoggerProvider = pipeline.findingLogs;
-        proxyTracerProvider.setDelegate(pipeline.tracer);
       } else {
         currentTracerProvider = null;
         currentLoggerProvider = null;
         currentFindingLoggerProvider = null;
-        proxyTracerProvider.setDelegate(noopTracerProvider);
         setOtelLogSink(null);
       }
       await Promise.allSettled([oldTracer?.shutdown(), oldLogs?.shutdown(), oldFindingLogs?.shutdown()]);

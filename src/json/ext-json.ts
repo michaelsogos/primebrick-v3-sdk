@@ -22,6 +22,7 @@
  */
 
 import type { Request, Response, NextFunction } from "express";
+import { context as otelContext } from "@opentelemetry/api";
 
 export { extJsonParse, extJsonStringify } from "@primebrick/core";
 import { extJsonParse, extJsonStringify } from "@primebrick/core";
@@ -78,10 +79,20 @@ export function extJsonMiddleware() {
 export function extJsonBodyParser(opts: { limit?: string | number } = {}) {
   const limit = opts.limit ?? "1mb";
   return async (req: Request, _res: Response, next: NextFunction) => {
+    // OTel context bridge: in Bun the request stream events (`data`/`end`)
+    // are emitted from native socket machinery that AsyncLocalStorage does
+    // not track — any continuation started inside those listeners loses the
+    // active context (reproduced in isolation 2026-12-31, tracing E2E wave).
+    // Capture the context here — middleware entry is still inside the chain
+    // — and re-enter it on every next() so downstream runs in the trace.
+    const entryContext = otelContext.active();
+    const nextInContext: NextFunction = (err?: unknown) => {
+      otelContext.with(entryContext, () => next(err as never));
+    };
     // Only parse for application/json content type
     const contentType = req.headers["content-type"] ?? "";
     if (!contentType.includes("application/json")) {
-      return next();
+      return nextInContext();
     }
 
     // Skip if body is already parsed (e.g. by express.json() earlier)
@@ -92,7 +103,7 @@ export function extJsonBodyParser(opts: { limit?: string | number } = {}) {
       // for routes that need BigInt, or to use it as a per-route middleware
       // BEFORE validateBody. If express.json() already ran, we leave the body
       // as-is (native JSON — large integers may have lost precision).
-      return next();
+      return nextInContext();
     }
 
     // Read the raw body from the stream
@@ -109,7 +120,7 @@ export function extJsonBodyParser(opts: { limit?: string | number } = {}) {
             status?: number;
           };
           err.status = 413;
-          next(err);
+          nextInContext(err);
           resolve();
           return;
         }
@@ -125,16 +136,16 @@ export function extJsonBodyParser(opts: { limit?: string | number } = {}) {
           } catch (err) {
             const e = new Error("Invalid JSON body") as Error & { status?: number };
             e.status = 400;
-            next(e);
+            nextInContext(e);
             resolve();
             return;
           }
         }
-        next();
+        nextInContext();
         resolve();
       });
       req.on("error", (err) => {
-        next(err);
+        nextInContext(err);
         resolve();
       });
     });
