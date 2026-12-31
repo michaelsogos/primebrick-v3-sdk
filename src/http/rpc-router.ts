@@ -52,6 +52,7 @@ import {
   type TrafficPort,
 } from "./traffic/rate-limit.js";
 import { logger } from "../lifecycle/logger.js";
+import { stashRequestBodyCapture } from "../telemetry/payload-capture.js";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -411,7 +412,11 @@ function compilePath(path: string): { regex: RegExp; paramNames: string[] } {
 async function readTextBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString("utf-8");
+  const text = Buffer.concat(chunks).toString("utf-8");
+  // Journal capture funnel — the capture never taps the stream; it stashes
+  // the exact copy this reader already materialized (see payload-capture).
+  stashRequestBodyCapture(req, text);
+  return text;
 }
 
 async function readBinaryBody(req: IncomingMessage): Promise<Buffer> {
