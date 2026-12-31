@@ -15,6 +15,7 @@ import {
   type InboundMessagePayload,
 } from "./message-codec.js";
 import { natsCarrier, extractNatsContext } from "../telemetry/otel.js";
+import { preparePayloadForCapture, payloadCaptureEnabled } from "../telemetry/payload-capture.js";
 import { internalIdentityHeaders } from "../http/internal-client.js";
 import { resolvePinChainTarget, stampPinChainHeaders } from "./pin-chain.js";
 
@@ -341,14 +342,50 @@ export class NatsClient {
     // zero call-site plumbing. Already-pinned subjects never re-pin.
     subject = resolvePinChainTarget(subject) ?? subject;
     hdrs = stampPinChainHeaders(hdrs);
-    const outbound = await encodeOutboundMessage(data, hdrs);
-    const natsHeaders = headers();
-    for (const [key, value] of Object.entries(outbound.transportHeaders)) {
-      natsHeaders.set(key, value);
+    // Producer span — the messaging-semconv shape of the async handoff: the
+    // consumer span downstream becomes ITS child (the injected context is the
+    // producer span's own, never the ambient one), so the queue hop is visible
+    // in the trace instead of collapsing the consumer directly onto the
+    // producer's parent. Noop cost when telemetry is off.
+    const span = natsTracer.startSpan(`nats.publish ${subject}`, {
+      kind: SpanKind.PRODUCER,
+      attributes: { "messaging.system": "nats", "messaging.destination.name": subject },
+    });
+    try {
+      await context.with(trace.setSpan(context.active(), span), async () => {
+        const outbound = await encodeOutboundMessage(data, hdrs);
+        if (payloadCaptureEnabled()) {
+          // journal: the emitted event payload is part of the story — the
+          // user requirement is "quali eventi ha emesso" visible in the trace,
+          // never just "a publish happened". Captured on the PLAINTEXT data
+          // object pre-encryption: the wire bytes are the encrypted envelope
+          // (ciphertext is journal-useless), and redaction runs in-process
+          // before anything leaves — the at-rest encryption posture and the
+          // capture redaction posture never weaken each other.
+          let plaintext: string | undefined;
+          try {
+            plaintext = extJsonStringify(data);
+          } catch {
+            plaintext = undefined;
+          }
+          const captured = preparePayloadForCapture(plaintext);
+          if (captured !== undefined) span.setAttribute("messaging.payload", captured);
+        }
+        const natsHeaders = headers();
+        for (const [key, value] of Object.entries(outbound.transportHeaders)) {
+          natsHeaders.set(key, value);
+        }
+        injectIdentity(natsHeaders);
+        injectInto(natsHeaders);
+        nc.publish(subject, outbound.payload, { headers: natsHeaders });
+      });
+    } catch (error) {
+      span.recordException(error as Error);
+      span.setStatus({ code: SpanStatusCode.ERROR });
+      throw error;
+    } finally {
+      span.end();
     }
-    injectIdentity(natsHeaders);
-    injectInto(natsHeaders);
-    nc.publish(subject, outbound.payload, { headers: natsHeaders });
   }
 
   /**
@@ -550,23 +587,57 @@ export class NatsClient {
     }
     const js = NatsClient.getJetStream();
     hdrs = stampPinChainHeaders(hdrs);
-    const outbound = await encodeOutboundMessage(data, hdrs);
-    const natsHeaders = headers();
-    for (const [key, value] of Object.entries(outbound.transportHeaders)) {
-      natsHeaders.set(key, value);
-    }
-    injectIdentity(natsHeaders);
-    injectInto(natsHeaders);
+    // Producer span — same messaging-semconv shape as the ephemeral path:
+    // the injected context is the producer span's own, so the durable
+    // handoff is visible in the trace and consumers link underneath it.
+    const span = natsTracer.startSpan(`nats.publish ${subject}`, {
+      kind: SpanKind.PRODUCER,
+      attributes: { "messaging.system": "nats", "messaging.destination.name": subject },
+    });
     let ack;
     try {
-      ack = await js.publish(subject, outbound.payload, { headers: natsHeaders });
-    } catch (err) {
-      // The client's own uncaptured signal — reclassify into the sdk-owned
-      // error so consumers never depend on transport internals.
-      if ((err as Error | undefined)?.constructor?.name === "JetStreamNotEnabled") {
-        throw new UncapturedSubjectError(subject, "transport refused the publish");
-      }
-      throw err;
+      ack = await context.with(trace.setSpan(context.active(), span), async () => {
+        const outbound = await encodeOutboundMessage(data, hdrs);
+        if (payloadCaptureEnabled()) {
+          // journal: the emitted event payload is part of the story — the
+          // user requirement is "quali eventi ha emesso" visible in the trace,
+          // never just "a publish happened". Captured on the PLAINTEXT data
+          // object pre-encryption: the wire bytes are the encrypted envelope
+          // (ciphertext is journal-useless), and redaction runs in-process
+          // before anything leaves — the at-rest encryption posture and the
+          // capture redaction posture never weaken each other.
+          let plaintext: string | undefined;
+          try {
+            plaintext = extJsonStringify(data);
+          } catch {
+            plaintext = undefined;
+          }
+          const captured = preparePayloadForCapture(plaintext);
+          if (captured !== undefined) span.setAttribute("messaging.payload", captured);
+        }
+        const natsHeaders = headers();
+        for (const [key, value] of Object.entries(outbound.transportHeaders)) {
+          natsHeaders.set(key, value);
+        }
+        injectIdentity(natsHeaders);
+        injectInto(natsHeaders);
+        try {
+          return await js.publish(subject, outbound.payload, { headers: natsHeaders });
+        } catch (err) {
+          // The client's own uncaptured signal — reclassify into the sdk-owned
+          // error so consumers never depend on transport internals.
+          if ((err as Error | undefined)?.constructor?.name === "JetStreamNotEnabled") {
+            throw new UncapturedSubjectError(subject, "transport refused the publish");
+          }
+          throw err;
+        }
+      });
+    } catch (error) {
+      span.recordException(error as Error);
+      span.setStatus({ code: SpanStatusCode.ERROR });
+      throw error;
+    } finally {
+      span.end();
     }
     // Malformed ack — no stream sequence means the message was NOT stored in
     // any stream even though the server answered (observed live when core

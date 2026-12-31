@@ -643,6 +643,8 @@ export async function createMicroservice(
       otlp_headers: t?.otlp_headers,
       sampler: t?.sampler,
       sampler_arg: t?.sampler_arg,
+      capture_payloads: t?.capture_payloads,
+      capture_payload_cap_bytes: t?.capture_payload_cap_bytes,
     };
     void restartTelemetry(cfg, options.serviceName, serviceVersionEarly);
     // Logger identity stays package.json-derived (logger.ts) — never
@@ -1296,13 +1298,19 @@ export async function createMicroservice(
   } catch (error) {
     logger.error("Failed to register service", { tags: ["core"], error: error });
   }
-  registrar.startHeartbeat();
+  // NOTE: registrar.startHeartbeat() fires at the END of boot (before
+  // `return ctx`) — never here. The first heartbeat is immediate, and its
+  // healthcheck drives migration auto-recovery, which requires
+  // `deferredOnReady` already assigned: firing here raced the remaining
+  // boot steps and silently killed the self-heal (2026-12-31 forensics —
+  // the race flipped as boot gained steps, extraction stopped observing
+  // remediation entirely).
 
   // Mesh census (S7) — the passive heartbeat-fed census the pin-chain
   // publish resolution reads. Wired HERE, universally: heartbeats are the
   // mesh's own presence signal, the subscription is one cheap core-NATS
   // fanout copy, and the brick never touches any database for it. Started
-  // after the heartbeat machinery because both live on the same governed
+  // after the registrar construction because both live on the same governed
   // connection and key material — decode ordering is boot ordering.
   {
     const { startMeshCensus } = await import("../service/mesh-census.js");
@@ -1402,6 +1410,14 @@ export async function createMicroservice(
       { tags: ["core", "db-migration"], error: migrationState.lastError },
     );
   }
+
+  // Heartbeat loop starts LAST: the first heartbeat is immediate and its
+  // healthcheck drives migration auto-recovery, which requires
+  // `deferredOnReady` assigned (and, on the healthy path, already invoked
+  // by the boot itself). Firing it earlier wasted the one heartbeat inside
+  // the extraction/measurement window — and in production postponed the
+  // self-heal by a full interval for no reason.
+  registrar.startHeartbeat();
 
   return ctx;
 }
