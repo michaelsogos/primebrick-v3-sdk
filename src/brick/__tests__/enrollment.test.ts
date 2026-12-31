@@ -14,6 +14,9 @@ import {
   verifyManifestSignature,
   authorFingerprintOfManifest,
   signCertificate,
+  signEnrollmentPop,
+  verifyEnrollmentPop,
+  buildEnrollmentRequest,
   verifyCertificateOffline,
   signRowContent,
   verifyRowContent,
@@ -207,5 +210,83 @@ describe("registry-row signatures", () => {
     expect(await verifyRowContent(tampered, sig, pub)).toBe(false);
     const tampered2 = { ...content, fingerprint: "attacker-fingerprint" };
     expect(await verifyRowContent(tampered2, sig, pub)).toBe(false);
+  });
+});
+
+describe("proof-of-possession — CSR semantics (wave-4)", () => {
+  async function fixtureSignedManifest() {
+    const seed = new Uint8Array(32).fill(7);
+    const rawPub = await ed25519PublicFromSeed(seed);
+    const spki = new Uint8Array(12 + 32);
+    spki.set([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00], 0);
+    spki.set(rawPub, 12);
+    const manifest: Record<string, unknown> = {
+      version: 1,
+      brick: { code: "specbrick", name: "Spec Brick", version: "1.0.0", author: "spec-author" },
+      key_id: "spec-key",
+      algo: "sig:v1",
+      issued_at: "2026-12-31T00:00:00.000Z",
+      files: { "index.js": "abc123" },
+      public_key: Buffer.from(spki).toString("base64"),
+    };
+    const { canonicalJson } = await import("@primebrick/dal-pg");
+    const message = new Uint8Array(Buffer.from(canonicalJson(manifest), "utf8"));
+    const sig = await ed25519Sign(seed, message);
+    return { ...manifest, signature: Buffer.from(sig).toString("base64") };
+  }
+
+  test("buildEnrollmentRequest produces a request whose pop verifies", async () => {
+    const manifest = await fixtureSignedManifest();
+    const keypair = await generateRuntimeKeypair();
+    const req = await buildEnrollmentRequest(manifest, keypair);
+    expect(typeof req.pop_signature).toBe("string");
+    expect(await verifyEnrollmentPop(req)).toBe(true);
+  });
+
+  test("a 1-char corruption of the pop dies", async () => {
+    const manifest = await fixtureSignedManifest();
+    const keypair = await generateRuntimeKeypair();
+    const req = await buildEnrollmentRequest(manifest, keypair);
+    const pop = req.pop_signature;
+    const corrupted = { ...req, pop_signature: (pop[0] === "A" ? "B" : "A") + pop.slice(1) };
+    expect(await verifyEnrollmentPop(corrupted)).toBe(false);
+  });
+
+  test("a pop signed by a DIFFERENT key than the certified one dies", async () => {
+    const manifest = await fixtureSignedManifest();
+    const keypair = await generateRuntimeKeypair();
+    const other = await generateRuntimeKeypair();
+    const unsigned = {
+      version: 1 as const,
+      module_code: "specbrick",
+      artifact_hash: artifactHashOfManifest(manifest),
+      runtime_public_key: keypair.publicKeySpkiBase64,
+      manifest,
+    };
+    // signed by `other` but certifies `keypair` — the imposter construction
+    const foreignPop = await signEnrollmentPop(unsigned, other.seed);
+    expect(await verifyEnrollmentPop({ ...unsigned, pop_signature: foreignPop })).toBe(false);
+  });
+
+  test("a mutation of any certified field after signing breaks the pop", async () => {
+    const manifest = await fixtureSignedManifest();
+    const keypair = await generateRuntimeKeypair();
+    const req = await buildEnrollmentRequest(manifest, keypair);
+    const mutated = { ...req, module_code: "evilbrick" };
+    expect(await verifyEnrollmentPop(mutated)).toBe(false);
+  });
+
+  test("sign/verify pop roundtrip is deterministic in shape — spki extraction is internal", async () => {
+    const manifest = await fixtureSignedManifest();
+    const keypair = await generateRuntimeKeypair();
+    const unsigned = {
+      version: 1 as const,
+      module_code: "specbrick",
+      artifact_hash: artifactHashOfManifest(manifest),
+      runtime_public_key: keypair.publicKeySpkiBase64,
+      manifest,
+    };
+    const pop = await signEnrollmentPop(unsigned, keypair.seed);
+    expect(await verifyEnrollmentPop({ ...unsigned, pop_signature: pop })).toBe(true);
   });
 });

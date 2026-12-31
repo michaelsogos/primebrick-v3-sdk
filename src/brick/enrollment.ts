@@ -62,6 +62,12 @@ export interface EnrollmentRequest {
   artifact_hash: string;
   runtime_public_key: string; // spki base64 — public data, may travel plaintext
   manifest: Record<string, unknown>; // the full signed brick-manifest.json
+  /** Proof-of-possession (CSR semantics, wave-4): ed25519 signature by the
+   *  runtime private key over canonicalJson of everything except this field.
+   *  The certificate is issued only to whoever demonstrates possession of
+   *  the key being certified — a replayed request certifies a key the
+   *  imposter does not own and is therefore worthless to them. */
+  pop_signature: string;
 }
 
 export interface BrickRuntimeCertificate {
@@ -82,6 +88,7 @@ export type EnrollmentResponse =
 
 export type EnrollmentRejectionCode =
   | "enroll_malformed_request"
+  | "enroll_bad_pop"
   | "enroll_bad_manifest"
   | "enroll_untrusted_author"
   | "enroll_not_installed"
@@ -209,6 +216,51 @@ export async function verifyRowContent(
   } catch {
     return false;
   }
+}
+
+// ─── proof-of-possession — CSR semantics (wave-4) ───────────────────────
+/** Sign the proof-of-possession: ed25519 by the runtime private key over
+ *  canonicalJson of the unsigned request. The seed never leaves the caller. */
+export async function signEnrollmentPop(
+  unsigned: Omit<EnrollmentRequest, "pop_signature">,
+  runtimeSeed: Uint8Array,
+): Promise<string> {
+  const message = new Uint8Array(Buffer.from(canonicalJson(unsigned), "utf8"));
+  const sig = await ed25519Sign(runtimeSeed, message);
+  return bytesToBase64(sig);
+}
+/** Verify the proof-of-possession against the very key being certified —
+ *  the raw ed25519 key extracted from the request's own spki envelope. */
+export async function verifyEnrollmentPop(req: EnrollmentRequest): Promise<boolean> {
+  try {
+    const { pop_signature, ...unsigned } = req;
+    if (typeof pop_signature !== "string") return false;
+    const spki = new Uint8Array(base64ToBytes(req.runtime_public_key));
+    if (spki.length !== SPKI_ED25519_PREFIX_LEN + 32) return false;
+    const rawPub = spki.subarray(spki.length - 32);
+    const sig = new Uint8Array(base64ToBytes(pop_signature));
+    const message = new Uint8Array(Buffer.from(canonicalJson(unsigned), "utf8"));
+    return await ed25519Verify(rawPub, message, sig);
+  } catch {
+    return false;
+  }
+}
+/** The ONE construction path for enrollment requests — enforcement by
+ *  construction: no caller can build a valid unsigned-or-forgotten-pop
+ *  request because the pop is not optional in the shape this returns. */
+export async function buildEnrollmentRequest(
+  manifest: Record<string, unknown>,
+  keypair: { seed: Uint8Array; publicKeySpkiBase64: string },
+): Promise<EnrollmentRequest> {
+  const unsigned: Omit<EnrollmentRequest, "pop_signature"> = {
+    version: 1,
+    module_code: (manifest.brick as { code: string }).code,
+    artifact_hash: artifactHashOfManifest(manifest),
+    runtime_public_key: keypair.publicKeySpkiBase64,
+    manifest,
+  };
+  const pop = await signEnrollmentPop(unsigned, keypair.seed);
+  return { ...unsigned, pop_signature: pop };
 }
 
 // ─── the plaintext seam — client side ────────────────────────────────────
