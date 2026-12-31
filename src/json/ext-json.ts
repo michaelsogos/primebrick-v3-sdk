@@ -26,6 +26,7 @@ import { context as otelContext } from "@opentelemetry/api";
 
 export { extJsonParse, extJsonStringify } from "@primebrick/core";
 import { extJsonParse, extJsonStringify } from "@primebrick/core";
+import { stashCaptureSlot } from "../telemetry/capture-slot.js";
 
 /**
  * Express middleware that replaces `res.json()` with Ext-JSON serialization.
@@ -128,6 +129,9 @@ export function extJsonBodyParser(opts: { limit?: string | number } = {}) {
       });
       req.on("end", () => {
         const raw = Buffer.concat(chunks).toString("utf-8");
+        // Journal capture funnel — same contract as the rpc-router reader:
+        // stash the materialized copy, never tap the stream.
+        stashCaptureSlot(req, raw);
         if (raw.length === 0) {
           req.body = {};
         } else {

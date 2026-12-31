@@ -552,8 +552,20 @@ export async function createMicroservice(
   // it retries on the next heartbeat. `recoveryInFlight` serializes ticks.
   let deferredOnReady: (() => Promise<void>) | undefined;
   let recoveryInFlight = false;
+  // Reentrancy guard: true while the BOOT itself is executing the deferred
+  // init closure. The closure's callable-census re-register health-checks,
+  // the healthcheck runs this recovery path, and the clean-state path awaits
+  // deferredOnReady — without the guard that await is the promise the boot
+  // is already inside: a circular self-wait, the boot frozen silent forever
+  // (2026-12-31 security-lane forensics — fleet-wide zero-heartbeat death).
+  // While the boot drives the init, recovery has nothing to finish: the boot
+  // IS the completion. Degraded boots never set this — the heartbeat-driven
+  // recovery there keeps starting/completing the skipped init as designed.
+  let bootInitInFlight = false;
   const attemptMigrationRecovery = async () => {
-    if (recoveryInFlight || !dbPatches || !deferredOnReady) return;
+    if (recoveryInFlight || !dbPatches || !deferredOnReady || bootInitInFlight) {
+      return;
+    }
     recoveryInFlight = true;
     try {
       if (migrationState.degraded) {
@@ -1426,7 +1438,12 @@ export async function createMicroservice(
   });
 
   if (!migrationState.degraded) {
-    await deferredOnReady();
+    bootInitInFlight = true;
+    try {
+      await deferredOnReady();
+    } finally {
+      bootInitInFlight = false;
+    }
   } else {
     logger.error(
       `Service '${options.serviceName}' booted DEGRADED (db migration failed) — domain routes 503, init deferred. Remediate via ${MIGRATION_ROUTE_PREFIX}/* (admin) or wait for heartbeat auto-recovery.`,
