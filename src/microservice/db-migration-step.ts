@@ -204,6 +204,10 @@ export async function runDbMigrationStep(
     state.degraded = result.degraded;
 
     if (result.degraded) {
+      // Same mutation contract as rerunMigrations: the heartbeat health
+      // payload reads lastError live — without it the boot-degraded state
+      // reports the generic fallback instead of the real patch error.
+      state.lastError = result.failed[0]?.error ?? null;
       logger.error(
         `db-migration: CRITICAL patch failure — service boots degraded, domain routes will 503 until an admin remediates`,
         {
