@@ -307,6 +307,8 @@ export {
   signEnrollmentPop,
   verifyEnrollmentPop,
   buildEnrollmentRequest,
+  signServicePayload,
+  verifyServicePayloadProof,
   enrollmentRequest,
   enrollmentSubscribe,
   type BrickManifestShape,
@@ -315,6 +317,12 @@ export {
   type EnrollmentRejectionCode,
   type BrickRuntimeCertificate,
 } from "./brick/enrollment.js";
+export {
+  readBrickManifest,
+  startEnrollmentLoop,
+  type RuntimeIdentity,
+  type RuntimeIdentityHolder,
+} from "./brick/runtime-identity.js";
 export {
   ENTITY_EVENTS_FILTER,
   ENTITY_EVENTS_MAX_AGE_SECS,

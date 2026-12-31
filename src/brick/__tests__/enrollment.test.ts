@@ -17,6 +17,8 @@ import {
   signEnrollmentPop,
   verifyEnrollmentPop,
   buildEnrollmentRequest,
+  signServicePayload,
+  verifyServicePayloadProof,
   verifyCertificateOffline,
   signRowContent,
   verifyRowContent,
@@ -288,5 +290,53 @@ describe("proof-of-possession — CSR semantics (wave-4)", () => {
     };
     const pop = await signEnrollmentPop(unsigned, keypair.seed);
     expect(await verifyEnrollmentPop({ ...unsigned, pop_signature: pop })).toBe(true);
+  });
+});
+
+describe("service-payload proof — register/heartbeat signing (wave-4)", () => {
+  async function certifiedIdentity() {
+    const keypair = await generateRuntimeKeypair();
+    const certSeed = await deriveBrickCertSeed(new Uint8Array(32).fill(3));
+    const unsignedCert = {
+      version: 1 as const,
+      cert_type: "brick-runtime-v1" as const,
+      module_code: "specbrick",
+      artifact_hash: "ab".repeat(32),
+      runtime_public_key: keypair.publicKeySpkiBase64,
+      key_fingerprint: keypair.fingerprint,
+      mesh_generation: 1,
+      issued_at: "2026-12-31T00:00:00.000Z",
+    };
+    return { keypair, certificate: await signCertificate(unsignedCert, certSeed) };
+  }
+
+  test("sign/verify roundtrip — the payload proof verifies against the certificate key", async () => {
+    const { keypair, certificate } = await certifiedIdentity();
+    const payload = { code: "specbrick", instance_id: "abc", http_healthy: true };
+    const sig = await signServicePayload(payload, keypair.seed);
+    expect(await verifyServicePayloadProof(payload, sig, certificate)).toBe(true);
+  });
+
+  test("a 1-bit mutation of any payload field after signing kills the proof", async () => {
+    const { keypair, certificate } = await certifiedIdentity();
+    const payload = { code: "specbrick", instance_id: "abc", http_healthy: true };
+    const sig = await signServicePayload(payload, keypair.seed);
+    expect(await verifyServicePayloadProof({ ...payload, http_healthy: false }, sig, certificate)).toBe(false);
+    expect(await verifyServicePayloadProof({ ...payload, code: "evilbrick" }, sig, certificate)).toBe(false);
+  });
+
+  test("a proof signed by a key other than the certified one dies", async () => {
+    const { certificate } = await certifiedIdentity();
+    const imposter = await generateRuntimeKeypair();
+    const payload = { code: "specbrick" };
+    const sig = await signServicePayload(payload, imposter.seed);
+    expect(await verifyServicePayloadProof(payload, sig, certificate)).toBe(false);
+  });
+
+  test("bigint-bearing payloads survive the canonical-json roundtrip (ext-json wire contract)", async () => {
+    const { keypair, certificate } = await certifiedIdentity();
+    const payload: Record<string, unknown> = { code: "specbrick", mesh_generation: BigInt(7) };
+    const sig = await signServicePayload(payload, keypair.seed);
+    expect(await verifyServicePayloadProof(payload, sig, certificate)).toBe(true);
   });
 });

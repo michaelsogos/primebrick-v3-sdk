@@ -263,6 +263,43 @@ export async function buildEnrollmentRequest(
   return { ...unsigned, pop_signature: pop };
 }
 
+// ─── service-payload proof — registration/heartbeat signing (wave-4) ────
+/** Sign a service payload with the runtime private key: ed25519 over
+ *  canonicalJson of the payload itself. The certificate travels beside the
+ *  signature so the verifier needs nothing but the mesh-derived KMS pubkey —
+ *  offline mathematical verification, zero roundtrips. The payload is signed
+ *  verbatim: every volatile field (health, checks, timestamps) is covered
+ *  exactly as sent, so mutation of any bit after signing kills the proof. */
+export async function signServicePayload(
+  payload: Record<string, unknown>,
+  runtimeSeed: Uint8Array,
+): Promise<string> {
+  const message = new Uint8Array(Buffer.from(canonicalJson(payload), "utf8"));
+  const sig = await ed25519Sign(runtimeSeed, message);
+  return bytesToBase64(sig);
+}
+/** Verify a service-payload proof: the signature must verify against the
+ *  raw runtime key bound in the presented certificate. This is ONE of the
+ *  two verification legs — the verifier must ALSO verify the certificate
+ *  itself against the KMS certification key (verifyCertificateOffline);
+ *  a valid signature under a forged certificate is worthless. */
+export async function verifyServicePayloadProof(
+  payload: Record<string, unknown>,
+  payloadSignature: string,
+  certificate: BrickRuntimeCertificate,
+): Promise<boolean> {
+  try {
+    const spki = new Uint8Array(base64ToBytes(certificate.runtime_public_key));
+    if (spki.length !== SPKI_ED25519_PREFIX_LEN + 32) return false;
+    const rawPub = spki.subarray(spki.length - 32);
+    const sig = new Uint8Array(base64ToBytes(payloadSignature));
+    const message = new Uint8Array(Buffer.from(canonicalJson(payload), "utf8"));
+    return await ed25519Verify(rawPub, message, sig);
+  } catch {
+    return false;
+  }
+}
+
 // ─── the plaintext seam — client side ────────────────────────────────────
 /** Raw core-NATS request on the hardcoded enrollment subject. NEVER routed
  *  through the message codec: nothing secret transits by design, so the

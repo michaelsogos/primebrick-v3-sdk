@@ -68,6 +68,7 @@ import { entityEventPayloadSchema } from "../nats/entity-events.js";
 import type { EntityRouteDecl } from "../http/service-routes.js";
 import type { FieldsecurityDeclaration } from "../service/fieldsecurity-declaration.js";
 import { docsPackRouteHandler } from "../docs-pack/serve-docs-pack.js";
+import { readBrickManifest, startEnrollmentLoop } from "../brick/runtime-identity.js";
 import { docsPackStale, emitServiceDocs } from "../docs-gen/emit.js";
 import {
   ConfigLoader,
@@ -633,6 +634,21 @@ export async function createMicroservice(
     process.exit(1);
   }
 
+  // 6a-bis. Brick certification (wave-4): if the artifact carries a signed
+  //         brick-manifest.json, start the self-healing enrollment loop —
+  //         the keypair is born in-process, enrollment runs in background and
+  //         NEVER blocks boot; registration/heartbeat proofs appear at the
+  //         tick after the certificate lands. Unsigned artifacts simply
+  //         never certify — observe-mode by construction, never an error.
+  const brickManifest = readBrickManifest(process.cwd());
+  const enrollmentLoop = brickManifest
+    ? startEnrollmentLoop({ manifest: brickManifest, natsUrl, moduleTag: options.serviceName })
+    : undefined;
+  if (!brickManifest) {
+    logger.info("no brick-manifest.json in the artifact — the service runs uncertified (observe-mode)", {
+      tags: ["core", "certification"],
+    });
+  }
   // 6b. Shared config + telemetry (BE-owned config, distributed via NATS).
   //     Telemetry init is non-fatal: a bad config must never crash a service.
   const serviceVersionEarly = options.serviceVersion ?? readServiceVersion();
@@ -796,6 +812,9 @@ export async function createMicroservice(
     const hint = payload as { scope?: string; name?: string };
     if (hint.scope === MESSAGE_KEY_MATERIAL_REF.scope && hint.name === MESSAGE_KEY_MATERIAL_REF.name) {
       await messageKeyProvider.refresh();
+      // the certificate pins the mesh generation at issuance — re-certify
+      // the same boot key against the new generation (wave-4 self-heal)
+      enrollmentLoop?.reenroll();
     }
   });
 
@@ -1195,6 +1214,9 @@ export async function createMicroservice(
       // rejects mismatches; `override` = explicit package.json service_code.
       codeSource: selfIdentity.service_code ? "override" : "derived",
       ...(licensing ? { licensing } : {}),
+      // wave-4: the closure reads the enrollment holder — certification
+      // appears at the tick after landing, never blocking boot
+      identityProvider: enrollmentLoop ? () => enrollmentLoop.current() : undefined,
     },
     registrarHealthCheckFn,
   );
@@ -1321,6 +1343,7 @@ export async function createMicroservice(
 
   // 9. GracefulShutdown
   const shutdown = new GracefulShutdown(options.serviceName);
+  shutdown.addCleanup(async () => { enrollmentLoop?.stop(); });
   shutdown.addCleanup(async () => { registrar.stopHeartbeat(); });
   shutdown.addCleanup(async () => { await registrar.unregister(); });
   shutdown.addCleanup(async () => { await NatsClient.close(); });

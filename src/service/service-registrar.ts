@@ -19,6 +19,8 @@ import {
   type LicensingSummary,
 } from "./service-lifecycle-subjects.js";
 import { getInstanceId } from "./instance-identity.js";
+import { signServicePayload } from "../brick/enrollment.js";
+import type { RuntimeIdentity } from "../brick/runtime-identity.js";
 
 export interface ServiceRegistrarConfig {
   serviceCode: string;
@@ -43,6 +45,14 @@ export interface ServiceRegistrarConfig {
    */
   labelKey?: string;
   heartbeatIntervalMs?: number;
+  /**
+   * Wave-4 certification: when provided, every register/heartbeat payload
+   * carries the brick-runtime certificate plus the ed25519 proof by the
+   * runtime private key. The closure reads a mutable holder — enrollment
+   * lands asynchronously after boot (self-heal loop), so certification
+   * simply appears at the tick after it lands, never blocking boot.
+   */
+  identityProvider?: () => RuntimeIdentity | undefined;
   name?: string;
   description?: string;
   author?: string;
@@ -207,10 +217,29 @@ export class ServiceRegistrar {
     return this.docsPackHashPromise;
   }
 
+  /**
+   * Wave-4 proof attachment — the ONE seam where certification enters the
+   * wire. The payload is signed verbatim BEFORE the proof fields are added;
+   * the verifier strips exactly `certificate`+`payload_signature` and
+   * verifies the rest byte-for-byte. Absent identity (unsigned artifact or
+   * enrollment still in flight) the payload travels unsigned — observe-mode
+   * by construction, the gate decision lives in the verifier never here.
+   */
+  private async attachProof<T extends Record<string, unknown>>(payload: T): Promise<T> {
+    const identity = this.config.identityProvider?.();
+    if (!identity) return payload;
+    const signature = await signServicePayload(payload as Record<string, unknown>, identity.seed);
+    return {
+      ...payload,
+      certificate: identity.certificate as unknown as Record<string, unknown>,
+      payload_signature: signature,
+    };
+  }
+
   private async buildRegisterPayload(): Promise<ServiceRegisterPayload> {
     const { http_healthy, checks } = await this.runHealthChecks();
     const docsPackHash = await this.getDocsPackHash();
-    return {
+    return this.attachProof({
       code: this.config.serviceCode,
       base_url: this.config.baseUrl,
       instance_id: getInstanceId(),
@@ -235,7 +264,7 @@ export class ServiceRegistrar {
       code_source: this.config.codeSource,
       ...(this.config.licensing ? { licensing: this.config.licensing } : {}),
       ...(docsPackHash ? { docs_pack_hash: docsPackHash } : {}),
-    };
+    });
   }
 
   /**
@@ -297,7 +326,7 @@ export class ServiceRegistrar {
   async sendHeartbeat(): Promise<void> {
     try {
       const { http_healthy, checks } = await this.runHealthChecks();
-      const payload: ServiceHeartbeatPayload = {
+      const payload: ServiceHeartbeatPayload = await this.attachProof({
         code: this.config.serviceCode,
         base_url: this.config.baseUrl,
         instance_id: getInstanceId(),
@@ -313,7 +342,7 @@ export class ServiceRegistrar {
         nats_connected: this.nats.isConnected(),
         checks,
         pkg_name: this.pkgName,
-      };
+      });
       await this.nats.publishEphemeralLossy(SERVICE_SUBJECTS.HEARTBEAT, payload);
     } catch (error) {
       logger.error(`Heartbeat error for ${this.config.serviceCode}`, { tags: ["core"], error: error });
