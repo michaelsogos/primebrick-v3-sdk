@@ -351,15 +351,48 @@ const SEVERITY: Record<LogLevel, "DEBUG" | "INFO" | "WARN" | "ERROR"> = {
   warn: "WARN",
   error: "ERROR",
 };
+// OTel severity numbers (spec table): DEBUG=5, INFO=9, WARN=13, ERROR=17.
+// severityText alone is decorative — downstream filtering/routing in every
+// OTel consumer (collector filter processors included) works on the NUMBER.
+const SEVERITY_NUMBER: Record<LogLevel, number> = {
+  debug: 5,
+  info: 9,
+  done: 9,
+  warn: 13,
+  error: 17,
+};
 
+/**
+ * Expand a logged Error into OTel semconv exception attributes — the log
+ * record then carries exception.type/exception.message/exception.stacktrace
+ * as first-class queryable fields (the standard shape every OTLP consumer
+ * understands, never a vendor dialect). The raw error key is dropped: an
+ * Error object is not a valid OTLP attribute value and would serialize to
+ * garbage. Non-error meta passes through untouched.
+ */
+function withExceptionAttributes(meta?: Record<string, unknown>): Record<string, unknown> {
+  if (!meta) return {};
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(meta)) {
+    if (value instanceof Error) {
+      out["exception.type"] = value.name;
+      out["exception.message"] = value.message;
+      if (value.stack) out["exception.stacktrace"] = value.stack;
+    } else {
+      out[key] = value;
+    }
+  }
+  return out as Record<string, unknown>;
+}
 /** Sink registered on the async logger — forwards records to OTel Logs. */
 function otelLogSink(level: LogLevel, msg: string, meta?: Record<string, unknown>): void {
   const provider = currentLoggerProvider;
   if (!provider) return;
   provider.getLogger("primebrick").emit({
     severityText: SEVERITY[level],
+    severityNumber: SEVERITY_NUMBER[level],
     body: msg,
-    attributes: (meta ?? {}) as Record<string, never>,
+    attributes: withExceptionAttributes(meta) as Record<string, never>,
     context: context.active(),
   });
 }

@@ -239,6 +239,19 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
         ? (err as { status?: number }).status ?? 401
         : 500;
 
+      // OTel semconv exception capture — the exception becomes a span event
+      // with exception.type/message/stacktrace attributes, so the failure is
+      // visible inside the trace itself (OpenObserve renders span events) and
+      // downstream OTLP consumers can lift it without any vendor coupling.
+      const activeSpan = trace.getSpan(context.active());
+      if (activeSpan) {
+        if (err instanceof Error) activeSpan.recordException(err);
+        else activeSpan.recordException(new Error(String(err)));
+        activeSpan.setStatus({
+          code: SpanStatusCode.ERROR,
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
       logger.error("Unhandled error", {
         tags: ["core"],
         message: err instanceof Error ? err.message : String(err),
@@ -247,6 +260,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
         internal_code: internalCode,
         path: url.pathname,
         method: req.method,
+        error: err,
       });
 
       // RFC 7807-shaped errors (the ApiError contract — duck-typed because
