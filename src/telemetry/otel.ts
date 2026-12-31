@@ -34,13 +34,17 @@ import {
   type Tracer,
   type TracerOptions,
   type TracerProvider,
+  type SpanKind,
+  type SpanAttributes,
+  type Link,
+  SamplingDecision,
 } from "@opentelemetry/api";
 import { configurePayloadCapture } from "./payload-capture.js";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { W3CTraceContextPropagator, CompositePropagator, W3CBaggagePropagator } from "@opentelemetry/core";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION, ATTR_SERVICE_INSTANCE_ID } from "@opentelemetry/semantic-conventions";
-import { BasicTracerProvider, BatchSpanProcessor, type Sampler } from "@opentelemetry/sdk-trace-base";
+import { BasicTracerProvider, BatchSpanProcessor, type Sampler, type SamplingResult } from "@opentelemetry/sdk-trace-base";
 import {
   AlwaysOnSampler,
   AlwaysOffSampler,
@@ -158,16 +162,43 @@ function registerGlobalsOnce(): void {
   trace.setGlobalTracerProvider(new HotSwapTracerProvider());
 }
 
+/**
+ * Machinery-noise suppression — heartbeat traces are the loudest measured
+ * noise in the journal (one 12-span trace per service per beat, drowning
+ * real traffic in any quiet window: the user's own words, "la piu' inutile
+ * di tutti"). Liveness already lives in the service registry rows — the
+ * traces carry zero information. The sampler drops the heartbeat span
+ * family by name; because the sampling decision propagates through the
+ * traceparent sampled-flag (W3C), every downstream consumer/publisher in
+ * the cascade inherits non-recording and the whole heartbeat chain dies at
+ * zero export cost — no orphan fragments, no collector filtering needed.
+ */
+const NOISE_SPAN_PREFIXES = ["nats.publish service.heartbeat", "nats.consume service.heartbeat"];
+class NoiseSuppressingSampler implements Sampler {
+  constructor(private readonly inner: Sampler) {}
+  shouldSample(context: Context, traceId: string, spanName: string, spanKind: SpanKind, attributes: SpanAttributes, links: Link[]): SamplingResult {
+    if (NOISE_SPAN_PREFIXES.some((prefix) => spanName.startsWith(prefix))) {
+      return { decision: SamplingDecision.NOT_RECORD };
+    }
+    return this.inner.shouldSample(context, traceId, spanName, spanKind, attributes, links);
+  }
+  toString(): string {
+    return `NoiseSuppressing(${this.inner.toString()})`;
+  }
+}
 function buildSampler(cfg: TelemetryConfig): Sampler {
   const ratio = cfg.sampler_arg ?? 1;
-  switch (cfg.sampler) {
-    case "always_off":
-      return new ParentBasedSampler({ root: new AlwaysOffSampler() });
-    case "traceidratio":
-      return new ParentBasedSampler({ root: new TraceIdRatioBasedSampler(ratio) });
-    default:
-      return new ParentBasedSampler({ root: new AlwaysOnSampler() });
-  }
+  const inner = ((): Sampler => {
+    switch (cfg.sampler) {
+      case "always_off":
+        return new ParentBasedSampler({ root: new AlwaysOffSampler() });
+      case "traceidratio":
+        return new ParentBasedSampler({ root: new TraceIdRatioBasedSampler(ratio) });
+      default:
+        return new ParentBasedSampler({ root: new AlwaysOnSampler() });
+    }
+  })();
+  return new NoiseSuppressingSampler(inner);
 }
 
 function buildPipeline(cfg: TelemetryConfig, serviceName: string, serviceVersion: string): {
