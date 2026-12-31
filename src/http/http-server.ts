@@ -9,7 +9,7 @@ import type { HealthCheck } from "./health-check.js";
 import { getInstanceId } from "../service/instance-identity.js";
 import { extJsonStringify } from "../json/ext-json.js";
 import { extractTraceContext } from "../telemetry/otel.js";
-import { preparePayloadForCapture, makeBoundedCollector, payloadCaptureEnabled } from "../telemetry/payload-capture.js";
+import { preparePayloadForCapture, makeBoundedCollector, payloadCaptureEnabled, readRequestBodyCapture } from "../telemetry/payload-capture.js";
 import { mapDalError } from "../errors/dal-error-mapper.js";
 
 export interface HttpServerOptions {
@@ -125,10 +125,13 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
     // and redacted+capped again at capture time inside the process — secret
     // values never reach the exporter wire. Non-JSON bodies are not the
     // platform wire shape (ext-json everywhere) and pass through capped only.
-    const reqBodyCollector = makeBoundedCollector();
+    // Request capture is NOT a stream tap — a `data` listener here switches
+    // the stream to flowing mode and chunks emitted before the route reader
+    // attaches are lost forever (measured 2026-12-31: MCP register 500s).
+    // The body is captured inside the reading funnels instead (see
+    // payload-capture.ts) and read back here from the capture slot.
     const resBodyCollector = makeBoundedCollector();
     if (payloadCaptureEnabled()) {
-      req.on("data", (chunk) => reqBodyCollector.push(chunk));
       const originalWrite = res.write.bind(res) as (chunk: unknown, ...args: never[]) => boolean;
       const originalEnd = res.end.bind(res) as (chunk: unknown, ...args: never[]) => ServerResponse;
       res.write = ((chunk: unknown, ...rest: never[]) => {
@@ -143,7 +146,8 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
     res.on("finish", () => {
       span.setAttribute("http.response.status_code", res.statusCode);
       if (res.statusCode >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
-      const capturedReq = preparePayloadForCapture(reqBodyCollector.text(), reqBodyCollector.overflowed());
+      const stashedReq = readRequestBodyCapture(req);
+      const capturedReq = stashedReq !== undefined ? preparePayloadForCapture(stashedReq, false) : undefined;
       if (capturedReq !== undefined) span.setAttribute("http.request.body", capturedReq);
       const capturedRes = preparePayloadForCapture(resBodyCollector.text(), resBodyCollector.overflowed());
       if (capturedRes !== undefined) span.setAttribute("http.response.body", capturedRes);

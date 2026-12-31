@@ -21,6 +21,7 @@
  */
 
 import { extJsonParse, extJsonStringify } from "../json/ext-json.js";
+import { stashCaptureSlot, readCaptureSlot } from "./capture-slot.js";
 
 const SECRET_KEY_PATTERN = /password|secret|token|authorization|cookie|passphrase|api[-_]?key|client[-_]?secret/i;
 const REDACTED = "[redacted]";
@@ -51,6 +52,33 @@ export function configurePayloadCapture(opts: { enabled?: boolean; cap_bytes?: n
 
 export function payloadCaptureEnabled(): boolean {
   return captureEnabled;
+}
+
+/**
+ * Request-body capture slot — the funnel-stash mechanism.
+ *
+ * Capture must NEVER tap the request stream directly (a `data` listener
+ * switches the stream to flowing mode: chunks emitted before the route's
+ * own reader attaches are lost forever — measured 2026-12-31: the MCP
+ * register endpoint 500d on empty bodies because rate-limit awaits let the
+ * stream drain before validation read it). The body is therefore captured
+ * where it is ALREADY materialized — the platform body-reading funnels
+ * (rpc-router readTextBody, extJsonBodyParser) — which stash the exact
+ * string they produced. Zero stream interference, zero extra buffering
+ * class (the same string the route already holds), and no coverage for
+ * requests rejected before body validation — an acceptable trade: their
+ * payloads are credential-shaped and better left uncaptured.
+ */
+/** Called by the body-reading funnels with the exact text they materialized. */
+export function stashRequestBodyCapture(req: unknown, text: string): void {
+  if (!captureEnabled) return;
+  stashCaptureSlot(req, text);
+}
+
+/** Called by the server response-finish hook — undefined when no funnel ran. */
+export function readRequestBodyCapture(req: unknown): string | undefined {
+  if (!captureEnabled) return undefined;
+  return readCaptureSlot(req);
 }
 
 /**
