@@ -9,7 +9,8 @@
       "allowPaths": [
         "translations/translations-service.ts",
         "secrets/secret-vault.ts",
-        "microservice/vault-boot.ts"
+        "microservice/vault-boot.ts",
+        "microservice/create-microservice.ts"
       ]
     },
     "raw-sql": {
@@ -34,7 +35,8 @@
         "docs-pack/serve-docs-pack.ts",
         "lifecycle/logger.ts",
         "microservice/create-microservice.ts",
-        "nats/__tests__/message-codec.test.ts"
+        "nats/__tests__/message-codec.test.ts",
+        "brick/runtime-identity.ts"
       ]
     },
     "no-fnf-nats-publish": {

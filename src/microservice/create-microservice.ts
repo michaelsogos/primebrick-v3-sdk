@@ -57,6 +57,9 @@
 import { logger } from "../lifecycle/logger.js";
 import { SecretVaultReader, MESSAGE_KEY_MATERIAL_REF, VAULT_SUBJECTS, type SqlPoolPort } from "../secrets/secret-vault.js";
 import { bootVaultSecrets, type VaultSecretDeclaration } from "./vault-boot.js";
+import { RedisMeshRootStore } from "../kms/redis-mesh-root-store.js";
+import { syncMeshFromInfra, anchorExistsPg, maxAnchorGenerationPg } from "../kms/mesh-client-sync.js";
+import { getRedisClient } from "../cache/redis-client.js";
 import { MessageKeyProvider, setMessageKeyProvider } from "../nats/message-key-provider.js";
 import type { IncomingMessage, ServerResponse, Server } from "node:http";
 import { fileExists } from "../fs-bun/fs-bun.js";
@@ -534,7 +537,13 @@ export async function createMicroservice(
   //     debounced self-heal in the provider (plus the rotation-hint
   //     subscription wired after the NATS connect) closes the gap on first
   //     traffic instead of walling the boot.
-  const vaultReader = new SecretVaultReader({ pool: options.dalPool(), schema: "system" });
+  // wave-5 custody: the reader carries a live mesh RAM view — raw rows pass
+  // through unchanged (graduation window), wrapped rows open in memory and
+  // never anywhere else. The store is empty at this point (Redis is not up
+  // yet): it fills at the post-cache sync below, and the provider re-reads
+  // then — the boot-tolerant refresh already absorbs the gap.
+  const fabricKeyMeshStore = new RedisMeshRootStore();
+  const vaultReader = new SecretVaultReader({ pool: options.dalPool(), schema: "system", meshStore: fabricKeyMeshStore });
   const messageKeyProvider = new MessageKeyProvider(() => vaultReader.readGenerations(MESSAGE_KEY_MATERIAL_REF));
   try {
     await messageKeyProvider.refresh();
@@ -885,6 +894,37 @@ export async function createMicroservice(
       shared,
     );
     setSdkCachePort(cachePort, redisInfo);
+
+    // wave-5 custody — mesh sync for the fabric-key reader as soon as the
+    // Redis rendezvous is reachable. Write-capable ports: the collective-
+    // memory watchdog (30s self-heal, anti-regression republication) keeps
+    // the view convergent for the service lifetime with zero hint wiring.
+    // Tolerant by construction: no Redis/no mesh yet = raw rows still read
+    // fine, wrapped rows retry at the next watchdog tick.
+    try {
+      const redis = getRedisClient();
+      if (redis) {
+        const pool = options.dalPool();
+        // Boot-infra seam mirroring vault-boot (same sanctioned class, allowlisted):
+        // PG-metadata existence probes for the mesh custody chain, never entity reads.
+        const execute = async (sql: string, params: unknown[]) => {
+          const r = await pool.query(sql, params);
+          return { rows: r.rows };
+        };
+        await syncMeshFromInfra(fabricKeyMeshStore, {
+          redisGet: async (key) => redis.get(key),
+          anchorExists: () => anchorExistsPg(execute),
+          redisSetNx: async (key, value) => (await redis.set(key, value, { NX: true })) !== null,
+          maxAnchorGeneration: () => maxAnchorGenerationPg(execute),
+        });
+        await messageKeyProvider.refresh().catch(() => {});
+      }
+    } catch (error) {
+      logger.warn("fabric-key mesh sync degraded at boot — watchdog/cadence convergence applies", {
+        tags: ["core"],
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
 
     // Config-plane refresh — ONE implementation shared by the broadcast
     // fast-path (config.changed) and the adaptive reconcile below. The
