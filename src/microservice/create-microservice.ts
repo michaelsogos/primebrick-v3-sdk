@@ -643,6 +643,8 @@ export async function createMicroservice(
       otlp_headers: t?.otlp_headers,
       sampler: t?.sampler,
       sampler_arg: t?.sampler_arg,
+      capture_payloads: t?.capture_payloads,
+      capture_payload_cap_bytes: t?.capture_payload_cap_bytes,
     };
     void restartTelemetry(cfg, options.serviceName, serviceVersionEarly);
     // Logger identity stays package.json-derived (logger.ts) — never

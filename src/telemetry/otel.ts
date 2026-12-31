@@ -35,6 +35,7 @@ import {
   type TracerOptions,
   type TracerProvider,
 } from "@opentelemetry/api";
+import { configurePayloadCapture } from "./payload-capture.js";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { W3CTraceContextPropagator, CompositePropagator, W3CBaggagePropagator } from "@opentelemetry/core";
 import { resourceFromAttributes } from "@opentelemetry/resources";
@@ -66,6 +67,10 @@ export interface TelemetryConfig {
   sampler?: "always_on" | "always_off" | "traceidratio";
   /** Ratio for traceidratio sampler (0..1). */
   sampler_arg?: number;
+  /** Journal payload capture on spans — default ON. */
+  capture_payloads?: boolean;
+  /** Capture byte cap per payload — default 4096. */
+  capture_payload_cap_bytes?: number;
 }
 
 // ─── One-time global registration ───────────────────────────────────────────
@@ -266,6 +271,10 @@ export async function initTelemetry(
   registerGlobalsOnce();
   await registerInstrumentationsOnce();
   currentConfig = cfg;
+  configurePayloadCapture({
+    enabled: cfg.capture_payloads ?? true,
+    cap_bytes: cfg.capture_payload_cap_bytes,
+  });
   if (!cfg.enabled) return;
   try {
     const pipeline = buildPipeline(cfg, serviceName, serviceVersion);
@@ -295,6 +304,10 @@ export function restartTelemetry(
   restartChain = restartChain.then(async () => {
     registerGlobalsOnce();
     currentConfig = cfg;
+  configurePayloadCapture({
+    enabled: cfg.capture_payloads ?? true,
+    cap_bytes: cfg.capture_payload_cap_bytes,
+  });
     const oldTracer = currentTracerProvider;
     const oldLogs = currentLoggerProvider;
     try {

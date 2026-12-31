@@ -15,6 +15,7 @@ import {
   type InboundMessagePayload,
 } from "./message-codec.js";
 import { natsCarrier, extractNatsContext } from "../telemetry/otel.js";
+import { preparePayloadForCapture, payloadCaptureEnabled } from "../telemetry/payload-capture.js";
 import { internalIdentityHeaders } from "../http/internal-client.js";
 import { resolvePinChainTarget, stampPinChainHeaders } from "./pin-chain.js";
 
@@ -353,6 +354,23 @@ export class NatsClient {
     try {
       await context.with(trace.setSpan(context.active(), span), async () => {
         const outbound = await encodeOutboundMessage(data, hdrs);
+        if (payloadCaptureEnabled()) {
+          // journal: the emitted event payload is part of the story — the
+          // user requirement is "quali eventi ha emesso" visible in the trace,
+          // never just "a publish happened". Captured on the PLAINTEXT data
+          // object pre-encryption: the wire bytes are the encrypted envelope
+          // (ciphertext is journal-useless), and redaction runs in-process
+          // before anything leaves — the at-rest encryption posture and the
+          // capture redaction posture never weaken each other.
+          let plaintext: string | undefined;
+          try {
+            plaintext = extJsonStringify(data);
+          } catch {
+            plaintext = undefined;
+          }
+          const captured = preparePayloadForCapture(plaintext);
+          if (captured !== undefined) span.setAttribute("messaging.payload", captured);
+        }
         const natsHeaders = headers();
         for (const [key, value] of Object.entries(outbound.transportHeaders)) {
           natsHeaders.set(key, value);
@@ -580,6 +598,23 @@ export class NatsClient {
     try {
       ack = await context.with(trace.setSpan(context.active(), span), async () => {
         const outbound = await encodeOutboundMessage(data, hdrs);
+        if (payloadCaptureEnabled()) {
+          // journal: the emitted event payload is part of the story — the
+          // user requirement is "quali eventi ha emesso" visible in the trace,
+          // never just "a publish happened". Captured on the PLAINTEXT data
+          // object pre-encryption: the wire bytes are the encrypted envelope
+          // (ciphertext is journal-useless), and redaction runs in-process
+          // before anything leaves — the at-rest encryption posture and the
+          // capture redaction posture never weaken each other.
+          let plaintext: string | undefined;
+          try {
+            plaintext = extJsonStringify(data);
+          } catch {
+            plaintext = undefined;
+          }
+          const captured = preparePayloadForCapture(plaintext);
+          if (captured !== undefined) span.setAttribute("messaging.payload", captured);
+        }
         const natsHeaders = headers();
         for (const [key, value] of Object.entries(outbound.transportHeaders)) {
           natsHeaders.set(key, value);

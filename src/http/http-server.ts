@@ -9,6 +9,7 @@ import type { HealthCheck } from "./health-check.js";
 import { getInstanceId } from "../service/instance-identity.js";
 import { extJsonStringify } from "../json/ext-json.js";
 import { extractTraceContext } from "../telemetry/otel.js";
+import { preparePayloadForCapture, makeBoundedCollector, payloadCaptureEnabled } from "../telemetry/payload-capture.js";
 import { mapDalError } from "../errors/dal-error-mapper.js";
 
 export interface HttpServerOptions {
@@ -118,9 +119,34 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
       },
       parentCtx,
     );
+    // Journal payload capture — the user requirement is the full chain
+    // readable as a journal: what went in, what came out. Both directions
+    // are collected through bounded collectors (memory capped structurally)
+    // and redacted+capped again at capture time inside the process — secret
+    // values never reach the exporter wire. Non-JSON bodies are not the
+    // platform wire shape (ext-json everywhere) and pass through capped only.
+    const reqBodyCollector = makeBoundedCollector();
+    const resBodyCollector = makeBoundedCollector();
+    if (payloadCaptureEnabled()) {
+      req.on("data", (chunk) => reqBodyCollector.push(chunk));
+      const originalWrite = res.write.bind(res) as (chunk: unknown, ...args: never[]) => boolean;
+      const originalEnd = res.end.bind(res) as (chunk: unknown, ...args: never[]) => ServerResponse;
+      res.write = ((chunk: unknown, ...rest: never[]) => {
+        resBodyCollector.push(chunk);
+        return originalWrite(chunk, ...rest);
+      }) as typeof res.write;
+      res.end = ((chunk: unknown, ...rest: never[]) => {
+        if (chunk) resBodyCollector.push(chunk);
+        return originalEnd(chunk, ...rest);
+      }) as typeof res.end;
+    }
     res.on("finish", () => {
       span.setAttribute("http.response.status_code", res.statusCode);
       if (res.statusCode >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
+      const capturedReq = preparePayloadForCapture(reqBodyCollector.text(), reqBodyCollector.overflowed());
+      if (capturedReq !== undefined) span.setAttribute("http.request.body", capturedReq);
+      const capturedRes = preparePayloadForCapture(resBodyCollector.text(), resBodyCollector.overflowed());
+      if (capturedRes !== undefined) span.setAttribute("http.response.body", capturedRes);
       span.end();
     });
 

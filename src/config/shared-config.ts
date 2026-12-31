@@ -114,6 +114,11 @@ export interface TelemetrySharedConfig {
   sampler_arg?: number;
   log_format?: "pretty" | "json";
   log_level?: "debug" | "info" | "warn" | "error";
+  /** Journal payload capture on spans — default ON (the journal is the
+   *  requirement); false disables capture without touching the pipeline. */
+  capture_payloads?: boolean;
+  /** Capture byte cap per payload — default 4096. */
+  capture_payload_cap_bytes?: number;
 }
 
 /** NATS subject for the shared config request/reply. */
