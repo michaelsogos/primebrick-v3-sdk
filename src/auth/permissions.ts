@@ -738,6 +738,17 @@ export const Permission = {
   BEDIVERE_SECURITY_ANOMALY_RESTORE_BULK: "bedivere.security_anomaly.restore.bulk",
   BEDIVERE_SECURITY_ANOMALY_DUPLICATE_SINGLE: "bedivere.security_anomaly.duplicate.single",
   BEDIVERE_SECURITY_ANOMALY_DUPLICATE_BULK: "bedivere.security_anomaly.duplicate.bulk",
+  // --- bedivere.security_incident (GDPR breach-response workflow — arch-security-detection-alerting-breach-response task 7, ratifica 2026-12-23) ---
+  // read-set + the two action gates only, by design: the write surface is
+  // ACTIONS-ONLY (security_incident_open gates CREATE_SINGLE, the guarded
+  // lifecycle machine gates UPDATE_SINGLE) — no raw CRUD write exists, so
+  // delete/bulk/duplicate grants would be unexercisable permissions, and a
+  // grant that cannot be exercised must not exist.
+  BEDIVERE_SECURITY_INCIDENT_READ_ALL: "bedivere.security_incident.read.all",
+  BEDIVERE_SECURITY_INCIDENT_READ_SINGLE: "bedivere.security_incident.read.single",
+  BEDIVERE_SECURITY_INCIDENT_READ_AUDIT: "bedivere.security_incident.read.audit",
+  BEDIVERE_SECURITY_INCIDENT_CREATE_SINGLE: "bedivere.security_incident.create.single",
+  BEDIVERE_SECURITY_INCIDENT_UPDATE_SINGLE: "bedivere.security_incident.update.single",
   // --- bedivere.compliance_artifact (conformity custody — arch-compliance-center-document-generation P6, ratifiche D1-A/D2-A 2026-12-26) ---
   // read-set only by design: custody rows are machine-written immutable archive
   // records — no human create/update/delete route exists, so no write grant
