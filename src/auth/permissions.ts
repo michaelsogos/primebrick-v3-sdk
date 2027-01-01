@@ -749,6 +749,25 @@ export const Permission = {
   BEDIVERE_SECURITY_INCIDENT_READ_AUDIT: "bedivere.security_incident.read.audit",
   BEDIVERE_SECURITY_INCIDENT_CREATE_SINGLE: "bedivere.security_incident.create.single",
   BEDIVERE_SECURITY_INCIDENT_UPDATE_SINGLE: "bedivere.security_incident.update.single",
+
+  // conformity_event — the register of human work on everything out of
+  // place (arch-conformity-center slice-A, ratifica D1 2027-01-01). Reads
+  // expose the register; writes exist only through the governed lifecycle
+  // actions (take_charge/mark_not_applicable create, mark_resolved/reopen
+  // update) — no raw CRUD write path exists, so no delete/bulk/duplicate
+  // keys exist at all.
+  BEDIVERE_CONFORMITY_EVENT_READ_ALL: "bedivere.conformity_event.read.all",
+  BEDIVERE_CONFORMITY_EVENT_READ_SINGLE: "bedivere.conformity_event.read.single",
+  BEDIVERE_CONFORMITY_EVENT_READ_AUDIT: "bedivere.conformity_event.read.audit",
+  BEDIVERE_CONFORMITY_EVENT_CREATE_SINGLE: "bedivere.conformity_event.create.single",
+  BEDIVERE_CONFORMITY_EVENT_UPDATE_SINGLE: "bedivere.conformity_event.update.single",
+
+  // conformity_posture — the server-aggregated posture read surface of the
+  // conformity center. A virtual entity key by design: the endpoint reads
+  // across planes (anomalies, incidents, the register) and the compliance
+  // officer role needs exactly this one grant (ratifica D2 — dedicated
+  // permission set, never admin-required).
+  BEDIVERE_CONFORMITY_POSTURE_READ_ALL: "bedivere.conformity_posture.read.all",
   // --- bedivere.compliance_artifact (conformity custody — arch-compliance-center-document-generation P6, ratifiche D1-A/D2-A 2026-12-26) ---
   // read-set only by design: custody rows are machine-written immutable archive
   // records — no human create/update/delete route exists, so no write grant
