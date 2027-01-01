@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync, mkdirSync, linkSync, unlinkSync, renameSyn
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { joinPath } from "../path/path-utils.js";
-import { extJsonParse } from "../json/ext-json.js";
+import { extJsonParse, extJsonStringify } from "../json/ext-json.js";
 import { logger } from "../lifecycle/logger.js";
 import {
   generateRuntimeKeypair,
@@ -194,7 +194,7 @@ export async function loadOrGenerateRuntimeKeypair(opts?: {
   }
 
   const fresh = await generateRuntimeKeypair();
-  const content = JSON.stringify(
+  const content = extJsonStringify(
     {
       version: 1,
       module_code: moduleCode,
@@ -203,7 +203,6 @@ export async function loadOrGenerateRuntimeKeypair(opts?: {
       key_fingerprint: fresh.fingerprint,
       created_at: new Date().toISOString(),
     },
-    null,
     2,
   );
   try {
