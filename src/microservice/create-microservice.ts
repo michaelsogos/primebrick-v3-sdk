@@ -73,6 +73,9 @@ import type { FieldsecurityDeclaration } from "../service/fieldsecurity-declarat
 import { docsPackRouteHandler } from "../docs-pack/serve-docs-pack.js";
 import { readBrickManifest, startEnrollmentLoop } from "../brick/runtime-identity.js";
 import { docsPackStale, emitServiceDocs } from "../docs-gen/emit.js";
+import { setAuditFailureReporter } from "@primebrick/dal-pg";
+import { ANOMALY_REPORT_SUBJECT } from "../http/mass-export-detection.js";
+import { currentServiceCode } from "../service/service-identity.js";
 import {
   ConfigLoader,
   ServiceRegistrar,
@@ -654,6 +657,39 @@ export async function createMicroservice(
     logger.error("Failed to connect to NATS", { tags: ["core"], error: error });
     process.exit(1);
   }
+
+  // 6a. Audit-chain failure detection (arch-conformity-center SLICE-C WAVE C1,
+  //     ratified 2027-01-01): the dal write-path catch sites report audit write
+  //     failures through the process-wide hook — here the hook gains its
+  //     transport. Detection rides the same machine-door as mass-export
+  //     (bedivere.anomaly.report), shape identical by design: every brick
+  //     booting through this composition inherits the detection with zero
+  //     per-brick code. The reporter is fire-and-forget inside fire-and-forget:
+  //     a bus failure must never reach the write path it observes.
+  setAuditFailureReporter((report) => {
+    void NatsClient.publish(ANOMALY_REPORT_SUBJECT, {
+      anomaly_type: "AUDIT_WRITE_FAILURE",
+      severity: "HIGH",
+      evidence: {
+        schema: report.table_schema,
+        table: report.table_name,
+        entity_class: report.entity_class,
+        action: report.action,
+        error_code: report.error_code,
+        error_message: report.error_message,
+        suppressed_count: report.suppressed_count,
+      },
+      subject: `${report.table_schema}.${report.table_name}`,
+      service_code: currentServiceCode(),
+      detected_at: report.occurred_at,
+    }).catch((err) => {
+      logger.warn("audit-failure anomaly report publish failed — alarm lost, write unaffected", {
+        tags: ["core", "security"],
+        security_event: "audit_failure_report_publish_failed",
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  });
 
   // 6a-bis. Brick certification (wave-4): if the artifact carries a signed
   //         brick-manifest.json, start the self-healing enrollment loop —
