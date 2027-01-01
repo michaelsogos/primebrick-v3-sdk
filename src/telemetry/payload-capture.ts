@@ -175,6 +175,20 @@ export function makeBoundedCollector(): { push(chunk: unknown): void; text(): st
  * the artifact-download megabytes never materialize in the capture path.
  */
 export async function captureFetchResponseBody(response: Response): Promise<{ text: string; overflowed: boolean } | undefined> {
+  // Streaming bodies are structurally incompatible with pre-read capture:
+  // the read can only complete when the stream ENDS, but the consumer
+  // cannot start until internalFetch returns — the capture gates the very
+  // consumption it waits on, and the operation deadlocks (measured
+  // 2027-01-01: every entity-export generation hung forever inside this
+  // read, the server had answered 200 in 26ms). Capture is therefore
+  // restricted to the bounded ext-json wire family — the control-plane
+  // payloads the journal exists for. Bulk streams (x-ndjson entity pulls,
+  // artifact bytes, file downloads) pass through untouched: their content
+  // was never journal material anyway — unbounded personal data at that.
+  const contentType = response.headers.get("content-type") ?? "";
+  const capturable = contentType.startsWith("application/json") || contentType.includes("+json");
+  if (!capturable) return undefined;
+
   if (!captureEnabled) return undefined;
   try {
     if (!response.body) return undefined;

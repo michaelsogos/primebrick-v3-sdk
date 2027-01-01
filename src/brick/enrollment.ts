@@ -97,13 +97,15 @@ export type EnrollmentRejectionCode =
   | "enroll_internal_error";
 
 // ─── keypair generation — the private key never leaves the process ──────
-export async function generateRuntimeKeypair(): Promise<{
+/** Derive the full runtime keypair shape from a seed — the single producer
+ *  for both fresh generation and persistence adoption (wave-6): the seed IS
+ *  the identity, everything else is derived, never trusted from storage. */
+export async function runtimeKeypairFromSeed(seed: Uint8Array): Promise<{
   seed: Uint8Array;
   publicKeySpkiBase64: string;
   publicKeyRaw: Uint8Array;
   fingerprint: string;
 }> {
-  const seed = randomBytesWeb(32);
   const rawPub = await ed25519PublicFromSeed(seed);
   const spki = new Uint8Array(SPKI_ED25519_PREFIX_LEN + 32);
   spki.set([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00], 0);
@@ -114,6 +116,15 @@ export async function generateRuntimeKeypair(): Promise<{
     publicKeyRaw: rawPub,
     fingerprint: await ed25519FingerprintHex(rawPub),
   };
+}
+
+export async function generateRuntimeKeypair(): Promise<{
+  seed: Uint8Array;
+  publicKeySpkiBase64: string;
+  publicKeyRaw: Uint8Array;
+  fingerprint: string;
+}> {
+  return runtimeKeypairFromSeed(randomBytesWeb(32));
 }
 
 // ─── mesh-root derivation — the KMS keys exist only in volatile memory ──
