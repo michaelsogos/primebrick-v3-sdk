@@ -1912,6 +1912,21 @@ function checkTranslationLanguageLiterals(repoRoot: string, exemptFiles: Readonl
       if (ins) {
         langIdx = ins[2]!.split(",").map((c) => c.trim().replace(/"/g, "").toLowerCase()).indexOf("language");
         stmtCtx = true;
+        // SELECT-from-VALUES shape (`INSERT … (cols) SELECT <list> FROM (VALUES …) seed`):
+        // the row tuples carry only the seed data columns, ordered as the
+        // alias.col references appear in the selectlist — the language literal
+        // sits at the ordinal of `language` among those references, not at the
+        // INSERT column-list index. Full-arity INSERT … VALUES keeps the
+        // column-list index (the canonical shape; this shape is equally
+        // legitimate when per-row generation expressions like uuidv7() ride
+        // the selectlist).
+        const lookahead = lines.slice(i + 1, i + 8).join("\n");
+        const selMatch = lookahead.match(/SELECT\s+(.*?)\bFROM\s*\(\s*VALUES/is);
+        if (selMatch) {
+          const refs = [...selMatch[1]!.matchAll(/\b[a-z_]\w*\.(\w+)/gi)].map((m) => m[1]!.toLowerCase());
+          const ord = refs.indexOf("language");
+          if (ord >= 0) langIdx = ord;
+        }
       }
       if (SQL_STATEMENT_TRANSLATIONS.test(line)) stmtCtx = true;
       if (stmtCtx) {
