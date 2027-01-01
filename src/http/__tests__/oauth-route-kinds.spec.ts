@@ -18,9 +18,8 @@ const CFG: AuthConfig = {
   oidc: {},
   gateway: { secret: "test-secret", secret_header_name: "x-client-shield-secret", headers: {} },
   enable_email_verification_check: false,
-  enable_webauthn: false,
-  passkey_required: false,
-  enable_mfa: false,
+  passkey_policy: "off",
+  mfa_policy: "off",
 };
 initAuthConfig(CFG);
 
