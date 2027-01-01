@@ -16,9 +16,13 @@
  * `fetch` — they are not governed by the client registry.
  */
 
+import { context, propagation, trace, SpanKind, SpanStatusCode } from "@opentelemetry/api";
 import { signInternalRequest, isSensitiveInternalHeader } from "../auth/http-signing.js";
 import { currentServiceCode } from "../service/service-identity.js";
 import { getLoadedAuthConfig } from "../auth/auth-config-cache.js";
+import { preparePayloadForCapture, captureFetchRequestBody, captureFetchResponseBody, payloadCaptureEnabled } from "../telemetry/payload-capture.js";
+
+const internalHttpTracer = trace.getTracer("@primebrick/sdk");
 
 export type InternalIdentityProvider = () => Record<string, string>;
 
@@ -96,5 +100,56 @@ export async function internalFetch(url: string | URL, init: RequestInit = {}): 
   for (const [name, value] of Object.entries(signed)) {
     headers.set(name, value);
   }
-  return fetch(url, { ...init, headers });
+
+  // HTTP CLIENT span + W3C injection — the distributed-tracing seam of
+  // every internal hop. The CLIENT span is the semconv-correct edge between
+  // caller and callee: the injected context is THE CLIENT SPAN's own, so the
+  // downstream SERVER span (createHttpServer extraction) parents underneath
+  // it and the gateway → brick cascade renders as one trace with proper
+  // client/server pairing (measured break 2026-12-31: no injection existed
+  // at all — brick spans were orphan roots). Injected AFTER signing on
+  // purpose: trace context is transport metadata, never signed payload.
+  // Noop cost when telemetry is off — the propagator writes nothing.
+  const target = new URL(url.toString(), "http://internal");
+  const span = internalHttpTracer.startSpan(`${method} ${target.pathname}`, {
+    kind: SpanKind.CLIENT,
+    attributes: {
+      "http.request.method": method,
+      "url.full": url.toString(),
+      "server.address": target.hostname,
+      "url.path": target.pathname,
+    },
+  });
+  try {
+    return await context.with(trace.setSpan(context.active(), span), async () => {
+      const traceCarrier: Record<string, string> = {};
+      propagation.inject(context.active(), traceCarrier);
+      for (const [name, value] of Object.entries(traceCarrier)) {
+        headers.set(name, value);
+      }
+      if (payloadCaptureEnabled()) {
+        const reqCaptured = preparePayloadForCapture(captureFetchRequestBody(init?.body));
+        if (reqCaptured !== undefined) span.setAttribute("http.request.body", reqCaptured);
+      }
+      const response = await fetch(url, { ...init, headers });
+      span.setAttribute("http.response.status_code", response.status);
+      if (response.status >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
+      if (payloadCaptureEnabled()) {
+        // the body read is part of the operation — awaiting it inside the
+        // span is honest TTF measurement, never an artificial delay: the
+        // capture reads the tee-branch with a hard byte budget, so the cost
+        // is the cap, never the real payload size.
+        const resRaw = await captureFetchResponseBody(response);
+        const resCaptured = resRaw ? preparePayloadForCapture(resRaw.text, resRaw.overflowed) : undefined;
+        if (resCaptured !== undefined) span.setAttribute("http.response.body", resCaptured);
+      }
+      return response;
+    });
+  } catch (error) {
+    span.recordException(error as Error);
+    span.setStatus({ code: SpanStatusCode.ERROR });
+    throw error;
+  } finally {
+    span.end();
+  }
 }

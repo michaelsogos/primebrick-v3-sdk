@@ -57,6 +57,9 @@
 import { logger } from "../lifecycle/logger.js";
 import { SecretVaultReader, MESSAGE_KEY_MATERIAL_REF, VAULT_SUBJECTS, type SqlPoolPort } from "../secrets/secret-vault.js";
 import { bootVaultSecrets, type VaultSecretDeclaration } from "./vault-boot.js";
+import { RedisMeshRootStore } from "../kms/redis-mesh-root-store.js";
+import { syncMeshFromInfra, anchorExistsPg, maxAnchorGenerationPg } from "../kms/mesh-client-sync.js";
+import { getRedisClient } from "../cache/redis-client.js";
 import { MessageKeyProvider, setMessageKeyProvider } from "../nats/message-key-provider.js";
 import type { IncomingMessage, ServerResponse, Server } from "node:http";
 import { fileExists } from "../fs-bun/fs-bun.js";
@@ -68,6 +71,7 @@ import { entityEventPayloadSchema } from "../nats/entity-events.js";
 import type { EntityRouteDecl } from "../http/service-routes.js";
 import type { FieldsecurityDeclaration } from "../service/fieldsecurity-declaration.js";
 import { docsPackRouteHandler } from "../docs-pack/serve-docs-pack.js";
+import { readBrickManifest, startEnrollmentLoop } from "../brick/runtime-identity.js";
 import { docsPackStale, emitServiceDocs } from "../docs-gen/emit.js";
 import {
   ConfigLoader,
@@ -533,7 +537,13 @@ export async function createMicroservice(
   //     debounced self-heal in the provider (plus the rotation-hint
   //     subscription wired after the NATS connect) closes the gap on first
   //     traffic instead of walling the boot.
-  const vaultReader = new SecretVaultReader({ pool: options.dalPool(), schema: "system" });
+  // wave-5 custody: the reader carries a live mesh RAM view — raw rows pass
+  // through unchanged (graduation window), wrapped rows open in memory and
+  // never anywhere else. The store is empty at this point (Redis is not up
+  // yet): it fills at the post-cache sync below, and the provider re-reads
+  // then — the boot-tolerant refresh already absorbs the gap.
+  const fabricKeyMeshStore = new RedisMeshRootStore();
+  const vaultReader = new SecretVaultReader({ pool: options.dalPool(), schema: "system", meshStore: fabricKeyMeshStore });
   const messageKeyProvider = new MessageKeyProvider(() => vaultReader.readGenerations(MESSAGE_KEY_MATERIAL_REF));
   try {
     await messageKeyProvider.refresh();
@@ -551,8 +561,20 @@ export async function createMicroservice(
   // it retries on the next heartbeat. `recoveryInFlight` serializes ticks.
   let deferredOnReady: (() => Promise<void>) | undefined;
   let recoveryInFlight = false;
+  // Reentrancy guard: true while the BOOT itself is executing the deferred
+  // init closure. The closure's callable-census re-register health-checks,
+  // the healthcheck runs this recovery path, and the clean-state path awaits
+  // deferredOnReady — without the guard that await is the promise the boot
+  // is already inside: a circular self-wait, the boot frozen silent forever
+  // (2026-12-31 security-lane forensics — fleet-wide zero-heartbeat death).
+  // While the boot drives the init, recovery has nothing to finish: the boot
+  // IS the completion. Degraded boots never set this — the heartbeat-driven
+  // recovery there keeps starting/completing the skipped init as designed.
+  let bootInitInFlight = false;
   const attemptMigrationRecovery = async () => {
-    if (recoveryInFlight || !dbPatches || !deferredOnReady) return;
+    if (recoveryInFlight || !dbPatches || !deferredOnReady || bootInitInFlight) {
+      return;
+    }
     recoveryInFlight = true;
     try {
       if (migrationState.degraded) {
@@ -633,6 +655,21 @@ export async function createMicroservice(
     process.exit(1);
   }
 
+  // 6a-bis. Brick certification (wave-4): if the artifact carries a signed
+  //         brick-manifest.json, start the self-healing enrollment loop —
+  //         the keypair is born in-process, enrollment runs in background and
+  //         NEVER blocks boot; registration/heartbeat proofs appear at the
+  //         tick after the certificate lands. Unsigned artifacts simply
+  //         never certify — observe-mode by construction, never an error.
+  const brickManifest = readBrickManifest(process.cwd());
+  const enrollmentLoop = brickManifest
+    ? startEnrollmentLoop({ manifest: brickManifest, natsUrl, moduleTag: options.serviceName })
+    : undefined;
+  if (!brickManifest) {
+    logger.info("no brick-manifest.json in the artifact — the service runs uncertified (observe-mode)", {
+      tags: ["core", "certification"],
+    });
+  }
   // 6b. Shared config + telemetry (BE-owned config, distributed via NATS).
   //     Telemetry init is non-fatal: a bad config must never crash a service.
   const serviceVersionEarly = options.serviceVersion ?? readServiceVersion();
@@ -643,6 +680,8 @@ export async function createMicroservice(
       otlp_headers: t?.otlp_headers,
       sampler: t?.sampler,
       sampler_arg: t?.sampler_arg,
+      capture_payloads: t?.capture_payloads,
+      capture_payload_cap_bytes: t?.capture_payload_cap_bytes,
     };
     void restartTelemetry(cfg, options.serviceName, serviceVersionEarly);
     // Logger identity stays package.json-derived (logger.ts) — never
@@ -794,6 +833,9 @@ export async function createMicroservice(
     const hint = payload as { scope?: string; name?: string };
     if (hint.scope === MESSAGE_KEY_MATERIAL_REF.scope && hint.name === MESSAGE_KEY_MATERIAL_REF.name) {
       await messageKeyProvider.refresh();
+      // the certificate pins the mesh generation at issuance — re-certify
+      // the same boot key against the new generation (wave-4 self-heal)
+      enrollmentLoop?.reenroll();
     }
   });
 
@@ -852,6 +894,37 @@ export async function createMicroservice(
       shared,
     );
     setSdkCachePort(cachePort, redisInfo);
+
+    // wave-5 custody — mesh sync for the fabric-key reader as soon as the
+    // Redis rendezvous is reachable. Write-capable ports: the collective-
+    // memory watchdog (30s self-heal, anti-regression republication) keeps
+    // the view convergent for the service lifetime with zero hint wiring.
+    // Tolerant by construction: no Redis/no mesh yet = raw rows still read
+    // fine, wrapped rows retry at the next watchdog tick.
+    try {
+      const redis = getRedisClient();
+      if (redis) {
+        const pool = options.dalPool();
+        // Boot-infra seam mirroring vault-boot (same sanctioned class, allowlisted):
+        // PG-metadata existence probes for the mesh custody chain, never entity reads.
+        const execute = async (sql: string, params: unknown[]) => {
+          const r = await pool.query(sql, params);
+          return { rows: r.rows };
+        };
+        await syncMeshFromInfra(fabricKeyMeshStore, {
+          redisGet: async (key) => redis.get(key),
+          anchorExists: () => anchorExistsPg(execute),
+          redisSetNx: async (key, value) => (await redis.set(key, value, { NX: true })) !== null,
+          maxAnchorGeneration: () => maxAnchorGenerationPg(execute),
+        });
+        await messageKeyProvider.refresh().catch(() => {});
+      }
+    } catch (error) {
+      logger.warn("fabric-key mesh sync degraded at boot — watchdog/cadence convergence applies", {
+        tags: ["core"],
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
 
     // Config-plane refresh — ONE implementation shared by the broadcast
     // fast-path (config.changed) and the adaptive reconcile below. The
@@ -1193,6 +1266,9 @@ export async function createMicroservice(
       // rejects mismatches; `override` = explicit package.json service_code.
       codeSource: selfIdentity.service_code ? "override" : "derived",
       ...(licensing ? { licensing } : {}),
+      // wave-4: the closure reads the enrollment holder — certification
+      // appears at the tick after landing, never blocking boot
+      identityProvider: enrollmentLoop ? () => enrollmentLoop.current() : undefined,
     },
     registrarHealthCheckFn,
   );
@@ -1296,13 +1372,19 @@ export async function createMicroservice(
   } catch (error) {
     logger.error("Failed to register service", { tags: ["core"], error: error });
   }
-  registrar.startHeartbeat();
+  // NOTE: registrar.startHeartbeat() fires at the END of boot (before
+  // `return ctx`) — never here. The first heartbeat is immediate, and its
+  // healthcheck drives migration auto-recovery, which requires
+  // `deferredOnReady` already assigned: firing here raced the remaining
+  // boot steps and silently killed the self-heal (2026-12-31 forensics —
+  // the race flipped as boot gained steps, extraction stopped observing
+  // remediation entirely).
 
   // Mesh census (S7) — the passive heartbeat-fed census the pin-chain
   // publish resolution reads. Wired HERE, universally: heartbeats are the
   // mesh's own presence signal, the subscription is one cheap core-NATS
   // fanout copy, and the brick never touches any database for it. Started
-  // after the heartbeat machinery because both live on the same governed
+  // after the registrar construction because both live on the same governed
   // connection and key material — decode ordering is boot ordering.
   {
     const { startMeshCensus } = await import("../service/mesh-census.js");
@@ -1313,6 +1395,7 @@ export async function createMicroservice(
 
   // 9. GracefulShutdown
   const shutdown = new GracefulShutdown(options.serviceName);
+  shutdown.addCleanup(async () => { enrollmentLoop?.stop(); });
   shutdown.addCleanup(async () => { registrar.stopHeartbeat(); });
   shutdown.addCleanup(async () => { await registrar.unregister(); });
   shutdown.addCleanup(async () => { await NatsClient.close(); });
@@ -1395,13 +1478,26 @@ export async function createMicroservice(
   });
 
   if (!migrationState.degraded) {
-    await deferredOnReady();
+    bootInitInFlight = true;
+    try {
+      await deferredOnReady();
+    } finally {
+      bootInitInFlight = false;
+    }
   } else {
     logger.error(
       `Service '${options.serviceName}' booted DEGRADED (db migration failed) — domain routes 503, init deferred. Remediate via ${MIGRATION_ROUTE_PREFIX}/* (admin) or wait for heartbeat auto-recovery.`,
       { tags: ["core", "db-migration"], error: migrationState.lastError },
     );
   }
+
+  // Heartbeat loop starts LAST: the first heartbeat is immediate and its
+  // healthcheck drives migration auto-recovery, which requires
+  // `deferredOnReady` assigned (and, on the healthy path, already invoked
+  // by the boot itself). Firing it earlier wasted the one heartbeat inside
+  // the extraction/measurement window — and in production postponed the
+  // self-heal by a full interval for no reason.
+  registrar.startHeartbeat();
 
   return ctx;
 }

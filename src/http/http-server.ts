@@ -9,6 +9,7 @@ import type { HealthCheck } from "./health-check.js";
 import { getInstanceId } from "../service/instance-identity.js";
 import { extJsonStringify } from "../json/ext-json.js";
 import { extractTraceContext } from "../telemetry/otel.js";
+import { preparePayloadForCapture, makeBoundedCollector, payloadCaptureEnabled, readRequestBodyCapture } from "../telemetry/payload-capture.js";
 import { mapDalError } from "../errors/dal-error-mapper.js";
 
 export interface HttpServerOptions {
@@ -118,9 +119,38 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
       },
       parentCtx,
     );
+    // Journal payload capture — the user requirement is the full chain
+    // readable as a journal: what went in, what came out. Both directions
+    // are collected through bounded collectors (memory capped structurally)
+    // and redacted+capped again at capture time inside the process — secret
+    // values never reach the exporter wire. Non-JSON bodies are not the
+    // platform wire shape (ext-json everywhere) and pass through capped only.
+    // Request capture is NOT a stream tap — a `data` listener here switches
+    // the stream to flowing mode and chunks emitted before the route reader
+    // attaches are lost forever (measured 2026-12-31: MCP register 500s).
+    // The body is captured inside the reading funnels instead (see
+    // payload-capture.ts) and read back here from the capture slot.
+    const resBodyCollector = makeBoundedCollector();
+    if (payloadCaptureEnabled()) {
+      const originalWrite = res.write.bind(res) as (chunk: unknown, ...args: never[]) => boolean;
+      const originalEnd = res.end.bind(res) as (chunk: unknown, ...args: never[]) => ServerResponse;
+      res.write = ((chunk: unknown, ...rest: never[]) => {
+        resBodyCollector.push(chunk);
+        return originalWrite(chunk, ...rest);
+      }) as typeof res.write;
+      res.end = ((chunk: unknown, ...rest: never[]) => {
+        if (chunk) resBodyCollector.push(chunk);
+        return originalEnd(chunk, ...rest);
+      }) as typeof res.end;
+    }
     res.on("finish", () => {
       span.setAttribute("http.response.status_code", res.statusCode);
       if (res.statusCode >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
+      const stashedReq = readRequestBodyCapture(req);
+      const capturedReq = stashedReq !== undefined ? preparePayloadForCapture(stashedReq, false) : undefined;
+      if (capturedReq !== undefined) span.setAttribute("http.request.body", capturedReq);
+      const capturedRes = preparePayloadForCapture(resBodyCollector.text(), resBodyCollector.overflowed());
+      if (capturedRes !== undefined) span.setAttribute("http.response.body", capturedRes);
       span.end();
     });
 
@@ -239,6 +269,19 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
         ? (err as { status?: number }).status ?? 401
         : 500;
 
+      // OTel semconv exception capture — the exception becomes a span event
+      // with exception.type/message/stacktrace attributes, so the failure is
+      // visible inside the trace itself (OpenObserve renders span events) and
+      // downstream OTLP consumers can lift it without any vendor coupling.
+      const activeSpan = trace.getSpan(context.active());
+      if (activeSpan) {
+        if (err instanceof Error) activeSpan.recordException(err);
+        else activeSpan.recordException(new Error(String(err)));
+        activeSpan.setStatus({
+          code: SpanStatusCode.ERROR,
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
       logger.error("Unhandled error", {
         tags: ["core"],
         message: err instanceof Error ? err.message : String(err),
@@ -247,6 +290,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Serv
         internal_code: internalCode,
         path: url.pathname,
         method: req.method,
+        error: err,
       });
 
       // RFC 7807-shaped errors (the ApiError contract — duck-typed because

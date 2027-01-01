@@ -86,6 +86,16 @@ export interface ServiceHeartbeatPayload {
    * (service_registry.pkg_name, log messages).
    */
   pkg_name?: string;
+  /**
+   * Wave-4 certification proof — present only when the service holds a
+   * brick-runtime certificate (signed artifact, enrollment landed). The
+   * certificate is the KMS-issued public document; `payload_signature` is
+   * ed25519 by the runtime private key over canonicalJson of the payload
+   * WITHOUT these two fields. Verification is offline mathematics: cert
+   * against the mesh-derived KMS key, signature against the cert's key.
+   */
+  certificate?: Record<string, unknown>;
+  payload_signature?: string;
 }
 
 export type LicensingState =
