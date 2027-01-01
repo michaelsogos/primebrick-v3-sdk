@@ -286,6 +286,7 @@ export function makeServiceRoutes(input: ServiceRoutesInput): ServiceRoutesHandl
           required_permission,
           row_key: cta.row_key ?? uid,
           visible_on: cta.visible_on,
+          disabled_on: cta.disabled_on,
         });
       } else {
         bulk.push({
