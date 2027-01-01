@@ -15,11 +15,16 @@ import { HttpHeaderProvider } from "./header-provider.js";
 import { verifyAuth, verifyAuthGatewayResolved, type AuthPorts } from "./verify.js";
 
 /**
- * The platform session cookie — the browser's credential transport. Canon
+ * The platform session cookies — the browser's credential transports. Canon
  * since the first BE: the session token is the same credential whether it
- * arrives as an Authorization bearer or in this cookie.
+ * arrives as an Authorization bearer or in this cookie. Cookie names are
+ * engine-parameterized per the E2.1 ratification — the ory engine mints
+ * `pb_at`, the casdoor engine keeps `access_token` — and BOTH are accepted
+ * here for the whole migration window (only one engine mints cookies at a
+ * time, so acceptance order is unobservable; the token itself is the
+ * self-describing credential validated downstream either way).
  */
-const SESSION_COOKIE = "access_token";
+const SESSION_COOKIES = ["pb_at", "access_token"];
 
 /**
  * Cookie bridging — the same semantics the BE's legacy authMiddleware has
@@ -33,15 +38,23 @@ function bridgeSessionCookie(req: IncomingMessage, config: AuthConfig): void {
   if (req.headers["authorization"]) return;
   const cookieHeader = req.headers["cookie"];
   if (!cookieHeader) return;
+  const bridged = new Map<string, string>();
   for (const part of cookieHeader.split(";")) {
     const eq = part.indexOf("=");
     if (eq < 0) continue;
-    if (part.slice(0, eq).trim() !== SESSION_COOKIE) continue;
+    const name = part.slice(0, eq).trim();
+    if (!SESSION_COOKIES.includes(name)) continue;
     const value = decodeURIComponent(part.slice(eq + 1).trim());
+    if (value) bridged.set(name, value);
+  }
+  // Preference order follows SESSION_COOKIES: the ory-era name first, the
+  // legacy casdoor-era name as the migration-window fallback.
+  for (const name of SESSION_COOKIES) {
+    const value = bridged.get(name);
     if (value) {
       req.headers["authorization"] = `Bearer ${value}`;
+      return;
     }
-    return;
   }
 }
 
