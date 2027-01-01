@@ -293,6 +293,11 @@ export interface EntityOpCta {
    *  `values` (e.g. `resume` only on `paused` rows, `enable` only when
    *  `enabled === false`). */
   visible_on?: { field: string; values: (string | number | boolean | null)[] };
+  /** Per-row disabled gate (D3 ratificata 2027-01-01) — the CTA stays
+   *  visible but renders inert when `row[field]` is in `values`: the user
+   *  must SEE the action exists and is off — hiding it would erase the very
+   *  affordance whose explanation (the security sheet) the design demands. */
+  disabled_on?: { field: string; values: (string | number | boolean | null)[] };
   /** Declare when the op is irreversible (oblio-class: what it destroys can
    *  never be recovered) — the ONE confirm dialog renders the irreversible
    *  warning chrome. Default: purge-family ops only. */
