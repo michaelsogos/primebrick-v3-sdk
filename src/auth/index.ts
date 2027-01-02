@@ -6,7 +6,7 @@
  */
 
 // Types
-export { AuthMode, type AuthMode as AuthModeType, type AuthUser, type AuthConfig, type OidcConfig, type GatewayConfig } from "./types.js";
+export { AuthMode, type AuthMode as AuthModeType, type AuthUser, type AuthConfig, type AuthMethodPolicy, type OidcConfig, type GatewayConfig, isAuthMethodAvailable, isAuthMethodRequired } from "./types.js";
 
 // Header providers
 export { type HeaderProvider, HttpHeaderProvider, NatsHeaderProvider } from "./header-provider.js";

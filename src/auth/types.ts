@@ -111,6 +111,42 @@ export interface GatewayConfig {
   };
 }
 
+/**
+ * Three-level auth method policy (W3.5-B — user-ratified semantics):
+ *   - `off`:      the method is inert in this deployment — enrollment is
+ *                 refused, the login never branches to it, step-up passes
+ *                 through. Even already-enrolled factors are not challenged.
+ *   - `optional`: the method is available — users may enroll, the enforcer
+ *                 prompt can be dismissed.
+ *   - `required`: the user must HAVE the method — enrollment is enforced:
+ *                 the enforcer cannot be dismissed server-side and the FE
+ *                 dialog cannot be closed. The login itself stays free-choice
+ *                 among the methods the user owns (verbatim ratification:
+ *                 "l'obbligatorietà identifica che l'utente deve AVERLE, non
+ *                 che deve usarle — nella login può scegliere"). Internal
+ *                 step-ups are ALWAYS MFA, never webauthn.
+ * Read from the `config_entries` rows `mfa_policy` / `passkey_policy`
+ * (badge-typed, inline values — the password_policy precedent).
+ */
+export type AuthMethodPolicy = "off" | "optional" | "required";
+
+/**
+ * Fail-closed availability predicate: the method EXISTS in this deployment
+ * only when the policy is exactly "optional" or "required". Garbage or
+ * absent values degrade to inert, never to active.
+ */
+export function isAuthMethodAvailable(policy: AuthMethodPolicy | string | undefined): boolean {
+  return policy === "optional" || policy === "required";
+}
+
+/**
+ * Exact-match requirement predicate: enforcement applies only on the exact
+ * "required" value — garbage or absence never enforces.
+ */
+export function isAuthMethodRequired(policy: AuthMethodPolicy | string | undefined): boolean {
+  return policy === "required";
+}
+
 /** Full auth configuration loaded at startup from the service's config table. */
 export interface AuthConfig {
   mode: AuthMode;
@@ -125,23 +161,19 @@ export interface AuthConfig {
   idp_organization?: string;
   enable_email_verification_check: boolean;
   /**
-   * Whether WebAuthn / passkey passwordless authentication is enabled.
-   * When false, the BE WebAuthn endpoints return 503 and the FE hides the
-   * passkey button. Parsed from the "true"/"false" string in the DB.
+   * Org posture for passkey (WebAuthn) enrollment and use.
+   * `off` ⇒ the BE WebAuthn endpoints refuse and the FE hides every
+   * passkey surface; `required` ⇒ enrollment is mandatory (enforcer
+   * undismissable). Read as-is from the `passkey_policy` badge row.
    */
-  enable_webauthn: boolean;
+  passkey_policy: AuthMethodPolicy;
   /**
-   * Whether passkey enrollment is mandatory. When true, the FE passkey prompt
-   * cannot be dismissed and the "do not show again" checkbox is hidden.
-   * Parsed from the "true"/"false" string in the DB.
+   * Org posture for MFA / 2FA (login MFA + step-up MFA).
+   * `off` ⇒ login never branches to MFA and the step-up middleware passes
+   * through — even for enrolled users; `required` ⇒ enrollment is mandatory.
+   * Read as-is from the `mfa_policy` badge row.
    */
-  passkey_required: boolean;
-  /**
-   * Whether MFA / 2FA is enabled (login MFA + step-up MFA).
-   * When false, login never branches to MFA and the step-up middleware
-   * passes through. Parsed from the "true"/"false" string in the DB.
-   */
-  enable_mfa: boolean;
+  mfa_policy: AuthMethodPolicy;
   /**
    * Redis cache URL (e.g. `redis://localhost:6379` or `rediss://host:6380` for TLS).
    * Empty string or `undefined` = cache disabled — the system runs without cache, with
