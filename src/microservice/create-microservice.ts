@@ -142,6 +142,7 @@ import {
   mountSequenceReviveJob,
   type SequenceReviveJob,
 } from "./sequence-revive-job.js";
+import { mountSelfVerifyJob } from "./self-verify.js";
 import { readLicensingSummary } from "../service/licensing-summary.js";
 import { effectiveModuleCode } from "../service/nav-declaration.js";
 
@@ -1497,6 +1498,25 @@ export async function createMicroservice(
     } else if (!laneInstanced && options.sequenceRevive) {
       logger.info(
         "sequence_revive: no sequence surface in entity registry — job not declared",
+        { tags: ["jobs"] },
+      );
+    }
+    // Self-verification (arch-conformity-center SLICE-C WAVE C4, 2027-01-01):
+    // DELIBERATELY outside the laneInstanced gate. The lane-job doctrine
+    // exists for WRITE jobs — a lane duplicate would steal work
+    // non-deterministically. The sweep is read-only physical SQL and its
+    // findings collapse at the intake dedup (actor machine:<module code> —
+    // service-level, identical across fleet/lane/HA replicas), so duplicate
+    // firing is harmless by construction; and the lane instance is the ONLY
+    // place lane code ever runs in dev — gating it out would make the
+    // verification untestable in the very lane that builds it. The durable
+    // exactly-one-fire semantics plus the intake dedup are two independent
+    // collapse mechanisms; either alone suffices.
+    try {
+      await mountSelfVerifyJob(schemas);
+    } catch (err) {
+      logger.warn(
+        `self_verify: mount failed — verification absent, brick unaffected: ${err instanceof Error ? err.message : err}`,
         { tags: ["jobs"] },
       );
     }
