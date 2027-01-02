@@ -239,7 +239,8 @@ type RuleId =
   | "e2e-wait-budget"
   | "event-bus-ownership"
   | "no-handcrafted-entity-meta"
-  | "no-fnf-nats-publish";
+  | "no-fnf-nats-publish"
+  | "no-raw-input-group";
 
 interface Rule {
   id: RuleId;
@@ -370,7 +371,7 @@ const GATED_RULE_IDS = new Set<RuleId>([
   "field-stock-chrome", "display-coerce",
   "i18n-entity-fallback", "page-scaffold-ownership", "icon-no-fallback",
   "e2e-wait-budget", "event-bus-ownership", "no-fnf-nats-publish",
-  "findall-exposure",
+  "findall-exposure", "no-raw-input-group",
 ]);
 const GATED_LINE_RULES: Rule[] = [
   // no-console — diagnostics MUST flow through the logger (core floor or the
@@ -474,6 +475,19 @@ const GATED_LINE_RULES: Rule[] = [
   // String() stays legal on typed values (docs/ai/display-coercion.md).
   { id: "display-coerce", pattern: /\bString\s*\(\s*[A-Za-z_$][\w$?!]*\s*[.[(]/, appliesTo: /\.svelte$/, hint: "member/call/index coercion — String(x) silently renders \"[object Object]\"/\"null\" on wire objects; display coercion goes through toDisplayString (@primebrick/ui) — docs/ai/display-coercion.md" },
   { id: "display-coerce", pattern: /\$\{(?!toDisplayString)[^}]*\[[^\]]+\]/, appliesTo: /\.svelte$/, hint: "index-access interpolation — record values render via toDisplayString, never raw ${x[y]} — docs/ai/display-coercion.md" },
+  // no-raw-input-group — born from the wave-B3 user verdict (ordine verbatim
+  // 2027-01-02: "anche una check degli standard per fare in modo che non farai
+  // mai più il cazzo che c'hai voglia"): the explorer rename dialog hand-rolled
+  // its input chrome (InputGroup composed ad hoc in a consumer dialog, bare
+  // span for a label, zero padding — PrimeField/FormField bypassed). InputGroup
+  // composition is PRIMITIVES-LAYER machinery (url-input/phone-input/
+  // filename-input/search-input family in lib/components/ui/ or the ui
+  // library itself): consumer surfaces never compose it — they consume the
+  // governed composites inside the canonical field wrappers (PrimeField/
+  // FormField). When no composite fits, the composition becomes a new
+  // primitive in lib/components/ui/ — a deliberate, reviewable act — never
+  // an ad-hoc consumer inline. allowPaths declares the primitives layer.
+  { id: "no-raw-input-group", allowPaths: /(?:^|\/)lib\/components\/ui\//, pattern: /\bInputGroup\.(?:Root|Input|Addon|Button|Text)\b/, hint: "input-group composition is primitives-layer machinery — consumers use the canonical composites (TextInput/SearchInput/url-input/phone-input/filename-input family) wrapped in PrimeField/FormField; a missing composite becomes a new primitive in lib/components/ui/, never ad-hoc consumer anatomy" },
 ];
 
 interface StandardsConfig {
@@ -2196,7 +2210,7 @@ for (const [id, opts] of Object.entries(cfg.rules ?? {})) {
   cfgRuleScopes.set(rid, scope);
   const rule = GATED_LINE_RULES.find((r) => r.id === rid) ?? LINE_RULES.find((r) => r.id === rid);
   if (!rule) continue;
-  rule.allowPaths = scope.allowPaths;
+  rule.allowPaths = scope.allowPaths ?? rule.allowPaths;
   // Code-level appliesTo is the rule's own domain (e.g. `.svelte`-only
   // display-coerce, `e2e/`-only wait-budget): config may NARROW it, never
   // erase it — `undefined` must mean "repo did not restrict", not "wipe".

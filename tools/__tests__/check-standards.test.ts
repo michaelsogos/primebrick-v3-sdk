@@ -795,3 +795,42 @@ describe("raw-divider", () => {
     expect(r.out).not.toContain("[raw-divider]");
   }, T);
 });
+
+describe("check-standards — no-raw-input-group (wave B3 enforcement)", () => {
+  // born from the user verdict 2027-01-02: consumer surfaces never compose
+  // InputGroup ad hoc — the composition lives in lib/components/ui/
+  // primitives consumed inside PrimeField/FormField wrappers.
+  const RAW_CONSUMER = `<script lang="ts">
+  import { InputGroup } from "@primebrick/ui";
+</script>
+<InputGroup.Root><InputGroup.Input /></InputGroup.Root>
+`;
+  const COMPOSITE_CONSUMER = `<script lang="ts">
+  import { FilenameInput } from "$lib/components/ui/filename-input";
+  import { PrimeField } from "@primebrick/ui";
+</script>
+<PrimeField label="x">{#snippet control({ id })}<FilenameInput {id} />{/snippet}</PrimeField>
+`;
+  const CFG = { rules: { "no-raw-input-group": {} } };
+
+  it("consumer InputGroup composition is flagged when config-activated", () => {
+    const r = runLint({ "lib/components/explorer-page/Probe.svelte": RAW_CONSUMER }, CFG, "fe");
+    expect(r.out).toContain("no-raw-input-group");
+    expect(r.code).toBe(1);
+  });
+
+  it("the primitives layer lib/components/ui/ is exempt by construction", () => {
+    const r = runLint({ "lib/components/ui/filename-input/filename-input.svelte": RAW_CONSUMER }, CFG, "fe");
+    expect(r.out).not.toContain("no-raw-input-group");
+  });
+
+  it("composite consumption inside PrimeField stays clean", () => {
+    const r = runLint({ "lib/components/explorer-page/Probe.svelte": COMPOSITE_CONSUMER }, CFG, "fe");
+    expect(r.out).not.toContain("no-raw-input-group");
+  });
+
+  it("gated: without config activation the rule is dormant", () => {
+    const r = runLint({ "lib/components/explorer-page/Probe.svelte": RAW_CONSUMER }, undefined, "fe");
+    expect(r.out).not.toContain("no-raw-input-group");
+  });
+});
