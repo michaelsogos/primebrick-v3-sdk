@@ -45,6 +45,7 @@ import {
 import { validateActionChrome, resolveDisplayTemplate, type BulkCustomAction, type EntityCustomAction, type RowCustomAction } from "@primebrick/core";
 import { builtinEntityDecls, builtinRpcRoutes } from "./builtin-entities.js";
 import { deriveFieldsecurityDeclaration, type FieldsecurityDeclaration } from "../service/fieldsecurity-declaration.js";
+import { deriveDataInventoryDeclaration, type DataInventoryDeclaration } from "../service/datainventory-declaration.js";
 
 /** Entity declaration for `makeServiceRoutes`. `spec` only shapes the
  *  generated OpenAPI block — the router ignores it. Operation set is
@@ -74,6 +75,7 @@ export type ServiceRoutesHandler = RouteHandler & {
   /** Secured-column census derived from the same entity declarations —
    *  fed into `endpoints.fieldsecurity` on service.register. */
   readonly fieldsecurity?: FieldsecurityDeclaration;
+  readonly data_inventory?: DataInventoryDeclaration;
 };
 
 export interface ServiceRoutesInput {
@@ -359,5 +361,6 @@ export function makeServiceRoutes(input: ServiceRoutesInput): ServiceRoutesHandl
     spec,
     entityDecls,
     ...(deriveFieldsecurityDeclaration(entityDecls) ? { fieldsecurity: deriveFieldsecurityDeclaration(entityDecls) } : {}),
+    ...(deriveDataInventoryDeclaration(entityDecls) ? { data_inventory: deriveDataInventoryDeclaration(entityDecls) } : {}),
   });
 }

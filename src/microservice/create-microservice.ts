@@ -70,6 +70,7 @@ import { deriveEntityNav, potUnassignedNavLeaves } from "../http/derive-entity-n
 import { entityEventPayloadSchema } from "../nats/entity-events.js";
 import type { EntityRouteDecl } from "../http/service-routes.js";
 import type { FieldsecurityDeclaration } from "../service/fieldsecurity-declaration.js";
+import type { DataInventoryDeclaration } from "../service/datainventory-declaration.js";
 import { docsPackRouteHandler } from "../docs-pack/serve-docs-pack.js";
 import { readBrickManifest, startEnrollmentLoop } from "../brick/runtime-identity.js";
 import { docsPackStale, emitServiceDocs } from "../docs-gen/emit.js";
@@ -781,7 +782,7 @@ export async function createMicroservice(
   const emitFlag = process.argv.includes("--emit-docs");
   const emitCheck = process.argv.includes("--check");
   const branded = options.routeHandler as
-    | (RouteHandler & { entityDecls?: EntityRouteDecl[]; spec?: Record<string, unknown>; fieldsecurity?: FieldsecurityDeclaration })
+    | (RouteHandler & { entityDecls?: EntityRouteDecl[]; spec?: Record<string, unknown>; fieldsecurity?: FieldsecurityDeclaration; data_inventory?: DataInventoryDeclaration })
     | undefined;
   if (emitFlag || emitCheck || (await docsPackStale(process.cwd(), docsPackDir))) {
     const emitResult = await emitServiceDocs({
@@ -1206,6 +1207,13 @@ export async function createMicroservice(
   // fieldsecurity.{entity}.{column}.{read|export} permission family.
   if (branded?.fieldsecurity) {
     registrarEndpoints.fieldsecurity = branded.fieldsecurity;
+  }
+
+  // Data-inventory census — same construction source: the integral per-column
+  // census (names + pg types + declared facts) the bedivere privacy scan
+  // engine federates from service_registry. Never a hand-maintained list.
+  if (branded?.data_inventory) {
+    registrarEndpoints.data_inventory = branded.data_inventory;
   }
 
   // Docs pack dir — shared between the registrar (capability) and the

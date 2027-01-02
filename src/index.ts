@@ -95,6 +95,12 @@ export {
   validateFieldsecurityDeclaration,
   type FieldsecurityDeclaration,
 } from "./service/fieldsecurity-declaration.js";
+export {
+  deriveDataInventoryDeclaration,
+  validateDataInventoryDeclaration,
+  type DataInventoryColumn,
+  type DataInventoryDeclaration,
+} from "./service/datainventory-declaration.js";
 export type { CallableDecl } from "./service/callables-declaration.js";
 export {
   DOCS_PACK_CAPABILITY,
